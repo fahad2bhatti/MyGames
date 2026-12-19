@@ -3,20 +3,49 @@ extends VehicleBody3D
 
 const MAX_FORCE := 9000.0
 const MAX_STEER := 0.45
+const TAIL_ON := 2.0     # running-light emission (kept moderate so ACES keeps it red, not pink)
+const TAIL_BRAKE := 5.5  # brake-light emission
+const SPRING := 60.0
+const REST_LEN := 0.15
+const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
+const ROLL_SOFT := deg_to_rad(3.5)  # normal hard cornering sits at ~2-4 deg
+const TILT_MAX := deg_to_rad(6.0)   # absolute cap on roll/pitch vs the ground, even on rail/curb hits
 
 var throttle_override := 0.0 # touch/selftest; non-zero replaces the keyboard
 var steer_override := 0.0
 var brake_override := 0.0
 var frozen := false # held still while the free camera inspects it
+var rear_wheels: Array[VehicleWheel3D] = []
+
+var _tail_mats: Array[BaseMaterial3D] = []
+var _tail_glow: StandardMaterial3D
+var _was_braking := true # forces the first light update
+var _hub_y := {}            # wheel -> modelled hub height (car space)
+var _ground_n := Vector3.UP # last averaged contact normal; reused while airborne
+var _tipped_time := 0.0
+var _roll_set := 0.0       # roll rate commanded last physics step
+var _roll_kick := 0.0      # roll rate the tyres added on top of it
+var rail_contact := false   # read by the self-test
 
 func _ready() -> void:
 	mass = 1300.0
-	# Keep the car planted: a low, custom centre of mass stops it rolling on slopes.
+	# Centre of mass at chassis-floor height: below the axles (0.34 m) but ABOVE the tyre contact patch.
+	# It used to sit 0.45 m under the road, which made tyre side-forces lean the body INTO turns like a motorbike.
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, -0.45, 0)
+	center_of_mass = Vector3(0, 0.22, 0)
+	contact_monitor = true      # rail scrapes are handled in _integrate_forces
+	can_sleep = false           # the hold brake brings it fully to rest; a sleeping body ignores engine_force
+	max_contacts_reported = 6
+	# Low body friction so the car slides along guardrails instead of grabbing them.
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.2
+	pm.bounce = 0.05
+	physics_material_override = pm
 	var box := CollisionShape3D.new()
 	box.shape = BoxShape3D.new()
-	box.shape.size = Vector3(1.85, 0.7, 4.4)
+	# As wide as the visible body (~2.19 m): the box must hit a wall well before the wheel-ray origins
+	# (~0.9 m out) can enter it, or the suspension reads "fully compressed" and launches the car up the wall.
+	box.shape.size = Vector3(2.25, 0.7, 4.4)
 	box.position = Vector3(0, 0.55, 0)
 	add_child(box)
 
@@ -29,22 +58,27 @@ func _ready() -> void:
 		var front: bool = "FL" in w.name or "FR" in w.name
 		var vw := VehicleWheel3D.new()
 		var p := to_local(w.global_position)
-		vw.position = p + Vector3(0, 0.15, 0) # connection point sits above the wheel centre
+		# Static sag is g/(4k) (Godot scales spring force by chassis mass): raising the mount by rest - sag
+		# makes the loaded wheel sit exactly on the modelled hub instead of 5-6 cm up inside the fender.
+		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * SPRING))
 		vw.wheel_radius = 0.335 if front else 0.355
-		vw.wheel_rest_length = 0.15
-		vw.suspension_travel = 0.25
-		vw.suspension_stiffness = 45.0
-		vw.damping_compression = 3.0
-		vw.damping_relaxation = 4.0
+		vw.wheel_rest_length = REST_LEN
+		vw.suspension_travel = 0.09 # bump stop: the wheel can rise at most ~5 cm above the hub, never through the arch
+		vw.suspension_stiffness = SPRING
+		vw.suspension_max_force = 20000.0 # default 6000 bottomed out the loaded outer wheels in hard turns
+		vw.damping_compression = 4.5
+		vw.damping_relaxation = 5.5
 		vw.wheel_friction_slip = 3.5
+		vw.wheel_roll_influence = 0.02 # tyre side-force barely rolls the body (default 0.1 tipped it over in fast turns)
 		vw.use_as_steering = front
 		vw.use_as_traction = not front
 		add_child(vw)
 		w.reparent(vw, false)
 		w.transform = Transform3D.IDENTITY # at the wheel node's origin: engine seats it at the hub and spins it
-
-	# Lower + wider hypercar stance over the (already reparented) wheels.
-	model.scale = Vector3(1.05, 0.9, 1.0)
+		if not front:
+			rear_wheels.append(vw)
+		_hub_y[vw] = p.y
+	# Model kept at its designed scale: the old 0.9 vertical squash dragged the arches down onto the tyres.
 	_polish(model)
 
 func _polish(n: Node) -> void:
@@ -56,20 +90,65 @@ func _polish(n: Node) -> void:
 			if bm == null:
 				continue
 			if "Body" in nm or "Roof" in nm:
-				bm.metallic = 0.85
-				bm.roughness = 0.2
+				# Roof cap/scoop gets its own softer copy: its tight rear-lip curvature turned a mirror coat into a hard hotspot.
+				var roof := "Roof" in nm
+				if roof:
+					bm = bm.duplicate()
+					mi.set_surface_override_material(s, bm)
+				bm.metallic = 0.9
+				bm.roughness = 0.34 if roof else 0.14
 				bm.clearcoat_enabled = true
-				bm.clearcoat = 1.0
-				bm.clearcoat_roughness = 0.04
+				bm.clearcoat = 0.6 if roof else 1.0
+				bm.clearcoat_roughness = 0.3 if roof else 0.02
 			elif "Canopy" in nm or "Glass" in nm:
 				bm.albedo_color = Color(0.02, 0.03, 0.05, 1.0)
 				bm.metallic = 0.3
 				bm.roughness = 0.05
-			elif "Taillight" in nm or "Headlight" in nm:
+			elif "Taillight" in bm.resource_name:
+				# Rich red LED: pure red emission (the imported orange-pink at energy 8 tonemapped to pale pink).
+				bm.albedo_color = Color(0.45, 0.0, 0.0)
 				bm.emission_enabled = true
-				bm.emission_energy_multiplier = 3.0
+				bm.emission = Color(1.0, 0.02, 0.0)
+				bm.emission_energy_multiplier = TAIL_ON
+				_tail_mats.append(bm)
+		if "Taillight" in nm:
+			_add_tail_glow(mi)
 	for c in n.get_children():
 		_polish(c)
+
+# Cheap fake bloom: an additive soft-edged quad just behind the LED bar (full-screen glow cost too much on mobile).
+func _add_tail_glow(mi: MeshInstance3D) -> void:
+	var bb := mi.get_aabb()
+	var q := QuadMesh.new()
+	q.size = Vector2(bb.size.x * 1.15, 0.34)
+	_tail_glow = StandardMaterial3D.new()
+	_tail_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tail_glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tail_glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_tail_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_tail_glow.albedo_texture = _glow_tex()
+	_tail_glow.albedo_color = Color(1.0, 0.06, 0.02, 0.45)
+	q.material = _tail_glow
+	var g := MeshInstance3D.new()
+	g.mesh = q
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var c := bb.get_center()
+	g.position = Vector3(c.x, c.y, bb.position.z - 0.02) # rear is -Z
+	mi.add_child(g)
+
+func _glow_tex() -> ImageTexture:
+	# Soft-edged horizontal bar: solid core, alpha falls off toward the edges.
+	var w := 128
+	var h := 32
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var dx := maxf(absf(x / float(w - 1) - 0.5) * 2.0 - 0.8, 0.0) / 0.2
+			var dy := absf(y / float(h - 1) - 0.5) * 2.0
+			var a := clampf(1.0 - Vector2(dx, dy).length(), 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _find_wheels(n: Node, out: Array[Node3D]) -> void:
 	for c in n.get_children():
@@ -78,7 +157,17 @@ func _find_wheels(n: Node, out: Array[Node3D]) -> void:
 		else:
 			_find_wheels(c, out)
 
+func is_braking() -> bool:
+	return brake_override > 0.0 or Input.is_key_pressed(KEY_SPACE)
+
 func _physics_process(delta: float) -> void:
+	var braking := is_braking()
+	if braking != _was_braking:
+		_was_braking = braking
+		for m in _tail_mats:
+			m.emission_energy_multiplier = TAIL_BRAKE if braking else TAIL_ON
+		if _tail_glow:
+			_tail_glow.albedo_color.a = 0.95 if braking else 0.45
 	if frozen:
 		engine_force = 0.0
 		brake = 60.0
@@ -87,5 +176,88 @@ func _physics_process(delta: float) -> void:
 	var t := throttle_override if throttle_override != 0.0 else Input.get_axis(&"ui_down", &"ui_up")
 	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
 	engine_force = t * MAX_FORCE
-	brake = 40.0 if Input.is_key_pressed(KEY_SPACE) or brake_override > 0.0 else 0.0
-	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.04), delta * 2.5)
+	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
+	brake = 40.0 if braking else (0.0 if t != 0.0 else (12.0 if linear_velocity.length() < 2.0 else 1.5))
+	# Steering tightens with speed so full lock at 150+ km/h can't trip the car over.
+	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.08), delta * 2.5)
+	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
+	if _tipped_time > 1.5:
+		_reset_upright()
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if frozen:
+		return
+	var b := state.transform.basis
+	# Ground reference = averaged wheel contact normals, so slopes and crests are not fought as "tilt".
+	var n := Vector3.ZERO
+	for w in _hub_y:
+		if w.is_in_contact() and w.get_contact_normal().y > 0.8: # ignore rays that clip a rail's side
+			n += w.get_contact_normal()
+	if n != Vector3.ZERO:
+		_ground_n = n.normalized()
+	var fwd := b.z
+	var left := b.x
+	var av := state.angular_velocity
+
+	# Roll/pitch measured against the ground. roll>0 = left side up; d(roll)/dt = roll rate about fwd.
+	var roll := asin(clampf(left.dot(_ground_n), -1.0, 1.0))
+	var pitch := asin(clampf(fwd.dot(_ground_n), -1.0, 1.0))
+	var pitch_rate := -av.dot(left) # rotating about +X tips the nose down, so negate
+	# Body roll is driven, not left to the raycast vehicle: Godot applies tyre side-force ~0.4 m up, so with
+	# the low centre of mass the raw body leaned INTO turns. A real car leans away from the turn by an amount
+	# set by cornering force, so steer the roll toward that (yaw rate x speed = centripetal accel, + = left).
+	var a_lat := av.dot(_ground_n) * state.linear_velocity.dot(fwd)
+	var target := clampf(a_lat / 9.8 * ROLL_PER_G, -ROLL_SOFT, ROLL_SOFT)
+	# Tyre impulses land after this callback, so cancel last step's measured kick (disturbance observer).
+	_roll_kick = lerpf(_roll_kick, av.dot(fwd) - _roll_set, 0.5)
+	var roll_rate := (target - roll) * 7.0 - _roll_kick # critically-damped approach: the anti-roll bar + damper in one
+	roll_rate = _cap(roll, roll_rate)
+	pitch_rate = _cap(pitch, pitch_rate)
+
+	var scraping := false
+	for i in state.get_contact_count():
+		var o := state.get_contact_collider_object(i)
+		if o is Node and (o as Node).is_in_group(&"rail"):
+			scraping = true
+			# Wall normal, flattened and pointing back toward the car.
+			var wn := state.get_contact_local_normal(i)
+			wn.y = 0.0
+			if wn.length() < 0.1:
+				continue
+			wn = wn.normalized()
+			if wn.dot(state.transform.origin - state.get_contact_local_position(i)) < 0.0:
+				wn = -wn
+			var v := state.linear_velocity
+			var into := v.dot(wn)
+			if into < 0.0:
+				v -= wn * into * 1.15 # remove the into-wall part (+ a slight push off) -> slide along the tangent
+			var up_v := v.dot(_ground_n)
+			if up_v > 0.0:
+				v -= _ground_n * up_v  # no launch off the rail (relative to the road, so uphill sections still climb)
+			state.linear_velocity = v
+	rail_contact = scraping
+	if scraping: # a rail hit adds no pitch spin either: settle back toward the ground plane
+		pitch_rate = _cap(pitch, -pitch * 8.0)
+
+	_roll_set = roll_rate
+	var yaw_rate := av.dot(b.y)
+	state.angular_velocity = b.y * yaw_rate + fwd * roll_rate - left * pitch_rate
+
+# Rate limit for one tilt axis: inside the cap anything goes; at the cap, only motion back toward level.
+func _cap(angle: float, rate: float) -> float:
+	var over := absf(angle) - TILT_MAX
+	if over < 0.0:
+		var room := -over * 60.0 # don't overshoot the cap within one physics step
+		return clampf(rate, -room, room) if signf(rate) == signf(angle) else rate
+	var back := -signf(angle) * minf(over * 20.0, 2.0)
+	return back if signf(rate) == signf(angle) or absf(rate) < absf(back) else rate
+
+# Safety net: if it still ends up on its side or roof, put it back on its wheels.
+func _reset_upright() -> void:
+	_tipped_time = 0.0
+	var f := global_transform.basis.z
+	f.y = 0.0
+	f = f.normalized() if f.length() > 0.1 else Vector3.FORWARD
+	global_transform = Transform3D(Basis(Vector3.UP.cross(f).normalized(), Vector3.UP, f), global_position + Vector3.UP * 1.5)
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
