@@ -1,0 +1,14 @@
+# Godot editor cache & build artifacts
+.godot/
+build/
+*.apk
+
+# Signing / secrets — never commit
+*.keystore
+*.jks
+key.properties
+.env
+*.env
+google-services.json
+*.pem
+*.p12
