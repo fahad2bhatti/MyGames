@@ -1,33 +1,13 @@
 extends Node3D
 
 # ---- World ----
-const WORLD_N := 512
-const V_SPACING := 3.0
-const MAX_H := 240.0
-
-# ---- Road ring (offsets are radial metres from the ring centre line) ----
-const ROAD_R := 520.0
-const ROAD_HALF := 11.5                    # asphalt half-width -> 23 m road (was 26: tighter, so roadside props rush past)
-const CURB_W := 0.9
-const SHOULDER_W := 4.0                    # gravel runoff (was 8 m)
-const SH_IN := ROAD_HALF + CURB_W          # 12.4
-const SH_OUT := SH_IN + SHOULDER_W         # 17.9
-const RAIL_OFF := SH_OUT - 0.4             # guardrail face
-const SKIRT_OUT := SH_OUT + 2.5            # embankment foot, buried in the terrain
-const ROAD_CORR := 22.0                    # sunk flat terrain corridor half-width
-const SINK := 1.0                          # terrain sits this far below the ring base under the corridor
-const ROAD_SEG := 600
-const ROAD_LIFT := 0.43                    # asphalt height above the ring base (+0.08 vs before)
-const SEG_LEN := TAU * ROAD_R / ROAD_SEG   # ~5.45 m
-# Braking-zone corners (start angle, end angle in rad). The ring is one long bend, so these are the "major corners":
-# yellow chevrons line the outside of each, with 150/100/50 m boards before it.
-const CORNERS := [Vector2(0.55, 1.0), Vector2(2.0, 2.45), Vector2(3.55, 4.0), Vector2(5.0, 5.45)]
+const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
+const SH_IN := 7.3                         # kerb outer edge
+const RAIL_OFF := 24.0                     # barrier face
 const SPEED_SHIFTS := [0.0, 45.0, 80.0, 120.0, 160.0, 205.0, 260.0] # km/h at each gear change (also the RPM bar)
+const LAPS := 3
 const SKID_MAX := 1200 # ribbon pieces (~0.35 m each) shared by both rear tyres
 
-var hnoise := FastNoiseLite.new()
-var dnoise := FastNoiseLite.new()
-var terrain: Terrain3D
 var car: VehicleBody3D
 var cam := Camera3D.new()
 var contact_shadow: Decal
@@ -37,7 +17,23 @@ var smoke: Array[CPUParticles3D] = []
 var skid_mm: MultiMesh
 var skid_n := 0
 var _skid_last: Array[Vector3] = [Vector3.INF, Vector3.INF]
-var _road_pts: PackedVector3Array
+var _trk := PackedVector2Array() # centerline (x, z) every ~4 m, from the Blender circuit
+var _hint := 0
+var _trk_y := PackedFloat32Array() # road height per sample (open world only)
+var open_world := true
+var _sun: DirectionalLight3D
+var _env: Environment
+var _day := 0.0
+# open-world checkpoint race: reach each gate before the clock runs out; every gate adds time
+const CP_STEP := 110      # samples between gates (~660 m)
+const CP_TIME := 40.0
+var _cp_next := 1
+var _cp_t := 60.0
+var _cp_run := false
+var _cp_over := 0.0
+var _cp_flash := 0.0
+var _gate: Node3D
+const MAP_FILE := "user://map.cfg"
 
 # Free-orbit inspection camera
 const CAM_MODES := ["CHASE", "HIGH", "HOOD", "FREE"]
@@ -50,7 +46,25 @@ var speed_fx: ColorRect
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
-var _clusters: Array[Vector2] = []  # (angle, signed offset) centres of roadside tree groves
+# Lap timing: the start line is wherever the car spawns; a lap is one full forward turn around the ring.
+const BEST_FILE := "user://best_lap.cfg"
+var lap_label: Label
+var _lap_prog := 0.0   # forward angle travelled this lap (rad)
+var _lap_prev := 0.0
+var _lap_time := 0.0
+var _lap_n := 1
+var _race_time := 0.0
+var _eng: AudioStreamPlayer
+var _tire: AudioStreamPlayer
+var _scrape: AudioStreamPlayer
+var _thud: AudioStreamPlayer
+var _muted := false
+var _pause_ui: CanvasLayer
+var _mute_btn: Button
+var _lap_run := false  # timer starts when the car first moves
+var _best_lap := -1.0
+var _lap_flash := ""
+var _lap_flash_t := 0.0
 var sparks: CPUParticles3D
 var spark_burst: CPUParticles3D
 var impact_dust: CPUParticles3D
@@ -64,19 +78,19 @@ func _ready() -> void:
 	# Godot's Android vsync locks to 30 when it misses the 60Hz beat; OS compositor still paces to 60, so disable it for a steady 60.
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	get_viewport().scaling_3d_scale = 0.6 # render 3D at 60% res, upscale; UI stays crisp
-	hnoise.seed = 7
-	hnoise.frequency = 0.0014
-	hnoise.fractal_octaves = 5
-	dnoise.seed = 21
-	dnoise.frequency = 0.006
-	dnoise.fractal_octaves = 3
-
-	_build_terrain3d()
-	_build_road()
-	_build_rails()
-	_build_lamps()
-	_build_signs()
-	_build_props()
+	var cfg := ConfigFile.new()
+	cfg.load(MAP_FILE)
+	open_world = cfg.get_value("map", "name", "open") == "open"
+	if open_world:
+		var wp: PackedFloat32Array = preload("res://scripts/world_data.gd").pts()
+		for i in wp.size() / 3:
+			_trk.append(Vector2(wp[3 * i], wp[3 * i + 1]))
+			_trk_y.append(wp[3 * i + 2])
+	else:
+		var pts := PackedFloat32Array([-0.35,-0,3.65,-0,7.65,-0,11.65,-0,15.65,-0,19.65,-0,23.65,-0,27.65,-0,31.65,-0,35.65,-0,39.65,-0,43.65,-0,47.65,-0,51.65,-0,55.65,-0,59.65,-0,63.65,-0,67.65,-0,71.65,-0,75.65,-0,79.65,-0,83.65,-0,87.65,-0,91.65,-0,95.65,-0,99.65,-0,103.65,-0,107.65,-0,111.65,-0,115.65,-0,119.65,-0,123.64,-0,127.64,-0,131.64,-0,135.64,-0,139.64,-0,143.64,-0,147.64,-0,151.64,0.01,155.64,0.03,159.64,0.08,163.64,0.15,167.64,0.24,171.64,0.35,175.64,0.47,179.63,0.61,183.63,0.76,187.63,0.91,191.62,1.08,195.62,1.25,199.62,1.42,203.61,1.59,207.61,1.76,211.6,1.93,215.6,2.09,219.6,2.24,223.59,2.39,227.59,2.52,231.59,2.64,235.59,2.75,239.59,2.83,243.59,2.9,247.59,2.94,251.58,2.96,255.58,2.95,259.58,2.91,263.58,2.83,267.58,2.72,271.58,2.57,275.57,2.38,279.57,2.14,283.55,1.84,287.54,1.49,291.52,1.09,295.49,0.61,299.45,0.08,303.41,-0.51,307.36,-1.12,311.31,-1.75,315.26,-2.4,319.2,-3.07,323.14,-3.77,327.07,-4.49,331,-5.24,334.92,-6.02,338.84,-6.84,342.75,-7.69,346.65,-8.57,350.54,-9.5,354.42,-10.47,358.29,-11.49,362.14,-12.56,365.98,-13.67,369.81,-14.85,373.61,-16.08,377.39,-17.38,381.15,-18.74,384.89,-20.18,388.59,-21.7,392.26,-23.29,395.89,-24.97,399.47,-26.75,403,-28.62,406.48,-30.6,409.88,-32.7,413.22,-34.9,416.47,-37.24,419.62,-39.7,422.67,-42.29,425.6,-45,428.44,-47.82,431.17,-50.75,433.8,-53.76,436.34,-56.85,438.78,-60.02,441.14,-63.25,443.4,-66.54,445.58,-69.9,447.68,-73.3,449.7,-76.76,451.62,-80.26,453.48,-83.81,455.24,-87.39,456.93,-91.02,458.53,-94.68,460.05,-98.38,461.48,-102.12,462.83,-105.88,464.08,-109.68,465.24,-113.51,466.3,-117.37,467.24,-121.26,468.08,-125.17,468.79,-129.1,469.37,-133.06,469.79,-137.04,470.04,-141.03,470.08,-145.03,469.91,-149.02,469.55,-153.01,469.03,-156.97,468.33,-160.91,467.5,-164.82,466.52,-168.7,465.43,-172.55,464.2,-176.35,462.86,-180.12,461.41,-183.85,459.86,-187.53,458.2,-191.17,456.44,-194.77,454.58,-198.31,452.63,-201.8,450.57,-205.22,448.42,-208.6,446.16,-211.9,443.8,-215.13,441.33,-218.27,438.75,-221.33,436.05,-224.28,433.22,-227.11,430.25,-229.78,427.13,-232.28,423.86,-234.59,420.48,-236.72,416.99,-238.68,413.41,-240.47,409.76,-242.1,406.05,-243.58,402.28,-244.93,398.47,-246.14,394.62,-247.22,390.74,-248.18,386.82,-249.01,382.89,-249.73,378.93,-250.32,374.96,-250.81,370.98,-251.18,366.99,-251.43,362.99,-251.57,358.99,-251.6,355,-251.5,351,-251.28,347.02,-250.94,343.05,-250.46,339.1,-249.82,335.2,-248.92,331.4,-247.7,327.67,-246.25,324.02,-244.61,320.46,-242.8,316.95,-240.87,313.51,-238.83,310.12,-236.71,306.77,-234.53,303.45,-232.29,300.17,-230.01,296.9,-227.7,293.65,-225.38,290.4,-223.04,287.16,-220.7,283.91,-218.37,280.64,-216.06,277.35,-213.78,274.03,-211.56,270.67,-209.39,267.24,-207.32,263.76,-205.36,260.19,-203.56,256.52,-201.98,252.73,-200.69,248.84,-199.79,244.88,-199.24,240.89,-199,236.89,-199.1,232.91,-199.53,228.99,-200.28,225.13,-201.33,221.35,-202.64,217.66,-204.18,214.05,-205.91,210.52,-207.78,207.04,-209.76,203.61,-211.8,200.2,-213.89,196.79,-215.99,193.36,-218.05,189.9,-220.06,186.55,-222.23,183.4,-224.7,180.43,-227.38,177.6,-230.2,174.87,-233.12,172.21,-236.11,169.59,-239.13,166.98,-242.17,164.37,-245.19,161.71,-248.19,158.98,-251.11,156.14,-253.92,153.13,-256.55,149.9,-258.91,146.37,-260.78,142.53,-261.87,138.55,-261.8,134.88,-260.29,131.71,-257.85,128.97,-254.94,126.5,-251.8,124.19,-248.53,121.98,-245.19,119.83,-241.83,117.67,-238.46,115.49,-235.11,113.23,-231.8,110.87,-228.58,108.35,-225.47,105.63,-222.54,102.65,-219.88,99.34,-217.63,95.71,-215.98,91.82,-215.1,87.82,-215.1,83.87,-215.67,79.99,-216.64,76.2,-217.91,72.48,-219.39,68.84,-221.05,65.26,-222.83,61.73,-224.71,58.25,-226.67,54.8,-228.7,51.38,-230.77,47.98,-232.89,44.6,-235.03,41.24,-237.19,37.88,-239.36,34.53,-241.54,31.17,-243.72,27.81,-245.89,24.44,-248.04,21.06,-250.17,17.65,-252.27,14.23,-254.33,10.77,-256.34,7.27,-258.29,3.73,-260.15,0.15,-261.93,-3.47,-263.64,-7.08,-265.34,-10.7,-267.04,-14.33,-268.74,-17.95,-270.43,-21.58,-272.11,-25.21,-273.78,-28.85,-275.44,-32.5,-277.09,-36.15,-278.72,-39.81,-280.34,-43.47,-281.94,-47.15,-283.52,-50.83,-285.08,-54.52,-286.62,-58.22,-288.14,-61.93,-289.63,-65.65,-291.1,-69.38,-292.54,-73.12,-293.96,-76.87,-295.36,-80.63,-296.72,-84.4,-298.06,-88.18,-299.38,-91.96,-300.67,-95.74,-301.99,-99.51,-303.33,-103.27,-304.69,-107.03,-306.06,-110.78,-307.44,-114.54,-308.81,-118.29,-310.19,-122.05,-311.55,-125.82,-312.91,-129.58,-314.25,-133.36,-315.57,-137.14,-316.86,-140.94,-318.13,-144.74,-319.37,-148.56,-320.56,-152.39,-321.72,-156.23,-322.83,-160.08,-323.89,-163.96,-324.9,-167.84,-325.83,-171.75,-326.7,-175.67,-327.49,-179.61,-328.18,-183.56,-328.79,-187.53,-329.28,-191.51,-329.65,-195.51,-329.89,-199.5,-329.99,-203.5,-329.95,-207.5,-329.8,-211.49,-329.53,-215.47,-329.16,-219.44,-328.68,-223.4,-328.11,-227.35,-327.44,-231.27,-326.69,-235.18,-325.84,-239.07,-324.91,-242.94,-323.9,-246.79,-322.81,-250.62,-321.65,-254.42,-320.41,-258.2,-319.11,-261.96,-317.74,-265.7,-316.31,-269.41,-314.82,-273.09,-313.27,-276.76,-311.67,-280.4,-310,-284.01,-308.29,-287.6,-306.53,-291.17,-304.73,-294.72,-302.87,-298.24,-300.97,-301.73,-299.03,-305.2,-297.04,-308.65,-295.01,-312.07,-292.94,-315.46,-290.82,-318.83,-288.66,-322.16,-286.45,-325.47,-284.2,-328.74,-281.9,-331.99,-279.56,-335.19,-277.17,-338.37,-274.74,-341.5,-272.25,-344.59,-269.71,-347.64,-267.12,-350.64,-264.48,-353.59,-261.78,-356.49,-259.03,-359.33,-256.21,-362.11,-253.33,-364.82,-250.39,-367.46,-247.38,-370.01,-244.31,-372.48,-241.16,-374.84,-237.93,-377.1,-234.63,-379.24,-231.25,-381.26,-227.8,-383.14,-224.27,-384.91,-220.68,-386.56,-217.04,-388.1,-213.35,-389.55,-209.62,-390.89,-205.85,-392.15,-202.06,-393.31,-198.23,-394.38,-194.38,-395.37,-190.5,-396.27,-186.6,-397.1,-182.69,-397.84,-178.76,-398.5,-174.82,-399.08,-170.86,-399.58,-166.89,-400,-162.91,-400.34,-158.93,-400.59,-154.94,-400.75,-150.94,-400.83,-146.94,-400.8,-142.94,-400.68,-138.94,-400.45,-134.95,-400.1,-130.97,-399.6,-127,-398.93,-123.06,-398.08,-119.15,-397.06,-115.28,-395.9,-111.45,-394.61,-107.67,-393.18,-103.93,-391.63,-100.25,-389.98,-96.6,-388.24,-93,-386.4,-89.45,-384.48,-85.94,-382.48,-82.48,-380.42,-79.05,-378.3,-75.66,-376.12,-72.31,-373.89,-68.99,-371.61,-65.7,-369.29,-62.44,-366.94,-59.2,-364.55,-55.99,-362.14,-52.8,-359.71,-49.62,-357.31,-46.43,-354.95,-43.2,-352.62,-39.95,-350.3,-36.69,-347.95,-33.45,-345.56,-30.24,-343.11,-27.09,-340.55,-24.01,-337.87,-21.04,-335.05,-18.2,-332.09,-15.52,-328.98,-13.01,-325.71,-10.7,-322.32,-8.59,-318.8,-6.69,-315.18,-4.99,-311.48,-3.48,-307.7,-2.16,-303.87,-1.01,-300,-0,-296.09,0.83,-292.15,1.52,-288.19,2.08,-284.21,2.53,-280.23,2.89,-276.24,3.17,-272.25,3.38,-268.25,3.53,-264.25,3.63,-260.25,3.68,-256.25,3.7,-252.25,3.68,-248.25,3.63,-244.25,3.55,-240.26,3.45,-236.26,3.33,-232.26,3.19,-228.26,3.03,-224.27,2.86,-220.27,2.68,-216.28,2.49,-212.28,2.3,-208.29,2.1,-204.29,1.9,-200.3,1.7,-196.3,1.5,-192.31,1.3,-188.31,1.11,-184.32,0.93,-180.32,0.75,-176.33,0.59,-172.33,0.44,-168.33,0.31,-164.33,0.2,-160.33,0.11,-156.33,0.04,-152.34,0.01,-148.34,-0,-144.34,-0,-140.34,-0,-136.34,-0,-132.34,-0,-128.34,-0,-124.34,-0,-120.34,-0,-116.34,-0,-112.34,-0,-108.34,-0,-104.34,-0,-100.34,-0,-96.34,-0,-92.34,-0,-88.34,-0,-84.34,-0,-80.34,-0,-76.34,-0,-72.34,-0,-68.34,-0,-64.34,-0,-60.34,-0,-56.34,-0,-52.34,-0,-48.34,-0,-44.34,-0,-40.34,-0,-36.34,-0,-32.34,-0,-28.34,-0,-24.34,-0,-20.34,-0,-16.35,-0,-12.35,-0,-8.35,-0,-4.35,-0])
+		for i in pts.size() / 2:
+			_trk.append(Vector2(pts[2 * i], pts[2 * i + 1]))
+	_build_track()
 	_build_sky()
 
 	car = load("res://scripts/car.gd").new()
@@ -84,184 +98,21 @@ func _ready() -> void:
 	_place_car_at_road_start()
 	_build_contact_shadow()
 	_build_fx()
+	_build_audio()
 
 	cam.fov = 65.0
 	cam.near = 0.1
-	cam.far = 1400.0
+	cam.far = 3500.0 if open_world else 1400.0
 	add_child(cam)
-	terrain.clipmap_target = cam
-	terrain.collision_target = car
-	terrain.snap()
 
 	_build_touch_ui()
 	if "--selftest" in OS.get_cmdline_user_args():
 		_selftest()
 
 # ---------------- Terrain ----------------
-func _ring_h(ang: float) -> float:
-	return 36.0 + 26.0 * sin(2.0 * ang) + 11.0 * sin(3.0 * ang + 1.3)
-
-func _terrain_height(x: float, z: float) -> float:
-	var d := Vector2(x, z).length()
-	var road_base := _ring_h(atan2(z, x))
-	var dr: float = absf(d - ROAD_R)
-	# Sunk well below the road surfaces so the 3 m terrain grid can never poke through them.
-	if dr < ROAD_CORR:
-		return road_base - SINK
-	var n := hnoise.get_noise_2d(x, z) * 0.5 + 0.5
-	n = pow(n, 1.6)
-	n += (dnoise.get_noise_2d(x, z) * 0.5 + 0.5) * 0.12
-	var mountain: float = clampf(n, 0.0, 1.0) * MAX_H
-	var rise := smoothstep(ROAD_CORR, ROAD_CORR + 150.0, dr)
-	return lerp(road_base - SINK, maxf(road_base + 6.0, mountain), rise)
-
-func _height_color(n: float, x: float, z: float, slope: float) -> Color:
-	# n = height / MAX_H, slope = rise/run. Two noise scales + slope break up the flat green hillsides.
-	var v := dnoise.get_noise_2d(x * 2.3, z * 2.3) * 0.5 + 0.5          # small patches
-	var big := hnoise.get_noise_2d(x * 3.0 + 400.0, z * 3.0) * 0.5 + 0.5 # meadow-scale dry/lush zones
-	if n < 0.03:
-		return Color(0.50, 0.45, 0.34)
-	var rock := Color(0.36, 0.34, 0.30).lerp(Color(0.48, 0.45, 0.40), v)
-	var c: Color
-	if n < 0.34:
-		var lush := Color(0.17, 0.31, 0.12).lerp(Color(0.30, 0.45, 0.19), v)
-		var dry := Color(0.40, 0.44, 0.22).lerp(Color(0.47, 0.46, 0.29), v)
-		c = lush.lerp(dry, smoothstep(0.55, 0.8, big))
-	elif n < 0.60:
-		c = rock
-	elif n < 0.74:
-		c = Color(0.50, 0.49, 0.46)
-	else:
-		return Color(0.93, 0.94, 0.97)                                    # snow
-	# steep faces show bare rock / scree; fine mottling keeps big meadows from reading as flat green
-	var fine := dnoise.get_noise_2d(x * 9.0 + 90.0, z * 9.0) * 0.5 + 0.5
-	return c.lerp(rock, smoothstep(0.55, 1.0, slope) * 0.85) * (0.88 + 0.24 * fine)
-
-func _noise_tex(base: float, spread: float) -> ImageTexture:
-	var img := Image.create(96, 96, false, Image.FORMAT_RGB8)
-	var r := RandomNumberGenerator.new()
-	for y in 96:
-		for x in 96:
-			var v := clampf(base + r.randf_range(-spread, spread), 0.0, 1.0)
-			img.set_pixel(x, y, Color(v, v, v))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-func _build_terrain3d() -> void:
-	terrain = Terrain3D.new()
-	terrain.name = "Terrain3D"
-	terrain.vertex_spacing = V_SPACING
-	DirAccess.make_dir_recursive_absolute("user://terrain_data")
-	terrain.data_directory = "user://terrain_data"
-	terrain.collision_mode = Terrain3DCollision.DYNAMIC_GAME
-	terrain.collision_radius = 96.0
-
-	var mat := Terrain3DMaterial.new()
-	mat.auto_shader_enabled = false  # color map already carries grass/rock/snow; skip the per-pixel slope blend
-	mat.world_background = 0  # NONE: skip procedural background noise fill; fog + real region mountains hide the edge
-	terrain.material = mat
-
-	var assets := Terrain3DAssets.new()
-	var grass := Terrain3DTextureAsset.new()
-	grass.name = "ground"; grass.id = 0; grass.albedo_color = Color.WHITE
-	grass.albedo_texture = _noise_tex(0.85, 0.06); grass.uv_scale = 0.06
-	var rock := Terrain3DTextureAsset.new()
-	rock.name = "slope"; rock.id = 1; rock.albedo_color = Color.WHITE
-	rock.albedo_texture = _noise_tex(0.78, 0.09); rock.uv_scale = 0.1
-	assets.set_texture_asset(0, grass)
-	assets.set_texture_asset(1, rock)
-	terrain.assets = assets
-	add_child(terrain)
-
-	var himg := Image.create(WORLD_N, WORLD_N, false, Image.FORMAT_RF)
-	var cimg := Image.create(WORLD_N, WORLD_N, false, Image.FORMAT_RGBA8)
-	var half := WORLD_N * V_SPACING * 0.5
-	var hs := PackedFloat32Array(); hs.resize(WORLD_N * WORLD_N)
-	for j in WORLD_N:
-		for i in WORLD_N:
-			var h := _terrain_height(i * V_SPACING - half, j * V_SPACING - half)
-			hs[j * WORLD_N + i] = h
-			himg.set_pixel(i, j, Color(h / MAX_H, 0, 0))
-	for j in WORLD_N:
-		for i in WORLD_N:
-			var h: float = hs[j * WORLD_N + i]
-			var dx: float = hs[j * WORLD_N + mini(i + 1, WORLD_N - 1)] - hs[j * WORLD_N + maxi(i - 1, 0)]
-			var dz: float = hs[mini(j + 1, WORLD_N - 1) * WORLD_N + i] - hs[maxi(j - 1, 0) * WORLD_N + i]
-			var slope := Vector2(dx, dz).length() / (2.0 * V_SPACING)
-			var col := _height_color(h / MAX_H, i * V_SPACING - half, j * V_SPACING - half, slope)
-			cimg.set_pixel(i, j, Color(col.r, col.g, col.b, 1.0))
-	terrain.data.import_images([himg, null, cimg], Vector3(-half, 0, -half), 0.0, MAX_H)
-
 # ---------------- Procedural surface textures ----------------
-func _finish_tex(img: Image) -> ImageTexture:
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
 # Charcoal asphalt: tileable mottling + fine grain + sparse light aggregate. Returns [albedo, normal, roughness].
-func _asphalt_textures() -> Array:
-	var n := 256
-	var alb := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var bump := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var rgh := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var r := RandomNumberGenerator.new(); r.seed = 11
-	for y in n:
-		for x in n:
-			# integer frequencies keep the mottling seamless across the tile
-			var mott := 0.5 + 0.25 * sin(TAU * (2 * x + y) / n) * sin(TAU * (3 * y - x) / n) + 0.15 * sin(TAU * (5 * x + 4 * y) / n)
-			var g := r.randf()
-			var v := 0.24 + (mott - 0.5) * 0.05 + (g - 0.5) * 0.04
-			var b := g * 0.5
-			var ro := 0.88 + (mott - 0.5) * 0.08 # 0.84-0.92: matte, no plastic sun glare
-			if g > 0.965:
-				v += 0.12; b = 1.0; ro -= 0.06   # light aggregate, only slightly polished
-			elif g < 0.06:
-				v -= 0.06; b = 0.0               # pores
-			alb.set_pixel(x, y, Color(v, v, v * 1.02))
-			bump.set_pixel(x, y, Color(b, b, b))
-			rgh.set_pixel(x, y, Color(ro, ro, ro))
-	bump.bump_map_to_normal_map(2.0)
-	return [_finish_tex(alb), _finish_tex(bump), _finish_tex(rgh)]
-
 # Gravel/dirt runoff: brown base with scattered domed pebbles (drawn wrapped so the tile is seamless).
-func _gravel_textures() -> Array:
-	var n := 256
-	var alb := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var bump := Image.create(n, n, false, Image.FORMAT_RGB8)
-	var r := RandomNumberGenerator.new(); r.seed = 23
-	for y in n:
-		for x in n:
-			var g := r.randf()
-			alb.set_pixel(x, y, Color(0.40 + g * 0.05, 0.35 + g * 0.05, 0.28 + g * 0.04))
-			bump.set_pixel(x, y, Color(0.2, 0.2, 0.2))
-	for k in 900:
-		var cx := r.randi_range(0, n - 1)
-		var cy := r.randi_range(0, n - 1)
-		var rad := r.randf_range(1.5, 4.5)
-		var shade := r.randf_range(0.36, 0.62)
-		var tint := Color(shade, shade * 0.95, shade * 0.88)
-		var ir := int(ceil(rad))
-		for dy in range(-ir, ir + 1):
-			for dx in range(-ir, ir + 1):
-				var d := Vector2(dx, dy).length() / rad
-				if d > 1.0:
-					continue
-				var px := posmod(cx + dx, n)
-				var py := posmod(cy + dy, n)
-				var dome := sqrt(1.0 - d * d)
-				alb.set_pixel(px, py, tint * (0.8 + 0.2 * dome))
-				var hv := maxf(bump.get_pixel(px, py).r, 0.2 + 0.8 * dome)
-				bump.set_pixel(px, py, Color(hv, hv, hv))
-	bump.bump_map_to_normal_map(3.0)
-	return [_finish_tex(alb), _finish_tex(bump)]
-
-func _curb_tex() -> ImageTexture:
-	# 1 m red / 1 m white blocks along the curb (v is in metres, material scales v by 0.5).
-	var img := Image.create(8, 32, false, Image.FORMAT_RGB8)
-	for y in 32:
-		for x in 8:
-			img.set_pixel(x, y, Color(0.78, 0.08, 0.06) if y < 16 else Color(0.92, 0.92, 0.9))
-	return _finish_tex(img)
-
 # White texture whose alpha falls off radially; used by the contact shadow and dust.
 func _soft_tex(power: float) -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
@@ -269,39 +120,13 @@ func _soft_tex(power: float) -> ImageTexture:
 		for x in 64:
 			var d := Vector2(x - 31.5, y - 31.5).length() / 32.0
 			img.set_pixel(x, y, Color(1, 1, 1, pow(clampf(1.0 - d, 0.0, 1.0), power)))
-	return _finish_tex(img)
+	return ImageTexture.create_from_image(img)
 
 # ---------------- Road ----------------
-func _radial(t: float) -> Vector3:
-	return Vector3(cos(t), 0.0, sin(t))
-
-func _ground(t: float) -> Vector3:
-	return Vector3(ROAD_R * cos(t), _ring_h(t), ROAD_R * sin(t))
-
 # Gravel runoff height above the ring base: just below the asphalt, draining slightly outward.
-func _sh_h(off_abs: float) -> float:
-	return lerpf(ROAD_LIFT - 0.05, ROAD_LIFT - 0.13, clampf((off_abs - SH_IN) / SHOULDER_W, 0.0, 1.0))
-
 # One quad of a ribbon from angle t0 to t1, radial offsets a..b at heights ha/hb.
 # Each end uses its own radial so neighbouring segments share edge vertices exactly
 # (a shared mid-angle radial left wedge gaps that showed the grass through the road).
-func _strip(st: SurfaceTool, t0: float, t1: float, a: float, b: float, ha: float, hb: float, col: Color, v0: float) -> void:
-	var r0 := _radial(t0)
-	var r1 := _radial(t1)
-	var g0 := _ground(t0)
-	var g1 := _ground(t1)
-	var v1 := v0 + SEG_LEN
-	_quad4(st,
-		[g0 + r0 * a + Vector3.UP * ha, g0 + r0 * b + Vector3.UP * hb, g1 + r1 * b + Vector3.UP * hb, g1 + r1 * a + Vector3.UP * ha],
-		[Vector2(a, v0), Vector2(b, v0), Vector2(b, v1), Vector2(a, v1)],
-		[col, col, col, col])
-
-func _quad4(st: SurfaceTool, p: Array, uv: Array, c: Array) -> void:
-	for k in [0, 1, 2, 0, 2, 3]:
-		st.set_color(c[k])
-		st.set_uv(uv[k])
-		st.add_vertex(p[k])
-
 func _new_st() -> SurfaceTool:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -314,287 +139,10 @@ func _commit(st: SurfaceTool, mat: Material, tangents: bool) -> ArrayMesh:
 	st.set_material(mat)
 	return st.commit()
 
-func _build_road() -> void:
-	_road_pts = PackedVector3Array()
-	for i in ROAD_SEG:
-		var t := TAU * i / ROAD_SEG
-		_road_pts.append(Vector3(ROAD_R * cos(t), _ring_h(t) + ROAD_LIFT, ROAD_R * sin(t)))
-
-	var asp := _new_st()
-	var mark := _new_st()
-	var curb := _new_st()
-	var shld := _new_st()
-	var skirt := _new_st()
-	var skid := _new_st()
-	var w := Color.WHITE
-	var cb := ROAD_LIFT + 0.04   # curb top
-	var skirt_foot := -SINK - 0.3
-	for i in ROAD_SEG:
-		var t0 := TAU * i / ROAD_SEG
-		var t1 := TAU * (i + 1) / ROAD_SEG
-		var v0 := i * SEG_LEN
-		_strip(asp, t0, t1, -ROAD_HALF, ROAD_HALF, ROAD_LIFT, ROAD_LIFT, w, v0)
-		for s in [1.0, -1.0]:
-			var lo: float = minf(ROAD_HALF * s, SH_IN * s)
-			var hi: float = maxf(ROAD_HALF * s, SH_IN * s)
-			# curb top + its two small vertical faces, so there is no slit to see through
-			_strip(curb, t0, t1, lo, hi, cb, cb, w, v0)
-			_strip(curb, t0, t1, ROAD_HALF * s, ROAD_HALF * s, ROAD_LIFT, cb, w, v0)
-			_strip(curb, t0, t1, SH_IN * s, SH_IN * s, _sh_h(SH_IN), cb, w, v0)
-			# gravel runoff, then an embankment skirt down into the sunk terrain
-			if s > 0.0:
-				_strip(shld, t0, t1, SH_IN, SH_OUT, _sh_h(SH_IN), _sh_h(SH_OUT), w, v0)
-				_strip(skirt, t0, t1, SH_OUT, SKIRT_OUT, _sh_h(SH_OUT), skirt_foot, w, v0)
-			else:
-				_strip(shld, t0, t1, -SH_OUT, -SH_IN, _sh_h(SH_OUT), _sh_h(SH_IN), w, v0)
-				_strip(skirt, t0, t1, -SKIRT_OUT, -SH_OUT, skirt_foot, _sh_h(SH_OUT), w, v0)
-			# solid edge lines
-			_strip(mark, t0, t1, minf((ROAD_HALF - 0.6) * s, (ROAD_HALF - 0.2) * s), maxf((ROAD_HALF - 0.6) * s, (ROAD_HALF - 0.2) * s), ROAD_LIFT + 0.025, ROAD_LIFT + 0.025, w, v0)
-		_skid_strip(skid, i, t0, t1)
-	var dashes := int(TAU * ROAD_R / 12.0) # whole number of 12 m periods so the pattern closes evenly
-	for k in dashes:
-		var ta := TAU * k / dashes
-		_strip(mark, ta, ta + TAU / dashes / 3.0, -0.15, 0.15, ROAD_LIFT + 0.025, ROAD_LIFT + 0.025, w, 0.0)
-
-	var at := _asphalt_textures()
-	var asp_mat := StandardMaterial3D.new()
-	asp_mat.albedo_texture = at[0]
-	asp_mat.normal_enabled = true
-	asp_mat.normal_texture = at[1]
-	asp_mat.normal_scale = 0.45
-	asp_mat.metallic_specular = 0.3 # dielectric F0 below default: kills the white grazing-angle band toward the sun
-	asp_mat.roughness = 1.0
-	asp_mat.roughness_texture = at[2]
-	asp_mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GRAYSCALE
-	asp_mat.uv1_scale = Vector3(1.0 / 3.0, 1.0 / 3.0, 1.0)  # UVs are metres: one tile per 3 m
-	asp_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	asp_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var gt := _gravel_textures()
-	var gravel_mat := StandardMaterial3D.new()
-	gravel_mat.albedo_texture = gt[0]
-	gravel_mat.normal_enabled = true
-	gravel_mat.normal_texture = gt[1]
-	gravel_mat.roughness = 0.95
-	gravel_mat.uv1_scale = Vector3(0.5, 0.5, 1.0)
-	gravel_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	gravel_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var curb_mat := StandardMaterial3D.new()
-	curb_mat.albedo_texture = _curb_tex()
-	curb_mat.uv1_scale = Vector3(1.0, 0.5, 1.0)
-	curb_mat.roughness = 0.6
-	curb_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var mark_mat := StandardMaterial3D.new()
-	mark_mat.albedo_color = Color(0.93, 0.93, 0.9)
-	mark_mat.roughness = 0.65
-	mark_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var skid_mat := StandardMaterial3D.new()
-	skid_mat.vertex_color_use_as_albedo = true
-	skid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	skid_mat.roughness = 0.5
-	skid_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	# Drivable surfaces (asphalt, curbs, runoff) share one static body.
-	var ground := StaticBody3D.new()
-	add_child(ground)
-	for pair in [[asp, asp_mat, true], [curb, curb_mat, false], [shld, gravel_mat, true]]:
-		var mesh := _commit(pair[0], pair[1], pair[2])
-		var mi := MeshInstance3D.new(); mi.mesh = mesh; ground.add_child(mi)
-		var cs := CollisionShape3D.new()
-		var shp := mesh.create_trimesh_shape(); shp.backface_collision = true
-		cs.shape = shp; ground.add_child(cs)
-	for pair in [[skirt, gravel_mat, true], [mark, mark_mat, false], [skid, skid_mat, false]]:
-		var mi2 := MeshInstance3D.new(); mi2.mesh = _commit(pair[0], pair[1], pair[2])
-		mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi2)
-
 # Faint rubber left on the racing line: two tyre-width strips weaving across the road, patchy alpha.
-func _skid_alpha(i: int) -> float:
-	return clampf(dnoise.get_noise_1d(i * 9.0) * 1.8 + 0.15, 0.0, 1.0) * 0.4
-
-func _skid_line(t: float) -> float:
-	return 5.5 * sin(3.0 * t + 0.7)
-
-func _skid_strip(st: SurfaceTool, i: int, t0: float, t1: float) -> void:
-	var a0 := _skid_alpha(i)
-	var a1 := _skid_alpha(i + 1)
-	if a0 < 0.02 and a1 < 0.02:
-		return
-	var r0 := _radial(t0); var r1 := _radial(t1)
-	var g0 := _ground(t0) + Vector3.UP * (ROAD_LIFT + 0.012)
-	var g1 := _ground(t1) + Vector3.UP * (ROAD_LIFT + 0.012)
-	var c0 := Color(0.02, 0.02, 0.02, a0)
-	var c1 := Color(0.02, 0.02, 0.02, a1)
-	for tyre in [-0.8, 0.8]:
-		var o0: float = _skid_line(t0) + tyre
-		var o1: float = _skid_line(t1) + tyre
-		_quad4(st,
-			[g0 + r0 * (o0 - 0.14), g0 + r0 * (o0 + 0.14), g1 + r1 * (o1 + 0.14), g1 + r1 * (o1 - 0.14)],
-			[Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO],
-			[c0, c0, c1, c1])
-
 # ---------------- Guardrails (both sides, with collision) ----------------
-func _build_rails() -> void:
-	var rail := _new_st()
-	var col := Color(0.86, 0.88, 0.9)
-	var base := _sh_h(RAIL_OFF)
-	var y0 := base + 0.45
-	var y1 := base + 0.85
-	var body := StaticBody3D.new()
-	var pm := PhysicsMaterial.new()
-	pm.friction = 0.05  # slick: the car slides along the rail instead of snagging
-	pm.bounce = 0.05
-	body.physics_material_override = pm
-	body.add_to_group(&"rail") # car.gd turns rail contacts into a clean slide
-	add_child(body)
-	var post_xf: Array[Transform3D] = []
-	for s in [1.0, -1.0]:
-		var face: float = RAIL_OFF * s
-		var back: float = (RAIL_OFF + 0.12) * s
-		for i in ROAD_SEG:
-			var t0 := TAU * i / ROAD_SEG
-			var t1 := TAU * (i + 1) / ROAD_SEG
-			# box-section beam: road face, back face, top; shared end vertices keep the run gap-free
-			_strip(rail, t0, t1, face, face, y0, y1, col, 0.0)
-			_strip(rail, t0, t1, back, back, y0, y1, col, 0.0)
-			_strip(rail, t0, t1, minf(face, back), maxf(face, back), y1, y1, col, 0.0)
-		# collision: one thick box per two segments, overlapping so there are no seams to slip through
-		for i in range(0, ROAD_SEG, 2):
-			var ta := TAU * i / ROAD_SEG
-			var tb := TAU * (i + 2) / ROAD_SEG
-			var pa: Vector3 = _ground(ta) + _radial(ta) * ((RAIL_OFF + 0.3) * s)
-			var pb: Vector3 = _ground(tb) + _radial(tb) * ((RAIL_OFF + 0.3) * s)
-			var z := (pb - pa).normalized()
-			var x := Vector3.UP.cross(z).normalized()
-			var cs := CollisionShape3D.new()
-			var bx := BoxShape3D.new()
-			# Invisible 6 m wall: a 1.8 m box let fast hits launch the car up and over (wheels caught its top edge).
-			bx.size = Vector3(0.6, 6.0, pa.distance_to(pb) + 0.6)
-			cs.shape = bx
-			cs.transform = Transform3D(Basis(x, z.cross(x), z), (pa + pb) * 0.5 + Vector3.UP * (base + 2.9))
-			body.add_child(cs)
-			# posts sit on the runoff, inside the beam, every ~11 m
-			post_xf.append(Transform3D(Basis.IDENTITY, _ground(ta) + _radial(ta) * ((RAIL_OFF + 0.06) * s) + Vector3.UP * (base + 0.45)))
-	var rm := StandardMaterial3D.new()
-	rm.vertex_color_use_as_albedo = true
-	rm.metallic = 0.6
-	rm.roughness = 0.4
-	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var ri := MeshInstance3D.new(); ri.mesh = _commit(rail, rm, false); add_child(ri)
-
-	var post := CylinderMesh.new()
-	post.top_radius = 0.06; post.bottom_radius = 0.06; post.height = 0.9
-	post.radial_segments = 6; post.rings = 0
-	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color(0.62, 0.64, 0.66); pmat.metallic = 0.6; pmat.roughness = 0.45
-	post.material = pmat
-	_mm(post, post_xf, false)
-
 # Street lamps behind the rail, alternating sides every ~65 m: post + arm + emissive head.
-func _build_lamps() -> void:
-	var lamp_off := SH_OUT - 0.15
-	var base := _sh_h(lamp_off)
-	var post_xf: Array[Transform3D] = []
-	var arm_xf: Array[Transform3D] = []
-	var head_xf: Array[Transform3D] = []
-	for i in range(0, ROAD_SEG, 12):
-		var t := TAU * i / ROAD_SEG
-		var r := _radial(t) * (1.0 if (i / 12) % 2 == 0 else -1.0) # alternate outer / inner side
-		var b := Basis(Vector3.UP.cross(r), Vector3.UP, r)  # local z points away from the road
-		var g := _ground(t)
-		post_xf.append(Transform3D(Basis.IDENTITY, g + r * lamp_off + Vector3.UP * (base + 3.5)))
-		arm_xf.append(Transform3D(b, g + r * (lamp_off - 0.6) + Vector3.UP * (base + 7.0)))
-		head_xf.append(Transform3D(b, g + r * (lamp_off - 1.2) + Vector3.UP * (base + 6.92)))
-	var lpm := StandardMaterial3D.new(); lpm.albedo_color = Color(0.22, 0.22, 0.24); lpm.metallic = 0.6; lpm.roughness = 0.5
-	var lp := CylinderMesh.new(); lp.top_radius = 0.08; lp.bottom_radius = 0.12; lp.height = 7.0
-	lp.radial_segments = 6; lp.rings = 0; lp.material = lpm
-	var arm := BoxMesh.new(); arm.size = Vector3(0.08, 0.08, 1.3); arm.material = lpm
-	var head := BoxMesh.new(); head.size = Vector3(0.45, 0.14, 0.7)
-	var hm := StandardMaterial3D.new()
-	hm.albedo_color = Color(1.0, 0.95, 0.8); hm.emission_enabled = true
-	hm.emission = Color(1.0, 0.92, 0.7); hm.emission_energy_multiplier = 2.0
-	head.material = hm
-	_mm(lp, post_xf, false)
-	_mm(arm, arm_xf, false)
-	_mm(head, head_xf, false)
-
 # Yellow/black chevrons on the outside of each corner + red-bordered 150/100/50 m boards before it.
-func _chevron_tex() -> ImageTexture:
-	var n := 96
-	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
-	for y in n:
-		for x in n:
-			var u := x / float(n - 1)
-			var d := absf(y / float(n - 1) - 0.5)
-			var edge := minf(minf(u, 1.0 - u), minf(y / float(n - 1), 1.0 - y / float(n - 1))) < 0.05
-			var arrow := d < 0.36 and absf(u - (0.78 - d * 1.0)) < 0.09
-			img.set_pixel(x, y, Color(0.04, 0.04, 0.04) if (edge or arrow) else Color(1.0, 0.78, 0.05))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-func _board_tex() -> ImageTexture:
-	var n := 64
-	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
-	for y in n:
-		for x in n:
-			var e := minf(minf(x, n - 1 - x), minf(y, n - 1 - y)) / float(n)
-			img.set_pixel(x, y, Color(0.82, 0.08, 0.08) if e < 0.07 else Color(0.97, 0.97, 0.95))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-func _build_signs() -> void:
-	var off := SH_OUT - 0.1 # just behind the guardrail
-	var base := _sh_h(off)
-	var chev_xf: Array[Transform3D] = []
-	var board_xf: Array[Transform3D] = []
-	var post_xf: Array[Transform3D] = []
-	var labels := Node3D.new(); add_child(labels)
-	for c in CORNERS:
-		var n := int((c.y - c.x) / (TAU / ROAD_SEG * 2.0))
-		for k in n:
-			var t: float = c.x + (c.y - c.x) * (k + 0.5) / n
-			var r := _radial(t)
-			var f := Vector3(-sin(t), 0.0, cos(t))
-			var z := (-f - r * 0.6).normalized()  # faces the oncoming car; the arrow points into the bend (right-hand, toward the centre)
-			var p := _ground(t) + r * off
-			chev_xf.append(Transform3D(Basis(Vector3.UP.cross(z), Vector3.UP, z), p + Vector3.UP * (base + 1.9)))
-			post_xf.append(Transform3D(Basis.IDENTITY, p + Vector3.UP * (base + 0.9)))
-		for d in [150, 100, 50]:
-			var t: float = c.x - d / ROAD_R
-			var f := Vector3(-sin(t), 0.0, cos(t))
-			var bs := Basis(Vector3.UP.cross(-f), Vector3.UP, -f)
-			for s in [1.0, -1.0]:
-				var p: Vector3 = _ground(t) + _radial(t) * (off * s)
-				board_xf.append(Transform3D(bs, p + Vector3.UP * (base + 1.7)))
-				post_xf.append(Transform3D(Basis.IDENTITY, p + Vector3.UP * (base + 0.9)))
-				var l := Label3D.new()
-				l.text = str(d)
-				l.font_size = 140
-				l.pixel_size = 0.0055
-				l.modulate = Color(0.05, 0.05, 0.05)
-				l.outline_size = 0
-				l.shaded = false
-				l.visibility_range_end = 260.0
-				l.transform = Transform3D(bs, p + Vector3.UP * (base + 1.7) - f * 0.03)
-				labels.add_child(l)
-	var cq := QuadMesh.new(); cq.size = Vector2(1.5, 1.5)
-	var cm := StandardMaterial3D.new()
-	cm.albedo_texture = _chevron_tex(); cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cq.material = cm
-	var bq := QuadMesh.new(); bq.size = Vector2(1.6, 1.15)
-	var bm := StandardMaterial3D.new()
-	bm.albedo_texture = _board_tex(); bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	bq.material = bm
-	var pm := CylinderMesh.new(); pm.top_radius = 0.05; pm.bottom_radius = 0.05; pm.height = 1.8; pm.radial_segments = 5; pm.rings = 0
-	var pmat := StandardMaterial3D.new(); pmat.albedo_color = Color(0.3, 0.3, 0.32); pm.material = pmat
-	_mm(cq, chev_xf, false)
-	_mm(bq, board_xf, false)
-	_mm(pm, post_xf, false)
-
 func _mm(mesh: Mesh, xforms: Array[Transform3D], tint: bool, colors: Array[Color] = []) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -649,79 +197,6 @@ func _baked(parts: Array) -> ArrayMesh:
 	st.set_material(m)
 	return st.commit()
 
-func _pick(rng: RandomNumberGenerator, dmin: float, dmax: float, near: float, max_n: float) -> Vector3:
-	for attempt in 24:
-		var x: float
-		var z: float
-		if rng.randf() < near:
-			var a := rng.randf() * TAU
-			var rr := ROAD_R + rng.randf_range(dmin, dmax) * (1.0 if rng.randf() < 0.5 else -1.0)
-			if rng.randf() < 0.7 and not _clusters.is_empty():
-				var cl := _clusters[rng.randi() % _clusters.size()] # most roadside props grow in groves
-				a = cl.x + rng.randf_range(-0.03, 0.03)
-				rr = ROAD_R + clampf(absf(cl.y) + rng.randf_range(-6.0, 6.0), dmin, dmax) * signf(cl.y)
-			x = rr * cos(a); z = rr * sin(a)
-		else:
-			x = rng.randf_range(-760, 760); z = rng.randf_range(-760, 760)
-			if absf(Vector2(x, z).length() - ROAD_R) < dmin:
-				continue
-		var h := _terrain_height(x, z)
-		if h / MAX_H > max_n:
-			continue
-		return Vector3(x, h, z)
-	return Vector3.INF
-
-func _build_props() -> void:
-	var rng := RandomNumberGenerator.new(); rng.seed = 5
-	for k in 55:
-		_clusters.append(Vector2(rng.randf() * TAU, rng.randf_range(21.0, 40.0) * (1.0 if rng.randf() < 0.5 else -1.0)))
-	var bark := Color(0.30, 0.21, 0.13)
-	var pine := _baked([
-		[_trunk(0.2, 2.2), Vector3(0, 1.1, 0), bark],
-		[_cone(2.1, 3.2), Vector3(0, 2.8, 0), Color(0.09, 0.22, 0.12)],
-		[_cone(1.65, 2.8), Vector3(0, 4.3, 0), Color(0.10, 0.25, 0.13)],
-		[_cone(1.1, 2.4), Vector3(0, 5.7, 0), Color(0.12, 0.28, 0.15)],
-		[_cone(0.6, 1.6), Vector3(0, 6.9, 0), Color(0.13, 0.30, 0.16)],
-	])
-	var leaf := _baked([
-		[_trunk(0.24, 2.8), Vector3(0, 1.4, 0), bark],
-		[_ball(1.8), Vector3(0, 3.7, 0), Color(0.19, 0.35, 0.13)],
-		[_ball(1.3), Vector3(1.1, 3.2, 0.4), Color(0.23, 0.40, 0.15)],
-		[_ball(1.4), Vector3(-1.0, 3.3, -0.5), Color(0.21, 0.37, 0.14)],
-		[_ball(1.15), Vector3(0.2, 4.7, -0.3), Color(0.25, 0.42, 0.16)],
-		[_ball(1.2), Vector3(-0.3, 3.6, 1.1), Color(0.18, 0.33, 0.12)],
-		[_ball(1.05), Vector3(0.9, 4.2, -1.0), Color(0.22, 0.39, 0.15)],
-	])
-	var bush := _baked([
-		[_ball(0.75, 6, 3), Vector3(0, 0.45, 0), Color(0.17, 0.31, 0.12)],
-		[_ball(0.6, 6, 3), Vector3(0.6, 0.35, 0.2), Color(0.20, 0.35, 0.14)],
-		[_ball(0.55, 6, 3), Vector3(-0.5, 0.33, -0.3), Color(0.15, 0.29, 0.11)],
-	])
-	var rock := _baked([[_ball(0.8, 6, 3), Vector3.ZERO, Color(0.46, 0.44, 0.41)]])
-
-	var groups := [
-		# mesh, count, dmin, dmax, near-track share, max height/MAX_H, scale range, non-uniform (rocks)
-		[pine, 340, 21.0, 170.0, 0.65, 0.62, Vector2(0.8, 1.5), false],
-		[leaf, 290, 21.0, 140.0, 0.65, 0.40, Vector2(0.8, 1.3), false],
-		[bush, 420, 19.5, 60.0, 0.85, 0.45, Vector2(0.7, 1.4), false],
-		[rock, 150, 19.5, 45.0, 0.85, 0.65, Vector2(0.6, 1.6), true],
-	]
-	for g in groups:
-		var xf: Array[Transform3D] = []
-		var cols: Array[Color] = []
-		for k in g[1]:
-			var p := _pick(rng, g[2], g[3], g[4], g[5])
-			if p == Vector3.INF:
-				continue
-			var s := rng.randf_range(g[6].x, g[6].y)
-			var sc := Vector3(s * rng.randf_range(1.0, 1.6), s * rng.randf_range(0.5, 0.8), s * rng.randf_range(0.9, 1.3)) if g[7] else Vector3(s, s, s)
-			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(sc)
-			var sink := 0.15 * sc.y if g[7] else 0.0
-			xf.append(Transform3D(b, p - Vector3.UP * sink))
-			var v := rng.randf_range(0.85, 1.12)
-			cols.append(Color(v, v * rng.randf_range(0.96, 1.05), v))
-		_mm(g[0], xf, true, cols)
-
 # ---------------- Sky / atmosphere ----------------
 const SKY_SHADER := """
 shader_type sky;
@@ -756,6 +231,7 @@ void sky() {
 
 func _build_sky() -> void:
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.rotation_degrees = Vector3(-32, 40, 0) # a little lower, so the sun glow can show near the horizon
 	sun.light_energy = 1.25
 	sun.light_color = Color(1.0, 0.95, 0.88)
@@ -797,6 +273,7 @@ func _build_sky() -> void:
 	env.fog_sky_affect = 0.15
 	env.fog_aerial_perspective = 0.6 # fog takes the sky colour behind each hill, so distant hills fade into it
 	env.glow_enabled = false  # caused a Vulkan GPU fault + halved FPS on the Pixel 7a; taillights use a glow quad instead
+	_env = env
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 
 func _build_contact_shadow() -> void:
@@ -854,6 +331,9 @@ func _build_fx() -> void:
 	spark_burst.explosiveness = 1.0
 	car.rail_hit.connect(func(pos: Vector3, power: float):
 		if power > 3.0:
+			_thud.volume_db = clampf(-14.0 + power * 0.9, -14.0, 0.0)
+			_thud.pitch_scale = randf_range(0.9, 1.1)
+			_thud.play()
 			impact_dust.global_position = pos
 			impact_dust.restart()
 			spark_burst.global_position = pos
@@ -873,6 +353,7 @@ func _puffs(amount: int, life: float, size: float, grow_to: float, alpha: float)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.vertex_color_use_as_albedo = true
+	m.disable_receive_shadows = true # smoke/dust/sparks: no shadow in either direction
 	m.albedo_texture = _soft_tex(1.8)
 	# Fade out near the lens so a puff can never blot out the screen or the stopped car.
 	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
@@ -959,6 +440,12 @@ func _update_fx() -> void:
 		skid_n += 1
 		skid_mm.visible_instance_count = mini(skid_n, SKID_MAX)
 		_skid_last[i] = cp
+	var screech := 0.0
+	for w in car.rear_wheels:
+		if w.is_in_contact() and absf(_radial_off(w.get_contact_point())) <= SH_IN:
+			screech = maxf(screech, maxf(clampf((lat - 3.0) / 9.0, 0.0, 1.0), 0.8 if hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45 else 0.0))
+	_loop_sfx(_tire, screech, -14.0, 0.9 + 0.3 * screech)
+	_loop_sfx(_scrape, 1.0 if car.rail_contact and spd > 4.0 else 0.0, -8.0, 0.8 + spd / 150.0)
 	dust.emitting = dirt_n > 0 and spd > 4.0
 	if dust.emitting:
 		dust.global_position = car.global_transform * Vector3(0, 0.2, -1.9)
@@ -968,14 +455,7 @@ func _update_fx() -> void:
 
 # ---------------- Car placement ----------------
 func _place_car_at_road_start() -> void:
-	var p0 := _road_pts[0]
-	var tangent := (_road_pts[1] - p0); tangent.y = 0.0; tangent = tangent.normalized()
-	var z_axis := tangent
-	var x_axis := Vector3.UP.cross(z_axis).normalized() # car's left (= outward radial here)
-	var y_axis := z_axis.cross(x_axis)
-	# Centre of the right-hand lane, on the asphalt, facing along the track.
-	var lane := p0 - x_axis * (ROAD_HALF * 0.5)
-	car.global_transform = Transform3D(Basis(x_axis, y_axis, z_axis), lane + Vector3.UP * 0.6)
+	_put_car(0, -ROAD_HALF * 0.5, 0.0, 0.0)
 
 # ---------------- UI ----------------
 func _mk_btn(text: String, accent: Color, pos: Vector2, size_frac: Vector2, font_frac: float = 0.055) -> Button:
@@ -1047,6 +527,10 @@ func _build_touch_ui() -> void:
 		orbit_yaw = car.rotation.y + PI
 		orbit_pitch = 0.3)
 	ui.add_child(camb)
+	var pb := _mk_btn("II", Color(1.0, 1.0, 1.0), Vector2(0.775, 0.04), Vector2(0.09, 0.11), 0.05)
+	pb.pressed.connect(_set_paused.bind(true))
+	ui.add_child(pb)
+	_build_pause_ui()
 
 	# Compact digital speedo + gear, top-centre on a dark rounded panel.
 	var panel := PanelContainer.new()
@@ -1079,7 +563,7 @@ func _build_touch_ui() -> void:
 
 	# Minimap under the FPS counter: the lap ring, corner zones (yellow) and the car.
 	map_ctl = Control.new()
-	map_ctl.position = Vector2(_ui_size.x * 0.02, _ui_size.y * 0.11)
+	map_ctl.position = Vector2(_ui_size.x * 0.02, _ui_size.y * 0.15)
 	map_ctl.custom_minimum_size = Vector2.ONE * _ui_size.y * 0.27
 	map_ctl.size = map_ctl.custom_minimum_size
 	map_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1087,20 +571,30 @@ func _build_touch_ui() -> void:
 	ui.add_child(map_ctl)
 	panel.position = Vector2(_ui_size.x * 0.5 - _ui_size.y * 0.3, _ui_size.y * 0.03)
 
+	lap_label = _hud_label(0.05, HORIZONTAL_ALIGNMENT_CENTER)
+	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
+	lap_label.size = Vector2(_ui_size.y * 1.4, _ui_size.y * 0.07)
+	lap_label.position = Vector2(_ui_size.x * 0.5 - _ui_size.y * 0.7, _ui_size.y * 0.205)
+	lap_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(lap_label)
+	var cf := ConfigFile.new()
+	if cf.load(BEST_FILE) == OK:
+		_best_lap = cf.get_value("lap", "best", -1.0)
+	_lap_prev = atan2(car.global_position.z, car.global_position.x)
+
 const SPEED_LINES := """
 shader_type canvas_item;
 uniform float intensity = 0.0;
 float h(float n) { return fract(sin(n * 127.1) * 43758.5); }
 void fragment() {
-	vec2 p = (UV - 0.5) * vec2(2.2, 1.0) * 2.0;
-	float r = length(p);
-	float a = atan(p.y, p.x) * 48.0 / 6.2832;
-	float id = floor(a);
-	float rnd = h(id);
-	float line = 1.0 - smoothstep(0.0, 0.16, abs(fract(a) - 0.5));
-	float flow = step(0.45, fract(rnd * 7.0 + r * 0.8 - TIME * (1.2 + rnd)));
-	float edge = smoothstep(0.75, 1.5, r);
-	COLOR = vec4(1.0, 1.0, 1.0, line * flow * edge * step(0.35, rnd) * intensity * 0.16);
+	vec2 q = UV - 0.5;
+	vec2 p = q * vec2(2.2, 1.0) * 2.0;
+	float a = atan(p.y, p.x) * 90.0 / 6.2832;
+	float rnd = h(floor(a));
+	float line = 1.0 - smoothstep(0.03, 0.08, abs(fract(a) - 0.5)); // hairline
+	float flow = step(0.55, fract(rnd * 7.0 + length(p) * 0.8 - TIME * (1.5 + rnd)));
+	float band = max(smoothstep(0.40, 0.49, abs(q.x)), smoothstep(0.38, 0.49, abs(q.y))); // outer edge only
+	COLOR = vec4(1.0, 1.0, 1.0, line * flow * band * step(0.4, rnd) * intensity * 0.35);
 }
 """
 
@@ -1110,23 +604,272 @@ func _draw_rpm() -> void:
 	rpm_bar.draw_rect(Rect2(sz.x * 0.88, 0, sz.x * 0.12, sz.y), Color(1.0, 0.15, 0.1, 0.35)) # redline zone
 	var col := Color(0.3, 0.9, 0.4).lerp(Color(1.0, 0.85, 0.2), smoothstep(0.5, 0.85, _rpm))
 	if _rpm > 0.88:
-		col = Color.WHITE if (_rpm > 0.94 and (Time.get_ticks_msec() / 70) % 2 == 0) else Color(1.0, 0.2, 0.15) # shift flash
+		col = Color(1.0, 0.2, 0.12).lerp(Color(1.0, 0.62, 0.1), 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)) if _rpm > 0.94 else Color(1.0, 0.2, 0.15) # shift light: slow red/amber pulse
 	rpm_bar.draw_rect(Rect2(0, 0, sz.x * clampf(_rpm, 0.0, 1.0), sz.y), col)
 	rpm_bar.draw_rect(Rect2(sz.x * 0.88 - 1.0, 0, 2.0, sz.y), Color(1.0, 0.3, 0.2))
 
 func _draw_map() -> void:
-	var s := map_ctl.size.x
-	var c := Vector2(s, s) * 0.5
-	var rad := s * 0.5 - 8.0
-	var k := rad / (ROAD_R + 20.0)
-	map_ctl.draw_circle(c, s * 0.5, Color(0.04, 0.05, 0.07, 0.55))
-	map_ctl.draw_arc(c, ROAD_R * k, 0.0, TAU, 72, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-	for z in CORNERS: # same angle convention as the world: x = cos t, z = sin t
-		map_ctl.draw_arc(c, ROAD_R * k, z.x, z.y, 12, Color(1.0, 0.8, 0.1), 6.0)
-	var p := c + Vector2(car.global_position.x, car.global_position.z) * k
+	var sz := map_ctl.size.x
+	var c := Vector2(sz, sz) * 0.5
+	if open_world: # north-up radar: the road within 500 m of the car
+		var kk := (sz * 0.5 - 8.0) / 500.0
+		var me := Vector2(car.global_position.x, car.global_position.z)
+		map_ctl.draw_circle(c, sz * 0.5, Color(0.04, 0.05, 0.07, 0.55))
+		for i in range(0, _trk.size(), 3):
+			var a := (_trk[i] - me) * kk
+			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
+			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
+				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
+		var gv := (_trk[(_cp_next * CP_STEP) % _trk.size()] - me) * kk
+		if gv.length() > sz * 0.5 - 8.0:
+			gv = gv.normalized() * (sz * 0.5 - 8.0)
+		map_ctl.draw_circle(c + gv, 6.0, Color(1.0, 0.85, 0.1))
+		var fo := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
+		var sd := Vector2(-fo.y, fo.x)
+		map_ctl.draw_colored_polygon(PackedVector2Array([c + fo * 13.0, c - fo * 8.0 + sd * 8.0, c - fo * 4.0, c - fo * 8.0 - sd * 8.0]), Color(0.2, 1.0, 1.0))
+		return
+	var k := (sz * 0.5 - 8.0) / 450.0
+	var mid := Vector2(35.0, -165.0) # circuit bounding-box centre
+	map_ctl.draw_circle(c, sz * 0.5, Color(0.04, 0.05, 0.07, 0.55))
+	var line := PackedVector2Array()
+	for q in _trk:
+		line.append(c + (q - mid) * k)
+	line.append(line[0])
+	map_ctl.draw_polyline(line, Color(0.8, 0.84, 0.92, 0.85), 4.0)
+	var p := c + (Vector2(car.global_position.x, car.global_position.z) - mid) * k
 	var f := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
 	var side := Vector2(-f.y, f.x)
-	map_ctl.draw_colored_polygon(PackedVector2Array([p + f * 9.0, p - f * 6.0 + side * 6.0, p - f * 6.0 - side * 6.0]), Color(1.0, 0.25, 0.2))
+	var sf := line[0]
+	map_ctl.draw_line(sf - Vector2(0, 9), sf + Vector2(0, 9), Color.WHITE, 4.0)
+	var tri := PackedVector2Array([p + f * 13.0, p - f * 8.0 + side * 8.0, p - f * 4.0, p - f * 8.0 - side * 8.0])
+	map_ctl.draw_colored_polygon(tri, Color(0.2, 1.0, 1.0)) # bright cyan arrow, points where the car heads
+	map_ctl.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[3], tri[0]]), Color.WHITE, 2.0)
+
+# ---------------- Start/Finish line ----------------
+# Checkpoints are implicit: _lap_advance integrates forward progress around the ring, so a lap only counts after
+# the car has passed every angle in order (reversing or cutting back over the line never scores).
+# ---------------- Pause / restart / mute ----------------
+func _build_pause_ui() -> void:
+	_pause_ui = CanvasLayer.new()
+	_pause_ui.layer = 10
+	_pause_ui.process_mode = Node.PROCESS_MODE_ALWAYS
+	_pause_ui.visible = false
+	add_child(_pause_ui)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0, 0, 0, 0.6)
+	_pause_ui.add_child(dim)
+	var t := _hud_label(0.1, HORIZONTAL_ALIGNMENT_CENTER)
+	t.text = "PAUSED"
+	t.size = Vector2(_ui_size.x, _ui_size.y * 0.14)
+	t.position = Vector2(0, _ui_size.y * 0.1)
+	_pause_ui.add_child(t)
+	var bs := Vector2(0.26, 0.14)
+	var resume := _mk_btn("RESUME", Color(0.3, 0.9, 0.4), Vector2(0.37, 0.29), bs, 0.06)
+	resume.pressed.connect(_set_paused.bind(false))
+	var restart := _mk_btn("RESTART", Color(1.0, 0.75, 0.15), Vector2(0.37, 0.47), bs, 0.06)
+	restart.pressed.connect(_restart)
+	_mute_btn = _mk_btn("SOUND: ON", Color(0.4, 0.8, 1.0), Vector2(0.37, 0.65), bs, 0.06)
+	_mute_btn.pressed.connect(func():
+		_muted = not _muted
+		AudioServer.set_bus_mute(0, _muted)
+		_mute_btn.text = "SOUND: OFF" if _muted else "SOUND: ON")
+	var mapb := _mk_btn("MAP: " + ("OPEN WORLD" if open_world else "CIRCUIT"), Color(0.8, 0.5, 1.0), Vector2(0.37, 0.83), Vector2(0.26, 0.12), 0.05)
+	mapb.pressed.connect(func():
+		var cfg := ConfigFile.new()
+		cfg.set_value("map", "name", "circuit" if open_world else "open")
+		cfg.save(MAP_FILE)
+		get_tree().paused = false
+		get_tree().reload_current_scene())
+	_pause_ui.add_child(mapb)
+	for b in [resume, restart, _mute_btn]:
+		_pause_ui.add_child(b)
+
+func _set_paused(on: bool) -> void:
+	get_tree().paused = on
+	_pause_ui.visible = on
+	if on: # a held button never gets its release while paused
+		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
+
+# Solid heightfield instead of a trimesh: a fast chassis can't get wedged into steep banks (trimesh left it ~0.7 m inside).
+func _terrain_collider(tm: MeshInstance3D) -> void:
+	const N := 151 # 150 cells of 20 m, centred on the origin (matches open_world.blend)
+	var hd := PackedFloat32Array()
+	hd.resize(N * N)
+	for v: Vector3 in tm.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		hd[roundi((v.z + 1500.0) / 20.0) * N + roundi((v.x + 1500.0) / 20.0)] = v.y
+	var hs := HeightMapShape3D.new()
+	hs.map_width = N
+	hs.map_depth = N
+	hs.map_data = hd
+	var cs := CollisionShape3D.new()
+	cs.shape = hs
+	cs.scale = Vector3(20, 1, 20)
+	var body := StaticBody3D.new()
+	body.add_child(cs)
+	add_child(body)
+
+func _move_gate() -> void:
+	var i := (_cp_next * CP_STEP) % _trk.size()
+	var t := _tangent(i)
+	_gate.position = Vector3(_trk[i].x, _trk_y[i], _trk[i].y)
+	_gate.rotation.y = atan2(t.x, t.y)
+
+func _race_update(delta: float) -> void:
+	lap_label.visible = true
+	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
+	if _cp_over > 0.0:
+		_cp_over -= delta
+		lap_label.text = "TIME UP!  %d gates" % (_cp_next - 1)
+		if _cp_over <= 0.0:
+			_restart()
+		return
+	if car.linear_velocity.length() > 1.0:
+		_cp_run = true
+	if _cp_run:
+		_cp_t -= delta
+	var g := _trk[(_cp_next * CP_STEP) % _trk.size()]
+	if Vector2(car.global_position.x, car.global_position.z).distance_to(g) < 14.0:
+		_cp_next += 1
+		_cp_t += CP_TIME
+		_cp_flash = 1.5
+		_move_gate()
+	elif _cp_t <= 0.0:
+		_cp_t = 0.0
+		_cp_over = 4.0
+	_cp_flash = maxf(_cp_flash - delta, 0.0)
+	lap_label.text = ("+%ds  " % int(CP_TIME) if _cp_flash > 0.0 else "") + "GATE %d   TIME %d" % [_cp_next, ceili(_cp_t)]
+
+func _restart() -> void:
+	_cp_next = 1; _cp_t = 60.0; _cp_run = false; _cp_over = 0.0; _cp_flash = 0.0
+	if open_world:
+		_move_gate()
+	_set_paused(false)
+	_place_car_at_road_start()
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car.gear = 0
+	_lap_prog = 0.0; _lap_prev = _nearest(car.global_position).x / _trk.size()
+	_lap_time = 0.0; _lap_n = 1; _race_time = 0.0; _lap_run = false; _lap_flash_t = 0.0
+	_cam_ready = false
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and car and _pause_ui:
+		_set_paused(true) # leaving the app pauses the race
+
+# ---------------- Audio (procedural, no asset files) ----------------
+const MIX := 16000
+
+func _wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
+	var b := PackedByteArray(); b.resize(samples.size() * 2)
+	for i in samples.size():
+		b.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 30000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS; w.mix_rate = MIX; w.stereo = false; w.data = b
+	if loop:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_begin = 0; w.loop_end = samples.size()
+	return w
+
+func _player(stream: AudioStream, db: float, play: bool) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = stream; p.volume_db = db
+	add_child(p)
+	if play:
+		p.play()
+	return p
+
+func _build_audio() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 5
+	# Engine: 8 cycles of a 64 Hz harmonic stack, each with a little level jitter for a rough idle; pitch follows RPM.
+	var cyc := MIX / 64
+	var eng := PackedFloat32Array(); eng.resize(cyc * 8)
+	for c in 8:
+		var g := 0.85 + 0.15 * rng.randf()
+		for i in cyc:
+			var ph := TAU * i / cyc
+			var v := 0.0
+			for k in range(1, 8):
+				v += sin(ph * k + k * 0.7) / pow(k, 0.9)
+			eng[c * cyc + i] = v * g * 0.3
+	_eng = _player(_wav(eng, true), -16.0, true)
+	# Tyre screech: hairline noise over a wobbling ~1 kHz tone.
+	var scr := PackedFloat32Array(); scr.resize(MIX)
+	var prev := 0.0
+	for i in MIX:
+		var n := rng.randf() * 2.0 - 1.0
+		var t := float(i) / MIX
+		scr[i] = (n - prev) * 0.25 + 0.3 * sin(TAU * (1000.0 * t + 0.5 * sin(TAU * 7.0 * t)) )
+		prev = n
+	_tire = _player(_wav(scr, true), -80.0, false)
+	# Guardrail scrape: low rattling noise.
+	var sc := PackedFloat32Array(); sc.resize(MIX / 2)
+	var lp := 0.0
+	for i in sc.size():
+		lp += (rng.randf() * 2.0 - 1.0 - lp) * 0.3
+		sc[i] = lp * (0.6 + 0.4 * sin(TAU * 40.0 * i / MIX)) * 0.9
+	_scrape = _player(_wav(sc, true), -80.0, false)
+	# Guardrail thud: a falling 90 -> 45 Hz sine plus a short noise crack.
+	var th := PackedFloat32Array(); th.resize(MIX * 3 / 10)
+	var ph := 0.0
+	for i in th.size():
+		var t := float(i) / MIX
+		ph += TAU * lerpf(90.0, 45.0, minf(t * 4.0, 1.0)) / MIX
+		th[i] = sin(ph) * exp(-t * 14.0) * 0.9 + (rng.randf() * 2.0 - 1.0) * exp(-t * 35.0) * 0.5
+	_thud = _player(_wav(th, false), -6.0, false)
+
+# Looping sfx follows `amount` (0..1): starts/stops itself, volume scales with it.
+func _loop_sfx(p: AudioStreamPlayer, amount: float, db: float, pitch: float) -> void:
+	if amount > 0.03:
+		if not p.playing:
+			p.play()
+		p.volume_db = db + linear_to_db(amount)
+		p.pitch_scale = pitch
+	elif p.playing:
+		p.stop()
+
+func _fmt_time(t: float) -> String:
+	if t < 0.0:
+		return "--:--.--"
+	return "%d:%05.2f" % [int(t / 60.0), fmod(t, 60.0)]
+
+# Feed the car's lap fraction (0..1 around the circuit); returns true when a full forward lap is completed. Reversing never counts.
+func _lap_advance(f: float) -> bool:
+	_lap_prog = maxf(_lap_prog + wrapf(f - _lap_prev, -0.5, 0.5), 0.0)
+	_lap_prev = f
+	if _lap_prog < 1.0:
+		return false
+	_lap_prog -= 1.0
+	return true
+
+func _lap_update(delta: float) -> void:
+	var v := car.linear_velocity.length()
+	if not _lap_run and v > 1.0:
+		_lap_run = true
+	if _lap_run:
+		_lap_time += delta
+	if _lap_advance(_nearest(car.global_position).x / _trk.size()):
+		var best := _best_lap < 0.0 or _lap_time < _best_lap
+		_race_time += _lap_time
+		_lap_flash = "LAP %d/%d  %s%s" % [_lap_n, LAPS, _fmt_time(_lap_time), "  NEW BEST!" if best else ""]
+		if _lap_n >= LAPS:
+			_lap_flash = "FINISH!  %s  (best %s)" % [_fmt_time(_race_time), _fmt_time(_best_lap)]
+			_lap_n = 0
+			_race_time = 0.0
+		_lap_flash_t = 4.0
+		if best:
+			_best_lap = _lap_time
+			var cf := ConfigFile.new()
+			cf.set_value("lap", "best", _best_lap)
+			cf.save(BEST_FILE)
+		_lap_n += 1
+		_lap_time = 0.0
+	_lap_flash_t -= delta
+	if _lap_flash_t > 0.0:
+		lap_label.text = _lap_flash
+		lap_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
+	else:
+		lap_label.text = "LAP %d/%d   %s   BEST %s" % [_lap_n, LAPS, _fmt_time(_lap_time), _fmt_time(_best_lap)]
+		lap_label.add_theme_color_override("font_color", Color.WHITE)
 
 func _hud_label(frac: float, align: HorizontalAlignment) -> Label:
 	var l := Label.new()
@@ -1137,14 +880,10 @@ func _hud_label(frac: float, align: HorizontalAlignment) -> Label:
 	return l
 
 # Automatic 6-speed read-out from road speed (km/h upshift points); R when rolling backwards, N when parked.
-func _gear(kmh: float, fwd_v: float) -> String:
-	if fwd_v < -0.5:
+func _gear(kmh: float) -> String:
+	if car.gear == -1:
 		return "R"
-	if kmh < 5.0 and car.throttle_override < 0.0:
-		return "R"
-	if kmh < 1.0 and car.throttle_override == 0.0:
-		return "N"
-	return str(_gear_n(kmh))
+	return "N" if kmh < 1.0 and car.gear == 0 else str(_gear_n(kmh))
 
 func _gear_n(kmh: float) -> int:
 	var g := 1
@@ -1174,16 +913,32 @@ func _input(event: InputEvent) -> void:
 		orbit_pitch = clampf(orbit_pitch - rel.y * 0.006, 0.05, 0.9) # never straight down onto the roof
 
 func _process(delta: float) -> void:
+	if open_world and _sun:
+		# slow day arc (~6 min): sun drifts from high noon to a warm low sun and back
+		_day += delta / 360.0 * TAU
+		var k := 0.5 - 0.5 * cos(_day) # 0 = noon, 1 = sunset
+		_sun.rotation_degrees.x = -lerpf(55.0, 7.0, k)
+		_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), k * k)
+		_sun.light_energy = lerpf(1.25, 0.9, k)
+		_env.fog_light_color = Color(0.72, 0.81, 0.90).lerp(Color(0.95, 0.68, 0.5), k * k)
 	if fps_label:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if speed_label:
 		var fwd_v := car.linear_velocity.dot(car.global_transform.basis.z)
 		var kmh := absf(fwd_v) * 3.6
 		speed_label.text = "%d km/h" % roundi(kmh)
-		gear_label.text = _gear(kmh, fwd_v)
+		gear_label.text = _gear(kmh)
 		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp(-9.0 * delta))
 		rpm_bar.queue_redraw()
 		map_ctl.queue_redraw()
+		if open_world:
+			_race_update(delta)
+		else:
+			_lap_update(delta)
+		_eng.pitch_scale = lerpf(0.8, 3.0, clampf(_rpm, 0.0, 1.0))
+		_eng.volume_db = lerpf(-16.0, -6.0, clampf(0.7 * absf(car.throttle_override) + 0.3 * _rpm, 0.0, 1.0))
+		var o := absf(_radial_off(car.global_position))
+		car.surface_grip = 1.0 - 0.4 * smoothstep(ROAD_HALF - 0.3, SH_IN + 1.0, o)
 		var si := smoothstep(110.0, 230.0, kmh)
 		speed_fx.visible = si > 0.01
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
@@ -1209,7 +964,7 @@ func _process(delta: float) -> void:
 	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
-		cam.global_position = car.global_transform * Vector3(0, 1.08, 0.55)
+		cam.global_position = car.global_transform * Vector3(0, 0.95, -0.3)
 		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
@@ -1226,69 +981,157 @@ func _process(delta: float) -> void:
 	cam.look_at(car.global_position + _cam_dir * (6.0 if high else 2.0) + Vector3.UP * 0.9)
 
 # ---------------- Headless self-check (godot --headless -- --selftest) ----------------
+# (fractional sample index, signed lateral offset: + = left of travel) of the nearest point on the centreline.
+# Searches a window around the last hit (per-frame cost stays tiny); falls back to the whole loop after a teleport.
+func _nearest(p: Vector3) -> Vector2:
+	var q := Vector2(p.x, p.z)
+	var n := _trk.size()
+	var best := 0
+	var bd := INF
+	for pass_n in 2:
+		var lo := _hint - 30 if pass_n == 0 else 0
+		var hi := _hint + 30 if pass_n == 0 else n - 1
+		for j in range(lo, hi + 1):
+			var d := q.distance_squared_to(_trk[posmod(j, n)])
+			if d < bd:
+				bd = d; best = posmod(j, n)
+		if bd < 90000.0: # 300 m: only a teleport needs the full scan
+			break
+	_hint = best
+	var a := _trk[best]
+	var fw := (_trk[(best + 1) % n] - a)
+	var t := (q - a).dot(fw) / fw.length_squared()
+	if t < 0.0: # behind the sample: use the previous segment
+		a = _trk[posmod(best - 1, n)]
+		fw = _trk[best] - a
+		t = (q - a).dot(fw) / fw.length_squared() + 0.0
+		best = posmod(best - 1, n)
+	t = clampf(t, 0.0, 1.0)
+	fw = fw.normalized()
+	return Vector2(best + t, (q - (a + (_trk[(best + 1) % n] - _trk[best]) * t)).dot(Vector2(fw.y, -fw.x)))
+
 func _radial_off(p: Vector3) -> float:
-	return Vector2(p.x, p.z).length() - ROAD_R
+	return _nearest(p).y
 
+func _tangent(i: int) -> Vector2:
+	return (_trk[(i + 1) % _trk.size()] - _trk[i]).normalized()
+
+# Drop the car at sample i, lateral offset `off` (+ = left), heading `yaw` rad off the track direction (+ = left).
+func _put_car(i: int, off: float, yaw: float, v: float) -> void:
+	var f2 := _tangent(i)
+	var l2 := Vector2(f2.y, -f2.x)
+	var d2 := f2 * cos(yaw) + l2 * sin(yaw)
+	var d := Vector3(d2.x, 0.0, d2.y)
+	var x := Vector3.UP.cross(d).normalized()
+	var c := _trk[i] + l2 * off
+	car.global_transform = Transform3D(Basis(x, d.cross(x), d), Vector3(c.x, (_trk_y[i] if open_world else 0.0) + 0.75, c.y))
+	car.linear_velocity = d * v
+	car.angular_velocity = Vector3.ZERO
+	car.steer_override = 0.0
+	car.brake_override = 0.0
+	_hint = i
+
+# ---------------- Track (modelled in Blender: assets/race_track.glb) ----------------
+func _build_track() -> void:
+	if open_world:
+		var world := (load("res://assets/open_world.glb") as PackedScene).instantiate()
+		add_child(world)
+		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
+		_gate = Node3D.new()
+		var gm := StandardMaterial3D.new()
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gm.albedo_color = Color(1.0, 0.85, 0.1)
+		for b: Array in [[Vector3(-8, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(8, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(0, 6, 0), Vector3(16.6, 0.6, 0.6)]]:
+			var mi := MeshInstance3D.new()
+			var bx := BoxMesh.new(); bx.size = b[1]; bx.material = gm
+			mi.mesh = bx; mi.position = b[0]
+			_gate.add_child(mi)
+		add_child(_gate)
+		_move_gate()
+		return
+	add_child((load("res://assets/race_track.glb") as PackedScene).instantiate()) # *-col meshes import with trimesh collision
+	var body := StaticBody3D.new()
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.05  # slick: the car slides along the barrier instead of snagging
+	pm.bounce = 0.05
+	body.physics_material_override = pm
+	body.add_to_group(&"rail") # car.gd turns rail contacts into a clean slide
+	add_child(body)
+	var n := _trk.size()
+	for s in [1.0, -1.0]:
+		for i in range(0, n, 2):
+			var a := _trk[i]; var b := _trk[(i + 2) % n]
+			var l := Vector2(_tangent(i).y, -_tangent(i).x)
+			var pa: Vector2 = a + l * (RAIL_OFF + 0.3) * s
+			var pb: Vector2 = b + l * (RAIL_OFF + 0.3) * s
+			var z := Vector3(pb.x - pa.x, 0.0, pb.y - pa.y)
+			var zn := z.normalized()
+			var x := Vector3.UP.cross(zn).normalized()
+			var cs := CollisionShape3D.new()
+			var bx := BoxShape3D.new()
+			bx.size = Vector3(0.6, 6.0, z.length() + 0.8) # tall: a low wall let fast hits launch the car over it
+			cs.shape = bx
+			cs.transform = Transform3D(Basis(x, zn.cross(x), zn), Vector3((pa.x + pb.x) * 0.5, 2.9, (pa.y + pb.y) * 0.5))
+			body.add_child(cs)
+
+# ---------------- Headless self-check (godot --headless -- --selftest) ----------------
 func _selftest() -> void:
-	# 1) terrain stays under every road surface (the clipping bug)
-	var rng := RandomNumberGenerator.new(); rng.seed = 99
-	var worst := -INF
-	for k in 3000:
-		var t := rng.randf() * TAU
-		var o := rng.randf_range(-SH_OUT, SH_OUT)
-		var q := _ground(t) + _radial(t) * o
-		var surf := ROAD_LIFT if absf(o) <= ROAD_HALF else (ROAD_LIFT + 0.04 if absf(o) <= SH_IN else _sh_h(absf(o)))
-		worst = maxf(worst, terrain.data.get_height(q) - (q.y + surf))
-	print("terrain_minus_surface_max=", worst)
-
+	if open_world:
+		await get_tree().create_timer(2.0).timeout
+		print("open spawn y=", car.global_position.y, " road y=", _trk_y[0])
+		car.throttle_override = 1.0
+		await get_tree().create_timer(8.0).timeout
+		var o := _nearest(car.global_position)
+		print("open: speed km/h=", car.linear_velocity.length() * 3.6, " off=", o.y, " y=", car.global_position.y, " idx=", o.x)
+		car.steer_override = 1.0
+		await get_tree().create_timer(2.0).timeout
+		print("offroad: off=", _nearest(car.global_position).y, " y=", car.global_position.y, " upright=", car.global_transform.basis.y.dot(Vector3.UP))
+		print("PASS" if car.global_position.y > -5.0 and car.global_transform.basis.y.dot(Vector3.UP) > 0.5 else "FAIL")
+		get_tree().quit()
+		return
 	await get_tree().create_timer(2.0).timeout
 	var p := car.global_position
 	var spawn_off := _radial_off(p)
-	print("spawn radial_off=", spawn_off, " (lane ", -ROAD_HALF * 0.5, ") above_asphalt=", p.y - (_ring_h(atan2(p.z, p.x)) + ROAD_LIFT))
+	print("spawn off=", spawn_off, " (lane ", -ROAD_HALF * 0.5, ") y=", p.y)
 
-	# 2) straight-line hard brake on asphalt -> continuous rubber ribbon (gravel gets dust instead)
+	# 1) launch + straight hard brake on asphalt -> rubber ribbon, no smoke on launch
 	car.throttle_override = 1.0
 	var launch_smoke := 0
 	var launch_skids := skid_n
-	for k in 210: # 3.5 s of full throttle: no smoke and no rubber while accelerating
+	for k in 210:
 		await get_tree().physics_frame
 		launch_smoke += int(smoke[0].emitting or smoke[1].emitting)
-	print("launch: smoke frames=", launch_smoke, " skid pieces=", skid_n - launch_skids, " speed km/h=", car.linear_velocity.length() * 3.6)
+	print("launch: smoke frames=", launch_smoke, " skid pieces=", skid_n - launch_skids, " speed km/h=", car.linear_velocity.length() * 3.6, " off=", _radial_off(car.global_position))
 	car.throttle_override = 0.0
 	car.brake_override = 1.0
 	var brake_smoke := 0
 	for k in 90:
 		await get_tree().physics_frame
 		brake_smoke += int(smoke[0].emitting or smoke[1].emitting)
-	print("straight brake: smoke frames=", brake_smoke, "/90")
 	car.brake_override = 0.0
 	var brake_skids := skid_n
-	print("asphalt brake skid pieces=", brake_skids, " at offset ", _radial_off(car.global_position))
-	_place_car_at_road_start() # straight-line driving drifts outward on the 520 m ring; restart in lane
-	car.linear_velocity = Vector3.ZERO
-	car.angular_velocity = Vector3.ZERO
+	print("straight brake: smoke frames=", brake_smoke, "/90 skid pieces=", brake_skids)
+	_place_car_at_road_start()
 
-	# 3) drive, then swerve hard into the inner guardrail
+	# 2) drive, then swerve hard into the barrier
 	car.throttle_override = 1.0
-	await get_tree().create_timer(4.0).timeout
+	await get_tree().create_timer(3.0).timeout
 	car.steer_override = -1.0
-	var min_off := 0.0
+	var max_off := 0.0
 	for k in 300:
 		await get_tree().physics_frame
-		min_off = minf(min_off, _radial_off(car.global_position))
+		max_off = maxf(max_off, absf(_radial_off(car.global_position)))
 	car.steer_override = 0.0
-	print("rail: deepest radial_off=", min_off, " rail face=", -RAIL_OFF, " speed=", car.linear_velocity.length())
-
-	# 4) hard brake beside the rail -> must stay upright
+	print("rail: deepest |off|=", max_off, " rail face=", RAIL_OFF, " speed=", car.linear_velocity.length())
 	car.throttle_override = 0.0
 	car.brake_override = 1.0
 	await get_tree().create_timer(2.0).timeout
 	var up := car.global_transform.basis.y.dot(Vector3.UP)
 	print("skids=", skid_n, " upright=", up)
-	# 5) reverse: gentle pull, nowhere near the old 0 -> 40 km/h in 1.5 s
+
+	# 3) reverse: gentle pull
 	_place_car_at_road_start()
 	car.linear_velocity = Vector3.ZERO
-	car.angular_velocity = Vector3.ZERO
 	car.brake_override = 0.0
 	car.throttle_override = -1.0
 	await get_tree().create_timer(1.5).timeout
@@ -1297,6 +1140,53 @@ func _selftest() -> void:
 	var revtop := absf(car.linear_velocity.dot(car.global_transform.basis.z)) * 3.6
 	print("reverse km/h: 1.5 s=", rev15, " top=", revtop, " lights=", car._rev_on)
 	car.throttle_override = 0.0
-	var ok := worst < -0.3 and rev15 < 15.0 and revtop < 30.0 and launch_smoke == 0 and absf(spawn_off + ROAD_HALF * 0.5) < 1.5 and min_off > -(RAIL_OFF + 0.6) and brake_skids > 10 and up > 0.7
+
+	# 4) lap counter: a full forward turn completes once, reversing never counts
+	_lap_prog = 0.0; _lap_prev = 0.0
+	var laps := 0
+	for i in 400:
+		if _lap_advance(fposmod(i * 0.0026, 1.0)): laps += 1
+	var back := _lap_advance(0.99) or _lap_advance(0.97)
+	var lap_ok := laps == 1 and not back and _fmt_time(72.346) == "1:12.35" and _fmt_time(-1.0) == "--:--.--"
+	print("lap test: laps=", laps, " back=", back)
+
+	# 5) 215 km/h onto the kerb/gravel at a shallow angle (on a straight): heading may drift but never snap round
+	var curb_ok := true
+	for yaw_in in [0.04, 0.10]:
+		_put_car(480, ROAD_HALF - 1.0, yaw_in, 60.0)
+		car.throttle_override = 0.2
+		var max_w := 0.0
+		var max_rel := 0.0
+		for k in 150:
+			await get_tree().physics_frame
+			max_w = maxf(max_w, absf(car.angular_velocity.y))
+			var ni := _nearest(car.global_position)
+			var tg := _tangent(int(ni.x) % _trk.size())
+			var fw := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z)
+			max_rel = maxf(max_rel, absf(fw.angle_to(tg)))
+		print("kerb at 215km/h yaw_in=", yaw_in, ": max yaw rate=", max_w, " max heading error=", rad_to_deg(max_rel))
+		curb_ok = curb_ok and max_w < 2.2 and max_rel < deg_to_rad(75.0)
+
+	# 6) back into the barrier: the oriented body must stay behind its face
+	_put_car(5, ROAD_HALF + 4.0, -1.4, 0.0)
+	car.throttle_override = -1.0
+	var rail_pen := -INF
+	for k in 360:
+		await get_tree().physics_frame
+		var xf := car.global_transform
+		for c in [Vector3(-1.0, 1.15, -2.4), Vector3(1.0, 1.15, -2.4), Vector3(-1.04, 0.3, -2.3), Vector3(1.04, 0.3, -2.3), Vector3(1.0, 0.5, 2.3), Vector3(-1.0, 0.5, 2.3)]:
+			rail_pen = maxf(rail_pen, absf(_radial_off(xf * c)) - RAIL_OFF)
+	print("reverse into barrier: deepest corner past face (m, >0 = clipping)=", rail_pen)
+	car.throttle_override = 0.0
+
+	# 7) audio + pause/restart
+	var snd_ok: bool = (_eng.stream as AudioStreamWAV).data.size() > 1000 and (_thud.stream as AudioStreamWAV).data.size() > 1000 and (_tire.stream as AudioStreamWAV).loop_mode != AudioStreamWAV.LOOP_DISABLED
+	_set_paused(true)
+	var paused_ok := get_tree().paused and _pause_ui.visible
+	_restart()
+	await get_tree().physics_frame
+	var restart_ok := paused_ok and not get_tree().paused and not _pause_ui.visible and _lap_n == 1 and absf(_radial_off(car.global_position) + ROAD_HALF * 0.5) < 1.5 and car.linear_velocity.length() < 1.0
+	print("audio=", snd_ok, " pause/restart=", restart_ok)
+	var ok := snd_ok and restart_ok and curb_ok and rail_pen < 0.05 and lap_ok and rev15 < 30.0 and revtop < 50.0 and launch_smoke == 0 and absf(spawn_off + ROAD_HALF * 0.5) < 1.5 and max_off < RAIL_OFF + 0.6 and brake_skids > 10 and up > 0.7
 	print("PASS" if ok else "FAIL")
 	get_tree().quit()

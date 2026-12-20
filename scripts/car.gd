@@ -7,8 +7,8 @@ const MAX_STEER := 0.45
 const TAIL_ON := 1.4     # running-light emission (kept moderate so ACES keeps it red, not pink)
 const TAIL_BRAKE := 3.6  # brake-light emission
 const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
-const REV_FRAC := 0.14   # reverse gets this share of the forward drive force...
-const REV_MAX := 6.5     # ...and fades out by 8 m/s (~23 km/h)
+const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
+const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
 const SPRING := 60.0
 const REST_LEN := 0.15
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
@@ -34,6 +34,10 @@ var rail_pos := Vector3.ZERO # world position of the latest rail contact (sparks
 var _rev_lights: Array[Node3D] = []
 var _rev_on := false
 var _rail_cool := 0.0
+var downforce := 3.5       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
+var surface_grip := 1.0     # set by main from the surface under the car (1 asphalt, ~0.6 gravel)
+var _grip := 1.0
+var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
 func _ready() -> void:
 	mass = 1300.0
@@ -44,6 +48,7 @@ func _ready() -> void:
 	contact_monitor = true      # rail scrapes are handled in _integrate_forces
 	can_sleep = false           # the hold brake brings it fully to rest; a sleeping body ignores engine_force
 	max_contacts_reported = 6
+	continuous_cd = true        # a 200+ km/h body must not tunnel through the rail wall
 	# Low body friction so the car slides along guardrails instead of grabbing them.
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.2
@@ -53,11 +58,12 @@ func _ready() -> void:
 	box.shape = BoxShape3D.new()
 	# As wide as the visible body (~2.19 m): the box must hit a wall well before the wheel-ray origins
 	# (~0.9 m out) can enter it, or the suspension reads "fully compressed" and launches the car up the wall.
-	box.shape.size = Vector3(2.25, 0.7, 4.4)
+	# Whole oriented body: the model spans z +-2.4 (bumper/wing tip) and up to y 1.28 (rear wing), so the rail can't poke through them.
+	box.shape.size = Vector3(2.2, 0.9, 5.5)
 	box.position = Vector3(0, 0.55, 0)
 	add_child(box)
 
-	var model: Node3D = load("res://assets/car.glb").instantiate()
+	var model: Node3D = load("res://assets/f1_car.glb").instantiate()
 	add_child(model)
 
 	var wheels: Array[Node3D] = []
@@ -69,7 +75,7 @@ func _ready() -> void:
 		# Static sag is g/(4k) (Godot scales spring force by chassis mass): raising the mount by rest - sag
 		# makes the loaded wheel sit exactly on the modelled hub instead of 5-6 cm up inside the fender.
 		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * SPRING))
-		vw.wheel_radius = 0.335 if front else 0.355
+		vw.wheel_radius = 0.33 if front else 0.37
 		vw.wheel_rest_length = REST_LEN
 		vw.suspension_travel = 0.09 # bump stop: the wheel can rise at most ~5 cm above the hub, never through the arch
 		vw.suspension_stiffness = SPRING
@@ -97,7 +103,7 @@ func _polish(n: Node) -> void:
 			var bm := mi.get_active_material(s) as BaseMaterial3D
 			if bm == null:
 				continue
-			if "Body" in nm or "Roof" in nm:
+			if "Body" in nm or "Roof" in nm or bm.resource_name == "F1Red":
 				# Roof cap/scoop gets its own softer copy: its tight rear-lip curvature turned a mirror coat into a hard hotspot.
 				var roof := "Roof" in nm
 				if roof:
@@ -199,7 +205,15 @@ func _physics_process(delta: float) -> void:
 	var fv := linear_velocity.dot(global_transform.basis.z) # + forward / - backward
 	var t := throttle_override if throttle_override != 0.0 else Input.get_axis(&"ui_down", &"ui_up")
 	var braking := is_braking() or (t < 0.0 and fv > 1.5) # REV while rolling forward brakes first
-	var reversing := t < 0.0 and fv < 0.5
+	# Transmission state (not signed velocity, so a spinning car sliding backwards never reads R): R is selected by
+	# pulling reverse while stopped/rolling back, D by any throttle, N once it has come to rest.
+	if t < 0.0 and fv < 0.5:
+		gear = -1
+	elif t > 0.0:
+		gear = 1
+	elif linear_velocity.length() < 0.8:
+		gear = 0
+	var reversing := gear == -1
 	if reversing != _rev_on:
 		_rev_on = reversing
 		for l in _rev_lights:
@@ -215,13 +229,17 @@ func _physics_process(delta: float) -> void:
 		brake = 60.0
 		steering = 0.0
 		return
+	# Surface grip eases over ~0.4 s, so crossing the curb edge onto gravel never changes the tyre force in one step.
+	_grip = move_toward(_grip, surface_grip, delta * 1.5)
+	for w in _hub_y:
+		w.wheel_friction_slip = (3.5 + 1.5 * clampf(linear_velocity.length() / 60.0, 0.0, 1.0)) * _grip # stickier tyres at speed
 	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
 	engine_force = t * MAX_FORCE if t >= 0.0 else t * MAX_FORCE * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
 	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else (12.0 if linear_velocity.length() < 2.0 else 1.5))))
 	# Steering tightens with speed so full lock at 150+ km/h can't trip the car over.
-	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.08), delta * 2.5)
+	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.04), delta * (4.5 if s != 0.0 else 7.0))
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
 	if _tipped_time > 1.5:
 		_reset_upright()
@@ -240,6 +258,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var fwd := b.z
 	var left := b.x
 	var av := state.angular_velocity
+	var v2 := state.linear_velocity.length_squared()
+	state.apply_central_force(-_ground_n * downforce * v2)
+	var airborne := true
+	for w in _hub_y:
+		if w.is_in_contact():
+			airborne = false
+	if airborne: # crest launches: pull the car back down faster so jumps stay short
+		state.apply_central_force(Vector3.DOWN * mass * 9.8 * 0.8)
 
 	# Roll/pitch measured against the ground. roll>0 = left side up; d(roll)/dt = roll rate about fwd.
 	var roll := asin(clampf(left.dot(_ground_n), -1.0, 1.0))
@@ -290,6 +316,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	_roll_set = roll_rate
 	var yaw_rate := av.dot(b.y)
+	# Soft yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~35 m/s^2) plus extra damping off the asphalt,
+	# so touching the curb or gravel bleeds off rotation instead of snapping the car round.
+	var spd := state.linear_velocity.length()
+	var w_max := clampf(40.0 / maxf(spd, 1.0), 0.9, 3.0)
+	yaw_rate = w_max * tanh(yaw_rate / w_max)
+	yaw_rate *= exp(-3.0 * (1.0 - _grip) * state.step)
 	state.angular_velocity = b.y * yaw_rate + fwd * roll_rate - left * pitch_rate
 
 # Rate limit for one tilt axis: inside the cap anything goes; at the cap, only motion back toward level.
