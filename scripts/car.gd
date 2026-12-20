@@ -1,10 +1,14 @@
 extends VehicleBody3D
+signal rail_hit(pos: Vector3, power: float) # guardrail impact: world position, closing speed (m/s)
 # Wraps the Blender hypercar (assets/car.glb): glTF front faces +Z, and VehicleBody3D drives toward +Z too.
 
 const MAX_FORCE := 9000.0
 const MAX_STEER := 0.45
-const TAIL_ON := 2.0     # running-light emission (kept moderate so ACES keeps it red, not pink)
-const TAIL_BRAKE := 5.5  # brake-light emission
+const TAIL_ON := 1.4     # running-light emission (kept moderate so ACES keeps it red, not pink)
+const TAIL_BRAKE := 3.6  # brake-light emission
+const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
+const REV_FRAC := 0.14   # reverse gets this share of the forward drive force...
+const REV_MAX := 6.5     # ...and fades out by 8 m/s (~23 km/h)
 const SPRING := 60.0
 const REST_LEN := 0.15
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
@@ -26,6 +30,10 @@ var _tipped_time := 0.0
 var _roll_set := 0.0       # roll rate commanded last physics step
 var _roll_kick := 0.0      # roll rate the tyres added on top of it
 var rail_contact := false   # read by the self-test
+var rail_pos := Vector3.ZERO # world position of the latest rail contact (sparks)
+var _rev_lights: Array[Node3D] = []
+var _rev_on := false
+var _rail_cool := 0.0
 
 func _ready() -> void:
 	mass = 1300.0
@@ -106,9 +114,9 @@ func _polish(n: Node) -> void:
 				bm.roughness = 0.05
 			elif "Taillight" in bm.resource_name:
 				# Rich red LED: pure red emission (the imported orange-pink at energy 8 tonemapped to pale pink).
-				bm.albedo_color = Color(0.45, 0.0, 0.0)
+				bm.albedo_color = Color(0.3, 0.0, 0.0)
 				bm.emission_enabled = true
-				bm.emission = Color(1.0, 0.02, 0.0)
+				bm.emission = TAIL_RED
 				bm.emission_energy_multiplier = TAIL_ON
 				_tail_mats.append(bm)
 		if "Taillight" in nm:
@@ -127,7 +135,7 @@ func _add_tail_glow(mi: MeshInstance3D) -> void:
 	_tail_glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_tail_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_tail_glow.albedo_texture = _glow_tex()
-	_tail_glow.albedo_color = Color(1.0, 0.06, 0.02, 0.45)
+	_tail_glow.albedo_color = Color(0.7, 0.0, 0.0, 0.4)
 	q.material = _tail_glow
 	var g := MeshInstance3D.new()
 	g.mesh = q
@@ -135,6 +143,33 @@ func _add_tail_glow(mi: MeshInstance3D) -> void:
 	var c := bb.get_center()
 	g.position = Vector3(c.x, c.y, bb.position.z - 0.02) # rear is -Z
 	mi.add_child(g)
+	# Reverse lights: a small white lamp + glow either side of the centre, lit only while backing up.
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.albedo_color = Color(1.0, 1.0, 1.0)
+	var rg := StandardMaterial3D.new()
+	rg.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rg.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rg.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	rg.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rg.albedo_texture = _glow_tex()
+	rg.albedo_color = Color(0.9, 0.95, 1.0, 0.8)
+	for sx in [-1.0, 1.0]:
+		var lamp := MeshInstance3D.new()
+		var qm := QuadMesh.new(); qm.size = Vector2(0.2, 0.07); qm.material = rm
+		lamp.mesh = qm
+		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lamp.position = Vector3(c.x + sx * bb.size.x * 0.3, c.y - bb.size.y * 0.5 - 0.06, bb.position.z - 0.03)
+		lamp.rotation.y = PI # QuadMesh faces +Z; the rear faces -Z
+		var halo := MeshInstance3D.new()
+		var hq := QuadMesh.new(); hq.size = Vector2(0.45, 0.2); hq.material = rg
+		halo.mesh = hq
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.position.z = 0.01
+		lamp.add_child(halo)
+		lamp.visible = false
+		mi.add_child(lamp)
+		_rev_lights.append(lamp)
 
 func _glow_tex() -> ImageTexture:
 	# Soft-edged horizontal bar: solid core, alpha falls off toward the edges.
@@ -161,23 +196,30 @@ func is_braking() -> bool:
 	return brake_override > 0.0 or Input.is_key_pressed(KEY_SPACE)
 
 func _physics_process(delta: float) -> void:
-	var braking := is_braking()
+	var fv := linear_velocity.dot(global_transform.basis.z) # + forward / - backward
+	var t := throttle_override if throttle_override != 0.0 else Input.get_axis(&"ui_down", &"ui_up")
+	var braking := is_braking() or (t < 0.0 and fv > 1.5) # REV while rolling forward brakes first
+	var reversing := t < 0.0 and fv < 0.5
+	if reversing != _rev_on:
+		_rev_on = reversing
+		for l in _rev_lights:
+			l.visible = reversing
 	if braking != _was_braking:
 		_was_braking = braking
 		for m in _tail_mats:
 			m.emission_energy_multiplier = TAIL_BRAKE if braking else TAIL_ON
 		if _tail_glow:
-			_tail_glow.albedo_color.a = 0.95 if braking else 0.45
+			_tail_glow.albedo_color.a = 0.85 if braking else 0.4
 	if frozen:
 		engine_force = 0.0
 		brake = 60.0
 		steering = 0.0
 		return
-	var t := throttle_override if throttle_override != 0.0 else Input.get_axis(&"ui_down", &"ui_up")
 	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
-	engine_force = t * MAX_FORCE
+	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
+	engine_force = t * MAX_FORCE if t >= 0.0 else t * MAX_FORCE * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
-	brake = 40.0 if braking else (0.0 if t != 0.0 else (12.0 if linear_velocity.length() < 2.0 else 1.5))
+	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else (12.0 if linear_velocity.length() < 2.0 else 1.5))))
 	# Steering tightens with speed so full lock at 150+ km/h can't trip the car over.
 	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.08), delta * 2.5)
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
@@ -229,13 +271,20 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				wn = -wn
 			var v := state.linear_velocity
 			var into := v.dot(wn)
+			rail_pos = state.get_contact_collider_position(i)
 			if into < 0.0:
 				v -= wn * into * 1.15 # remove the into-wall part (+ a slight push off) -> slide along the tangent
+				if into < -2.0: # firm hit: add a small horizontal rebound (never vertical) and report it for sparks/dust
+					v += wn * minf(-into * 0.25, 2.5)
+					if _rail_cool <= 0.0:
+						rail_hit.emit(rail_pos, -into)
+					_rail_cool = 0.3
 			var up_v := v.dot(_ground_n)
 			if up_v > 0.0:
 				v -= _ground_n * up_v  # no launch off the rail (relative to the road, so uphill sections still climb)
 			state.linear_velocity = v
 	rail_contact = scraping
+	_rail_cool -= state.step
 	if scraping: # a rail hit adds no pitch spin either: settle back toward the ground plane
 		pitch_rate = _cap(pitch, -pitch * 8.0)
 
