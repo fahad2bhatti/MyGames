@@ -4,8 +4,8 @@ signal rail_hit(pos: Vector3, power: float) # guardrail impact: world position, 
 
 const MAX_FORCE := 9000.0
 const MAX_STEER := 0.45
-const TAIL_ON := 1.4     # running-light emission (kept moderate so ACES keeps it red, not pink)
-const TAIL_BRAKE := 3.6  # brake-light emission
+const TAIL_ON := 0.8     # running-light emission (kept moderate so ACES keeps it red, not pink)
+const TAIL_BRAKE := 5.5  # brake-light emission
 const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
@@ -35,6 +35,10 @@ var _rev_lights: Array[Node3D] = []
 var _rev_on := false
 var _rail_cool := 0.0
 var downforce := 3.5       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
+const GROUND_DECEL := 30.0 # m/s^2: most speed a landing/terrain-facet bump may take off in one second (3 g)
+var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
+var _prev_p := Vector3.ZERO
+var _wall_last := true
 var surface_grip := 1.0     # set by main from the surface under the car (1 asphalt, ~0.6 gravel)
 var _grip := 1.0
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
@@ -141,7 +145,7 @@ func _add_tail_glow(mi: MeshInstance3D) -> void:
 	_tail_glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_tail_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_tail_glow.albedo_texture = _glow_tex()
-	_tail_glow.albedo_color = Color(0.7, 0.0, 0.0, 0.4)
+	_tail_glow.albedo_color = Color(0.7, 0.0, 0.0, 0.22)
 	q.material = _tail_glow
 	var g := MeshInstance3D.new()
 	g.mesh = q
@@ -223,7 +227,7 @@ func _physics_process(delta: float) -> void:
 		for m in _tail_mats:
 			m.emission_energy_multiplier = TAIL_BRAKE if braking else TAIL_ON
 		if _tail_glow:
-			_tail_glow.albedo_color.a = 0.85 if braking else 0.4
+			_tail_glow.albedo_color.a = 1.0 if braking else 0.22
 	if frozen:
 		engine_force = 0.0
 		brake = 60.0
@@ -282,6 +286,25 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	roll_rate = _cap(roll, roll_rate)
 	pitch_rate = _cap(pitch, pitch_rate)
 
+	# Anti-stall: a landing on a crest or a heightmap facet can delete 100+ km/h in ONE step (210 -> 67 km/h). Real
+	# ground impacts take a few tenths of a second, so cap the per-step horizontal speed loss while only ground-like
+	# contacts exist (terrain, road, kerbs: heightmap edges give bogus vertical normals);
+	# rails and solid props (groups rail/solid) keep their hard response.
+	var hv := Vector3(state.linear_velocity.x, 0.0, state.linear_velocity.z)
+	var wall := false
+	for i in state.get_contact_count():
+		var o := state.get_contact_collider_object(i)
+		if o is Node and ((o as Node).is_in_group(&"rail") or (o as Node).is_in_group(&"solid")):
+			wall = true
+	if state.transform.origin.distance_to(_prev_p) > 4.0 or wall or _wall_last: # teleport, respawn or wall hit: no cap
+		_prev_h = hv
+	var allow := GROUND_DECEL * state.step
+	if _prev_h.length() - hv.length() > allow:
+		var dir := hv.normalized() if hv.length() > 0.5 else _prev_h.normalized()
+		hv = dir * (_prev_h.length() - allow)
+		state.linear_velocity = Vector3(hv.x, state.linear_velocity.y, hv.z)
+	_wall_last = wall
+
 	var scraping := false
 	for i in state.get_contact_count():
 		var o := state.get_contact_collider_object(i)
@@ -323,6 +346,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	yaw_rate = w_max * tanh(yaw_rate / w_max)
 	yaw_rate *= exp(-3.0 * (1.0 - _grip) * state.step)
 	state.angular_velocity = b.y * yaw_rate + fwd * roll_rate - left * pitch_rate
+	_prev_h = Vector3(state.linear_velocity.x, 0.0, state.linear_velocity.z)
+	_prev_p = state.transform.origin
 
 # Rate limit for one tilt axis: inside the cap anything goes; at the cap, only motion back toward level.
 func _cap(angle: float, rate: float) -> float:

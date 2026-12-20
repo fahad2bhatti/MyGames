@@ -26,7 +26,10 @@ var _env: Environment
 var _day := 0.0
 # open-world checkpoint race: reach each gate before the clock runs out; every gate adds time
 const CP_STEP := 110      # samples between gates (~660 m)
-const CP_TIME := 40.0
+const CP_TIME := 18.0
+const GATE_HALF := 6.0     # trigger radius: the asphalt, not the dirt shoulder
+const OFF_ROAD := 16.0     # lateral distance that counts as lost
+const OFF_TIME := 3.0
 var _cp_next := 1
 var _cp_t := 60.0
 var _cp_run := false
@@ -43,6 +46,8 @@ var speed_label: Label
 var rpm_bar: Control
 var map_ctl: Control
 var speed_fx: ColorRect
+var _off_t := 0.0
+var _off_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
@@ -264,12 +269,12 @@ func _build_sky() -> void:
 	env.ambient_light_sky_contribution = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 0.95
 	env.tonemap_white = 6.0
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.72, 0.81, 0.90)
-	env.fog_density = 0.0016
+	env.fog_light_color = Color(0.62, 0.72, 0.84)
+	env.fog_density = 0.0010
 	env.fog_sky_affect = 0.15
 	env.fog_aerial_perspective = 0.6 # fog takes the sky colour behind each hill, so distant hills fade into it
 	env.glow_enabled = false  # caused a Vulkan GPU fault + halved FPS on the Pixel 7a; taillights use a glow quad instead
@@ -436,7 +441,7 @@ func _update_fx() -> void:
 		var mid := (cp + _skid_last[i]) * 0.5 + n * 0.02
 		var xf := Transform3D(Basis(x * 0.24, n, z * (d.length() + 0.03)), mid)
 		skid_mm.set_instance_transform(skid_n % SKID_MAX, xf)
-		skid_mm.set_instance_color(skid_n % SKID_MAX, Color(0.02, 0.02, 0.02, clampf(0.3 + lat / 12.0, 0.35, 0.65)))
+		skid_mm.set_instance_color(skid_n % SKID_MAX, Color(0.08, 0.08, 0.08, clampf(0.12 + lat / 30.0, 0.15, 0.4)))
 		skid_n += 1
 		skid_mm.visible_instance_count = mini(skid_n, SKID_MAX)
 		_skid_last[i] = cp
@@ -577,6 +582,13 @@ func _build_touch_ui() -> void:
 	lap_label.position = Vector2(_ui_size.x * 0.5 - _ui_size.y * 0.7, _ui_size.y * 0.205)
 	lap_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(lap_label)
+	_off_label = _hud_label(0.08, HORIZONTAL_ALIGNMENT_CENTER)
+	_off_label.add_theme_color_override("font_color", Color(1, 0.25, 0.2))
+	_off_label.size = Vector2(_ui_size.x, _ui_size.y * 0.1)
+	_off_label.position = Vector2(0, _ui_size.y * 0.3)
+	_off_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_off_label.visible = false
+	ui.add_child(_off_label)
 	var cf := ConfigFile.new()
 	if cf.load(BEST_FILE) == OK:
 		_best_lap = cf.get_value("lap", "best", -1.0)
@@ -682,6 +694,11 @@ func _build_pause_ui() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	_pause_ui.add_child(mapb)
+	var reset := _mk_btn("RESET CAR", Color(1.0, 0.45, 0.35), Vector2(0.7, 0.29), bs, 0.05)
+	reset.pressed.connect(func():
+		_respawn()
+		_set_paused(false))
+	_pause_ui.add_child(reset)
 	for b in [resume, restart, _mute_btn]:
 		_pause_ui.add_child(b)
 
@@ -729,7 +746,7 @@ func _race_update(delta: float) -> void:
 	if _cp_run:
 		_cp_t -= delta
 	var g := _trk[(_cp_next * CP_STEP) % _trk.size()]
-	if Vector2(car.global_position.x, car.global_position.z).distance_to(g) < 14.0:
+	if Vector2(car.global_position.x, car.global_position.z).distance_to(g) < GATE_HALF:
 		_cp_next += 1
 		_cp_t += CP_TIME
 		_cp_flash = 1.5
@@ -739,6 +756,12 @@ func _race_update(delta: float) -> void:
 		_cp_over = 4.0
 	_cp_flash = maxf(_cp_flash - delta, 0.0)
 	lap_label.text = ("+%ds  " % int(CP_TIME) if _cp_flash > 0.0 else "") + "GATE %d   TIME %d" % [_cp_next, ceili(_cp_t)]
+
+func _respawn() -> void: # back onto the nearest road sample, facing along it
+	_off_t = 0.0
+	_put_car(int(_nearest(car.global_position).x) % _trk.size(), -ROAD_HALF * 0.5, 0.0, 0.0)
+	car.gear = 0
+	_cam_ready = false
 
 func _restart() -> void:
 	_cp_next = 1; _cp_t = 60.0; _cp_run = false; _cp_over = 0.0; _cp_flash = 0.0
@@ -920,7 +943,7 @@ func _process(delta: float) -> void:
 		_sun.rotation_degrees.x = -lerpf(55.0, 7.0, k)
 		_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), k * k)
 		_sun.light_energy = lerpf(1.25, 0.9, k)
-		_env.fog_light_color = Color(0.72, 0.81, 0.90).lerp(Color(0.95, 0.68, 0.5), k * k)
+		_env.fog_light_color = Color(0.62, 0.72, 0.84).lerp(Color(0.95, 0.68, 0.5), k * k)
 	if fps_label:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if speed_label:
@@ -938,8 +961,14 @@ func _process(delta: float) -> void:
 		_eng.pitch_scale = lerpf(0.8, 3.0, clampf(_rpm, 0.0, 1.0))
 		_eng.volume_db = lerpf(-16.0, -6.0, clampf(0.7 * absf(car.throttle_override) + 0.3 * _rpm, 0.0, 1.0))
 		var o := absf(_radial_off(car.global_position))
+		if open_world and _cp_over <= 0.0:
+			_off_t = _off_t + delta if o > OFF_ROAD else 0.0
+			_off_label.visible = _off_t > 0.0
+			_off_label.text = "OFF TRACK  %d" % ceili(OFF_TIME - _off_t)
+			if _off_t >= OFF_TIME:
+				_respawn()
 		car.surface_grip = 1.0 - 0.4 * smoothstep(ROAD_HALF - 0.3, SH_IN + 1.0, o)
-		var si := smoothstep(110.0, 230.0, kmh)
+		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
 		speed_fx.visible = si > 0.01
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
 	# keep the contact shadow projecting onto the road under the chassis
@@ -1032,16 +1061,110 @@ func _put_car(i: int, off: float, yaw: float, v: float) -> void:
 	_hint = i
 
 # ---------------- Track (modelled in Blender: assets/race_track.glb) ----------------
+# Trunks, boulders, bollards and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
+func _prop_collider(world: Node, nm: String, surf: int) -> void:
+	var mi := world.find_child(nm, true, false) as MeshInstance3D
+	if mi == null:
+		return
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mi.mesh.surface_get_arrays(surf))
+	var body := StaticBody3D.new()
+	body.add_to_group(&"solid")
+	var cs := CollisionShape3D.new()
+	cs.shape = am.create_trimesh_shape()
+	body.add_child(cs)
+	add_child(body)
+
+# Darker asphalt, and windows on the village walls (triplanar, so the blank boxes need no UVs).
+func _style_world(world: Node) -> void:
+	var road := world.find_child("Road", true, false) as MeshInstance3D
+	var rm := road.mesh.surface_get_material(0).duplicate() as BaseMaterial3D
+	rm.albedo_color = rm.albedo_color * 0.62
+	road.set_surface_override_material(0, rm)
+	var town := world.find_child("Town", true, false) as MeshInstance3D
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.86, 0.82, 0.74))
+	img.fill_rect(Rect2i(14, 14, 22, 26), Color(0.30, 0.20, 0.14)) # frame
+	img.fill_rect(Rect2i(16, 16, 18, 22), Color(0.22, 0.34, 0.46)) # glass
+	img.fill_rect(Rect2i(24, 16, 2, 22), Color(0.30, 0.20, 0.14))   # mullion
+	img.fill_rect(Rect2i(12, 40, 26, 3), Color(0.55, 0.52, 0.48))   # sill
+	img.fill_rect(Rect2i(0, 60, 64, 4), Color(0.62, 0.58, 0.52))    # plinth
+	var wm := town.mesh.surface_get_material(0).duplicate() as BaseMaterial3D
+	wm.albedo_texture = ImageTexture.create_from_image(img)
+	wm.albedo_color = Color.WHITE
+	wm.uv1_triplanar = true
+	wm.uv1_scale = Vector3(0.25, 0.25, 0.25)
+	town.set_surface_override_material(0, wm)
+
+# Chevrons through sharp bends, red/white kerbs on both edges of them, 150/100/50 m braking boards before each.
+func _build_signs() -> void:
+	var n := _trk.size()
+	var yel := StandardMaterial3D.new(); yel.albedo_color = Color(1.0, 0.8, 0.0)
+	var wht := StandardMaterial3D.new(); wht.albedo_color = Color(0.95, 0.95, 0.95)
+	var red := StandardMaterial3D.new(); red.albedo_color = Color(0.8, 0.08, 0.08)
+	var run_start := -1
+	for i in range(0, n + 1):
+		var sharp := false
+		if i < n:
+			var a := _tangent(i); var b := _tangent((i + 8) % n)
+			sharp = absf(atan2(a.x * b.y - a.y * b.x, a.dot(b))) > 0.4
+		if sharp and run_start < 0:
+			run_start = i
+		elif not sharp and run_start >= 0:
+			_bend_signs(run_start, i - 1, yel, wht, red)
+			run_start = -1
+
+func _sign(i: int, off: float, text: String, mat: Material, col: Color, face_back: bool) -> void:
+	var f := _tangent(i)
+	var c: Vector2 = _trk[i] + Vector2(f.y, -f.x) * off
+	var z := Vector3(-f.x, 0, -f.y) # board faces the oncoming driver
+	var node := Node3D.new()
+	node.transform = Transform3D(Basis(Vector3.UP.cross(z), Vector3.UP, z), Vector3(c.x, _trk_y[i] + 1.9, c.y))
+	var post := MeshInstance3D.new(); var pb := BoxMesh.new(); pb.size = Vector3(0.12, 1.9, 0.12)
+	post.mesh = pb; post.position = Vector3(0, -0.95, -0.1); post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(post)
+	var board := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(1.8, 1.2, 0.08)
+	board.mesh = bb; board.material_override = mat; board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(board)
+	var l := Label3D.new()
+	l.text = text; l.pixel_size = 0.012; l.font_size = 110; l.modulate = col; l.outline_size = 0
+	l.shaded = false; l.position = Vector3(0, 0, 0.05)
+	node.add_child(l)
+	add_child(node)
+
+func _bend_signs(s: int, e: int, yel: Material, wht: Material, red: Material) -> void:
+	var n := _trk.size()
+	var a := _tangent(s); var b := _tangent((e + 8) % n)
+	var left := a.x * b.y - a.y * b.x < 0.0
+	var outer := (SH_IN + 3.0) * (-1.0 if left else 1.0)
+	for i in range(s, e + 1, 2):
+		_sign(i % n, outer, "<<" if left else ">>", yel, Color.BLACK, false)
+	for k in [25, 17, 8]:
+		_sign(posmod(s - k, n), -(SH_IN + 3.0), "%d" % (k * 6), wht, Color(0.1, 0.1, 0.1), false)
+	for i in range(s, e + 1):
+		for side in [1.0, -1.0]:
+			var f := _tangent(i % n)
+			var c: Vector2 = _trk[i % n] + Vector2(f.y, -f.x) * (ROAD_HALF + 0.5) * side
+			var k := MeshInstance3D.new(); var kb := BoxMesh.new(); kb.size = Vector3(0.9, 0.12, 6.2)
+			k.mesh = kb; k.material_override = red if i % 2 == 0 else wht
+			k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			k.transform = Transform3D(Basis.looking_at(Vector3(f.x, 0, f.y)), Vector3(c.x, _trk_y[i % n] + 0.06, c.y))
+			add_child(k)
+
 func _build_track() -> void:
 	if open_world:
 		var world := (load("res://assets/open_world.glb") as PackedScene).instantiate()
 		add_child(world)
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
+		for pr: Array in [["Trees", 0], ["Rocks", 0], ["Posts", 0], ["Lamps", 0]]:
+			_prop_collider(world, pr[0], pr[1])
+		_style_world(world)
+		_build_signs()
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		gm.albedo_color = Color(1.0, 0.85, 0.1)
-		for b: Array in [[Vector3(-8, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(8, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(0, 6, 0), Vector3(16.6, 0.6, 0.6)]]:
+		for b: Array in [[Vector3(-6.3, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(6.3, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(0, 6, 0), Vector3(13.2, 0.6, 0.6)]]:
 			var mi := MeshInstance3D.new()
 			var bx := BoxMesh.new(); bx.size = b[1]; bx.material = gm
 			mi.mesh = bx; mi.position = b[0]
