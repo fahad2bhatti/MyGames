@@ -78,8 +78,8 @@ func _ready() -> void:
 	# As wide as the visible body (~2.19 m): the box must hit a wall well before the wheel-ray origins
 	# (~0.9 m out) can enter it, or the suspension reads "fully compressed" and launches the car up the wall.
 	# Whole oriented body: the model spans z +-2.4 (bumper/wing tip) and up to y 1.28 (rear wing), so the rail can't poke through them.
-	box.shape.size = Vector3(2.2, 0.9, 5.5)
-	box.position = Vector3(0, 0.55, 0)
+	box.shape.size = Vector3(2.2, 0.75, 5.5) # underside 0.3 m up: a 10 cm floor clearance bottomed out on every dip and slammed the road
+	box.position = Vector3(0, 0.675, 0)
 	add_child(box)
 
 	var model: Node3D = load(CARS[pick()][1]).instantiate()
@@ -96,7 +96,7 @@ func _ready() -> void:
 		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * SPRING))
 		vw.wheel_radius = 0.33 if front else 0.37
 		vw.wheel_rest_length = REST_LEN
-		vw.suspension_travel = 0.09 # bump stop: the wheel can rise at most ~5 cm above the hub, never through the arch
+		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
 		vw.suspension_stiffness = SPRING
 		vw.suspension_max_force = 20000.0 # default 6000 bottomed out the loaded outer wheels in hard turns
 		vw.damping_compression = 4.5

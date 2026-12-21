@@ -738,6 +738,27 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 	hd.resize(N * N)
 	for v: Vector3 in tm.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 		hd[roundi((v.z + 1500.0) / 20.0) * N + roundi((v.x + 1500.0) / 20.0)] = v.y
+	# The 20 m cells are coarser than the road cuttings and the bridge gorge, so the heightfield bulged up to 4 m
+	# above the asphalt (invisible bumps at the bridge exit). Keep every cell near the road below the road surface;
+	# the Road/Shoulder/Skirt trimeshes carry the car there.
+	var lowered := PackedByteArray()
+	lowered.resize(N * N)
+	for i in _trk.size():
+		var cx := roundi((_trk[i].x + 1500.0) / 20.0)
+		var cz := roundi((_trk[i].y + 1500.0) / 20.0)
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				var gx := cx + dx
+				var gz := cz + dz
+				if gx < 0 or gz < 0 or gx >= N or gz >= N:
+					continue
+				var cell := Vector2(gx * 20.0 - 1500.0, gz * 20.0 - 1500.0)
+				if cell.distance_to(_trk[i]) < 18.0:
+					var k := gz * N + gx
+					var cap := _trk_y[i] - 0.3
+					if lowered[k] == 0 or hd[k] > cap:
+						hd[k] = minf(hd[k], cap)
+						lowered[k] = 1
 	var hs := HeightMapShape3D.new()
 	hs.map_width = N
 	hs.map_depth = N
