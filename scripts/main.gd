@@ -2,6 +2,7 @@ extends Node3D
 
 const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
+const Car := preload("res://scripts/car.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -715,6 +716,12 @@ func _build_pause_ui() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	_pause_ui.add_child(gfxb)
+	var carb := _mk_btn("CAR: " + str(Car.CARS[Car.pick()][0]), Color(1.0, 0.8, 0.35), Vector2(0.7, 0.65), bs, 0.05)
+	carb.pressed.connect(func(): # the model is built at start-up, so reload the scene
+		Car.set_pick(Car.pick() + 1)
+		get_tree().paused = false
+		get_tree().reload_current_scene())
+	_pause_ui.add_child(carb)
 	for b in [resume, restart, _mute_btn]:
 		_pause_ui.add_child(b)
 
@@ -1087,14 +1094,18 @@ func _put_car(i: int, off: float, yaw: float, v: float) -> void:
 
 # ---------------- Track (modelled in Blender: assets/race_track.glb) ----------------
 # Trunks, boulders, bollards and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
-func _prop_collider(world: Node, nm: String, surf: int) -> void:
+func _prop_collider(world: Node, nm: String, surf: int, grp: StringName = &"solid") -> void:
 	var mi := world.find_child(nm, true, false) as MeshInstance3D
 	if mi == null:
 		return
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mi.mesh.surface_get_arrays(surf))
 	var body := StaticBody3D.new()
-	body.add_to_group(&"solid")
+	body.add_to_group(grp)
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.05 # slick and dead: no snagging or rebound
+	pm.bounce = 0.0
+	body.physics_material_override = pm
 	var cs := CollisionShape3D.new()
 	cs.shape = am.create_trimesh_shape()
 	body.add_child(cs)
@@ -1263,8 +1274,8 @@ func _build_track() -> void:
 		add_child(world)
 		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
-		for pr: Array in [["Trees", 0], ["Rocks", 0], ["Posts", 0], ["Lamps", 0]]:
-			_prop_collider(world, pr[0], pr[1])
+		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Posts", 0, &"rail"], ["Lamps", 0, &"rail"]]:
+			_prop_collider(world, pr[0], pr[1], pr[2]) # thin poles slide the car (rail) instead of stopping it dead
 		_style_world(world)
 		Gfx.style(world, true)
 		_ring_mat = Gfx.build_backdrop(self)

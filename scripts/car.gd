@@ -34,13 +34,27 @@ var rail_pos := Vector3.ZERO # world position of the latest rail contact (sparks
 var _rev_lights: Array[Node3D] = []
 var _rev_on := false
 var _rail_cool := 0.0
-var downforce := 3.5       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
+var downforce := 6.0       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
 const GROUND_DECEL := 30.0 # m/s^2: most speed a landing/terrain-facet bump may take off in one second (3 g)
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
 var surface_grip := 1.0     # set by main from the surface under the car (1 asphalt, ~0.6 gravel)
 var _grip := 1.0
+const CARS := [ # name, model, paint (F1 body colour; null keeps the model's own)
+	["RED ARROW", "res://assets/f1_car.glb", null],
+	["BLUE BOLT", "res://assets/f1_car.glb", Color(0.05, 0.25, 0.85)],
+	["SOLAR", "res://assets/f1_car.glb", Color(0.95, 0.72, 0.05)],
+	["SAPPHIRE", "res://assets/car.glb", null],
+]
+const CAR_FILE := "user://car.cfg"
+static func pick() -> int:
+	var c := ConfigFile.new()
+	return clampi(int(c.get_value("car", "i", 0)) if c.load(CAR_FILE) == OK else 0, 0, CARS.size() - 1)
+static func set_pick(i: int) -> void:
+	var c := ConfigFile.new()
+	c.set_value("car", "i", i % CARS.size())
+	c.save(CAR_FILE)
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
 func _ready() -> void:
@@ -67,7 +81,7 @@ func _ready() -> void:
 	box.position = Vector3(0, 0.55, 0)
 	add_child(box)
 
-	var model: Node3D = load("res://assets/f1_car.glb").instantiate()
+	var model: Node3D = load(CARS[pick()][1]).instantiate()
 	add_child(model)
 
 	var wheels: Array[Node3D] = []
@@ -107,6 +121,10 @@ func _polish(n: Node) -> void:
 			var bm := mi.get_active_material(s) as BaseMaterial3D
 			if bm == null:
 				continue
+			if bm.resource_name == "F1Red" and CARS[pick()][2] != null:
+				bm = bm.duplicate()
+				bm.albedo_color = CARS[pick()][2]
+				mi.set_surface_override_material(s, bm)
 			if "Body" in nm or "Roof" in nm or bm.resource_name == "F1Red":
 				# Roof cap/scoop gets its own softer copy: its tight rear-lip curvature turned a mirror coat into a hard hotspot.
 				var roof := "Roof" in nm
