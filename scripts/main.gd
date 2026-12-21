@@ -1,5 +1,8 @@
 extends Node3D
 
+const Gfx := preload("res://scripts/gfx.gd")
+const Story := preload("res://scripts/story.gd")
+
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
 const SH_IN := 7.3                         # kerb outer edge
@@ -78,6 +81,8 @@ var orbit_yaw := 0.0
 var orbit_pitch := 0.3
 var orbit_dist := 7.0
 var _ui_size := Vector2(1920, 1080)
+var _ring_mat: ShaderMaterial # distant mountains: haze colour follows the day cycle
+var story: Node
 
 func _ready() -> void:
 	# Godot's Android vsync locks to 30 when it misses the 60Hz beat; OS compositor still paces to 60, so disable it for a steady 60.
@@ -113,6 +118,10 @@ func _ready() -> void:
 	_build_touch_ui()
 	if "--selftest" in OS.get_cmdline_user_args():
 		_selftest()
+	else:
+		story = Story.new()
+		add_child(story)
+		story.setup(self, open_world)
 
 # ---------------- Terrain ----------------
 # ---------------- Procedural surface textures ----------------
@@ -278,6 +287,7 @@ func _build_sky() -> void:
 	env.fog_sky_affect = 0.15
 	env.fog_aerial_perspective = 0.6 # fog takes the sky colour behind each hill, so distant hills fade into it
 	env.glow_enabled = false  # caused a Vulkan GPU fault + halved FPS on the Pixel 7a; taillights use a glow quad instead
+	Gfx.grade(env)
 	_env = env
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 
@@ -699,6 +709,12 @@ func _build_pause_ui() -> void:
 		_respawn()
 		_set_paused(false))
 	_pause_ui.add_child(reset)
+	var gfxb := _mk_btn("GFX: " + ("HIGH" if Gfx.high() else "LOW"), Color(0.45, 0.95, 0.85), Vector2(0.7, 0.47), bs, 0.05)
+	gfxb.pressed.connect(func(): # LOW keeps the plain materials if a phone struggles
+		Gfx.set_high(not Gfx.high())
+		get_tree().paused = false
+		get_tree().reload_current_scene())
+	_pause_ui.add_child(gfxb)
 	for b in [resume, restart, _mute_btn]:
 		_pause_ui.add_child(b)
 
@@ -751,6 +767,8 @@ func _race_update(delta: float) -> void:
 		_cp_t += CP_TIME
 		_cp_flash = 1.5
 		_move_gate()
+		if story:
+			story.gate_passed(_cp_next - 1)
 	elif _cp_t <= 0.0:
 		_cp_t = 0.0
 		_cp_over = 4.0
@@ -874,7 +892,11 @@ func _lap_update(delta: float) -> void:
 		var best := _best_lap < 0.0 or _lap_time < _best_lap
 		_race_time += _lap_time
 		_lap_flash = "LAP %d/%d  %s%s" % [_lap_n, LAPS, _fmt_time(_lap_time), "  NEW BEST!" if best else ""]
+		if story:
+			story.lap_done(_lap_n)
 		if _lap_n >= LAPS:
+			if story:
+				story.race_finished()
 			_lap_flash = "FINISH!  %s  (best %s)" % [_fmt_time(_race_time), _fmt_time(_best_lap)]
 			_lap_n = 0
 			_race_time = 0.0
@@ -944,6 +966,9 @@ func _process(delta: float) -> void:
 		_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), k * k)
 		_sun.light_energy = lerpf(1.25, 0.9, k)
 		_env.fog_light_color = Color(0.62, 0.72, 0.84).lerp(Color(0.95, 0.68, 0.5), k * k)
+		if _ring_mat:
+			_ring_mat.set_shader_parameter("haze", _env.fog_light_color)
+			_ring_mat.set_shader_parameter("sun_dir", _sun.global_transform.basis.z)
 	if fps_label:
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if speed_label:
@@ -1151,14 +1176,99 @@ func _bend_signs(s: int, e: int, yel: Material, wht: Material, red: Material) ->
 			k.transform = Transform3D(Basis.looking_at(Vector3(f.x, 0, f.y)), Vector3(c.x, _trk_y[i % n] + 0.06, c.y))
 			add_child(k)
 
+# Road paint and shoulder reflectors give the long open-world route more readable detail.
+# The paint is one mesh and the posts use MultiMesh so the additions stay cheap on mobile.
+func _add_mark_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
+	st.add_vertex(a); st.add_vertex(c); st.add_vertex(d)
+
+func _build_world_details() -> void:
+	var n := _trk.size()
+	if n < 8:
+		return
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(0.88, 0.88, 0.78)
+	paint.roughness = 0.82
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Fine solid edge lines sit just inside each road edge.
+	for i in n:
+		var j := (i + 1) % n
+		var f0 := _tangent(i)
+		var f1 := _tangent(j)
+		var l0 := Vector2(f0.y, -f0.x)
+		var l1 := Vector2(f1.y, -f1.x)
+		for side in [-1.0, 1.0]:
+			var inner0: Vector2 = _trk[i] + l0 * (ROAD_HALF - 0.34) * side
+			var outer0: Vector2 = _trk[i] + l0 * (ROAD_HALF - 0.16) * side
+			var inner1: Vector2 = _trk[j] + l1 * (ROAD_HALF - 0.34) * side
+			var outer1: Vector2 = _trk[j] + l1 * (ROAD_HALF - 0.16) * side
+			var y0 := _trk_y[i] + 0.035
+			var y1 := _trk_y[j] + 0.035
+			_add_mark_quad(st, Vector3(inner0.x, y0, inner0.y), Vector3(outer0.x, y0, outer0.y), Vector3(outer1.x, y1, outer1.y), Vector3(inner1.x, y1, inner1.y))
+	# Broken centre paint: a short dash every three road samples.
+	for i in range(0, n, 3):
+		var f := _tangent(i)
+		var l := Vector2(f.y, -f.x)
+		var center := _trk[i]
+		var start := center - f * 2.1
+		var finish := center + f * 2.1
+		var half_width := 0.09
+		var y := _trk_y[i] + 0.04
+		_add_mark_quad(st,
+			Vector3(start.x + l.x * half_width, y, start.y + l.y * half_width),
+			Vector3(start.x - l.x * half_width, y, start.y - l.y * half_width),
+			Vector3(finish.x - l.x * half_width, y, finish.y - l.y * half_width),
+			Vector3(finish.x + l.x * half_width, y, finish.y + l.y * half_width))
+	var markings := MeshInstance3D.new()
+	markings.name = "Road paint and lane dashes"
+	markings.mesh = st.commit()
+	markings.material_override = paint
+	markings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(markings)
+
+	# Alternating red and warm-white reflector caps sit just beyond the asphalt shoulder.
+	var stem_mesh := BoxMesh.new()
+	stem_mesh.size = Vector3(0.12, 0.72, 0.12)
+	var stem_mat := StandardMaterial3D.new()
+	stem_mat.albedo_color = Color(0.25, 0.28, 0.27)
+	stem_mat.roughness = 0.9
+	stem_mesh.material = stem_mat
+	var cap_mesh := BoxMesh.new()
+	cap_mesh.size = Vector3(0.16, 0.16, 0.16)
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.vertex_color_use_as_albedo = true
+	cap_mat.roughness = 0.55
+	cap_mesh.material = cap_mat
+	var stems: Array[Transform3D] = []
+	var caps: Array[Transform3D] = []
+	var colors: Array[Color] = []
+	for i in range(8, n, 14):
+		var f := _tangent(i)
+		var lateral := Vector2(f.y, -f.x)
+		for side in [-1.0, 1.0]:
+			var p: Vector2 = _trk[i] + lateral * (ROAD_HALF + 1.5) * side
+			var y := _trk_y[i]
+			stems.append(Transform3D(Basis.IDENTITY, Vector3(p.x, y + 0.36, p.y)))
+			caps.append(Transform3D(Basis.IDENTITY, Vector3(p.x, y + 0.78, p.y)))
+			colors.append(Color(0.92, 0.16, 0.09) if side > 0.0 else Color(0.96, 0.9, 0.68))
+	_mm(stem_mesh, stems, false)
+	_mm(cap_mesh, caps, true, colors)
+
 func _build_track() -> void:
 	if open_world:
 		var world := (load("res://assets/open_world.glb") as PackedScene).instantiate()
 		add_child(world)
+		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
 		for pr: Array in [["Trees", 0], ["Rocks", 0], ["Posts", 0], ["Lamps", 0]]:
 			_prop_collider(world, pr[0], pr[1])
 		_style_world(world)
+		Gfx.style(world, true)
+		_ring_mat = Gfx.build_backdrop(self)
+		_build_world_details()
 		_build_signs()
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()
@@ -1172,7 +1282,9 @@ func _build_track() -> void:
 		add_child(_gate)
 		_move_gate()
 		return
-	add_child((load("res://assets/race_track.glb") as PackedScene).instantiate()) # *-col meshes import with trimesh collision
+	var circuit := (load("res://assets/race_track.glb") as PackedScene).instantiate() # *-col meshes import with trimesh collision
+	add_child(circuit)
+	Gfx.style(circuit, false)
 	var body := StaticBody3D.new()
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.05  # slick: the car slides along the barrier instead of snagging
