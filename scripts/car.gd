@@ -47,10 +47,10 @@ const CARS := [ # name, model, paint (F1 body colour; null keeps the model's own
 	["BLUE BOLT", "res://assets/f1_car.glb", Color(0.05, 0.25, 0.85)],
 	["SOLAR", "res://assets/f1_car.glb", Color(0.95, 0.72, 0.05)],
 	["SAPPHIRE", "res://assets/car.glb", null],
-	["STREET COUPE", "res://assets/street_coupe.glb", null, 0.35],
-	["JDM DRIFT", "res://assets/jdm_drift.glb", null, 0.325],
-	["MUSCLE GT", "res://assets/muscle_gt.glb", null, 0.345],
-	["WRC RALLY", "res://assets/wrc_rally.glb", null, 0.335],
+	["STREET COUPE", "res://assets/street_coupe.glb", null, 0.33, 0.37],
+	["JDM DRIFT", "res://assets/jdm_drift.glb", null, 0.325, 0.325],
+	["MUSCLE GT", "res://assets/muscle_gt.glb", null, 0.345, 0.345],
+	["WRC RALLY", "res://assets/wrc_rally.glb", null, 0.342, 0.342],
 ]
 const CAR_FILE := "user://car.cfg"
 static func pick() -> int:
@@ -98,7 +98,7 @@ func _ready() -> void:
 		# Static sag is g/(4k) (Godot scales spring force by chassis mass): raising the mount by rest - sag
 		# makes the loaded wheel sit exactly on the modelled hub instead of 5-6 cm up inside the fender.
 		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * SPRING))
-		vw.wheel_radius = float(CARS[pick()][3]) if CARS[pick()].size() > 3 else (0.33 if front else 0.37) # new models: radius = modelled hub height
+		vw.wheel_radius = float(CARS[pick()][3 if front else 4]) if CARS[pick()].size() > 4 else (0.33 if front else 0.37) # new models: modelled tyre radius per axle
 		vw.wheel_rest_length = REST_LEN
 		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
 		vw.suspension_stiffness = SPRING

@@ -225,7 +225,7 @@ void sky() {
 	vec3 d = normalize(EYEDIR);
 	float h = d.y;
 	vec3 col = mix(hor_col, top_col, pow(clamp(h, 0.0, 1.0), 0.45));
-	col = mix(col, gnd_col, smoothstep(0.0, -0.12, h));
+	col = mix(col, gnd_col, (1.0 - smoothstep(-0.12, 0.0, h)));
 	float sd = 0.0;
 	if (LIGHT0_ENABLED) {
 		sd = max(dot(d, LIGHT0_DIRECTION), 0.0);
@@ -603,7 +603,7 @@ func _build_touch_ui() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(BEST_FILE) == OK:
 		_best_lap = cf.get_value("lap", "best", -1.0)
-	_lap_prev = atan2(car.global_position.z, car.global_position.x)
+	_lap_prev = 0.0 # lap fraction, not an angle
 
 const SPEED_LINES := """
 shader_type canvas_item;
