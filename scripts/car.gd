@@ -34,6 +34,7 @@ var rail_pos := Vector3.ZERO # world position of the latest rail contact (sparks
 var _rev_lights: Array[Node3D] = []
 var _rev_on := false
 var _rail_cool := 0.0
+const AIR_GLUE := 3.0 # x g pulling a car down while the road is within 3.5 m below it
 var downforce := 6.0       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
 const GROUND_DECEL := 30.0 # m/s^2: most speed a landing/terrain-facet bump may take off in one second (3 g)
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
@@ -287,7 +288,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if w.is_in_contact():
 			airborne = false
 	if airborne: # crest launches: pull the car back down faster so jumps stay short
-		state.apply_central_force(Vector3.DOWN * mass * 9.8 * 0.8)
+		var pull := 0.8
+		var q := PhysicsRayQueryParameters3D.create(state.transform.origin, state.transform.origin + Vector3.DOWN * 3.5)
+		q.exclude = [get_rid()]
+		if not state.get_space_state().intersect_ray(q).is_empty():
+			pull = AIR_GLUE # ground is just below: a crest launch, so hug the road instead of flying
+		state.apply_central_force(Vector3.DOWN * mass * 9.8 * pull)
 
 	# Roll/pitch measured against the ground. roll>0 = left side up; d(roll)/dt = roll rate about fwd.
 	var roll := asin(clampf(left.dot(_ground_n), -1.0, 1.0))
