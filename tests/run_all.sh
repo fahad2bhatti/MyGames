@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs every physics test on both maps. Uses a temporary user folder, so real saves and settings are untouched.
+#   GODOT=/path/to/godot bash tests/run_all.sh        CARS="0 6" limits the drive test to those car indices
+cd "$(dirname "$0")/.." || exit 1
+GODOT="${GODOT:-godot}"
+command -v "$GODOT" >/dev/null || { echo "Godot not found. Use: GODOT=/path/to/godot bash tests/run_all.sh"; exit 2; }
+CARS="${CARS:-0 3 4 5 6 7}" # 1 and 2 are repaints of car 0
+XDG_DATA_HOME="$(mktemp -d)"; export XDG_DATA_HOME
+trap 'rm -rf "$XDG_DATA_HOME"' EXIT
+UD="$XDG_DATA_HOME/godot/app_userdata/$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)"
+mkdir -p "$UD"
+fails=0
+run() { # label, then godot arguments
+	local label="$1" out; shift
+	out="$(timeout 300 "$GODOT" --headless --fixed-fps 60 --path . "$@" 2>&1)"
+	if grep -q '^PASS' <<<"$out" && ! grep -qE 'SCRIPT ERROR|^FAIL' <<<"$out"; then
+		echo "PASS  $label"
+	else
+		echo "FAIL  $label"; grep -E 'FAIL |SCRIPT ERROR|RESULT|kick at' <<<"$out" | head -8; fails=$((fails + 1))
+	fi
+	[ -n "$VERBOSE" ] && grep -E '^  |^RESULT' <<<"$out"
+	return 0
+}
+timeout 600 "$GODOT" --headless --path . --import >/dev/null 2>&1
+for c in $CARS; do
+	printf '[car]\n\ni=%s\n' "$c" > "$UD/car.cfg"
+	for m in circuit open; do run "drive car=$c map=$m" --script res://tests/drive_test.gd -- "$m"; done
+done
+printf '[car]\n\ni=0\n' > "$UD/car.cfg"
+run "road sweep" --script res://tests/road_sweep.gd
+for m in circuit open; do
+	printf '[map]\n\nname="%s"\n' "$m" > "$UD/map.cfg"
+	run "selftest $m" -- --selftest
+done
+echo "$fails failed"
+[ "$fails" -eq 0 ]
