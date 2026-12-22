@@ -3,6 +3,7 @@ extends Node3D
 const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
 const Car := preload("res://scripts/car.gd")
+const Menu := preload("res://scripts/menu.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -84,6 +85,7 @@ var orbit_dist := 7.0
 var _ui_size := Vector2(1920, 1080)
 var _ring_mat: ShaderMaterial # distant mountains: haze colour follows the day cycle
 var story: Node
+var menu: CanvasLayer # null when a test builds this scene by hand
 
 func _ready() -> void:
 	# Godot's Android vsync locks to 30 when it misses the 60Hz beat; OS compositor still paces to 60, so disable it for a steady 60.
@@ -119,6 +121,11 @@ func _ready() -> void:
 	_build_touch_ui()
 	if "--selftest" in OS.get_cmdline_user_args():
 		_selftest()
+	elif get_tree().current_scene == self:
+		get_tree().quit_on_go_back = false # the menu handles Android back
+		menu = Menu.new()
+		add_child(menu)
+		menu.setup(self)
 	else:
 		story = Story.new()
 		add_child(story)
@@ -722,6 +729,9 @@ func _build_pause_ui() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	_pause_ui.add_child(carb)
+	var home := _mk_btn("MAIN MENU", Color(1.0, 1.0, 1.0), Vector2(0.7, 0.83), Vector2(0.26, 0.12), 0.05)
+	home.pressed.connect(func(): if menu: menu.open("menu"))
+	_pause_ui.add_child(home)
 	for b in [resume, restart, _mute_btn]:
 		_pause_ui.add_child(b)
 

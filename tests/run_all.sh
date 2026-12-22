@@ -27,6 +27,7 @@ for c in $CARS; do
 	for m in circuit open; do run "drive car=$c map=$m" --script res://tests/drive_test.gd -- "$m"; done
 done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"
+run "menu" --script res://tests/menu_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
 run "road clear of grass" --script res://tests/road_clear.gd
 for m in circuit open; do
