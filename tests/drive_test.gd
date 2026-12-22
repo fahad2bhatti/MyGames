@@ -53,7 +53,9 @@ func _run() -> void:
 	print("PASS" if ok else "FAIL")
 	quit()
 
+const F1 := [2.2, 290.0]
 const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); within 10 %
+	"RED ARROW": F1, "BLUE BOLT": F1, "SOLAR": F1,
 	"STREET COUPE": [4.0, 220.0],
 	"JDM DRIFT": [3.6, 230.0],
 	"MUSCLE GT": [3.2, 250.0],

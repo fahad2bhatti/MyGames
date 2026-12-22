@@ -29,7 +29,7 @@ Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, 
   - Purani constants (`MAX_FORCE`, `MAX_STEER`, `downforce`, 3.5/5.0 friction, 0.6 gravel) spec se aayein. `main.gd` mein jahan `CARS[..][0]` hai wo bhi badlo.
   - Pehle sab cars ko aaj wali values do.
   - Done: test numbers pehle jaise. Yani refactor ne feel nahi badla.
-- [ ] **1.3 Har car ki alag feel**
+- [x] **1.3 Har car ki alag feel**
   - Ye targets shuruati hain, phone par chala kar badlenge:
 
   | Car | 0-100 | Top km/h | Kirdar |
@@ -120,3 +120,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 - 2026-12-22, 1.3 (jaari): MUSCLE GT tayyar (numbers GAME_PLAN target ke 10% ke andar, `drive_test` TARGETS). 1650 kg; gas chhor kar saaf mor, mor mein poori gas par peecha nikalta hai. `grip_rear` 1.6 par slide 130+ par 2.5 s tak seedhi nahi hoti thi, is liye 1.65. Baqi: WRC RALLY, SAPPHIRE, F1.
 - 2026-12-22, 1.3 (jaari): WRC RALLY tayyar. Bajri par road ki 95% aur ghaas par 80% grip, doosri cars se 20%+ behtar (test: "best car on gravel"). Baqi: SAPPHIRE, F1.
 - 2026-12-22, 1.3 (jaari): SAPPHIRE tayyar: 0-100 2.80 s, top 271 km/h, grip pehle jaisi. Baqi: F1 x3.
+- 2026-12-22, 1.3 mukammal (code): F1 x3 top 290 ke target par. Asal gate race autopilot se: sab 8 cars 10 gates 133-145 s mein (had 222 s), ghari kabhi 41 s se neeche nahi gayi. Feel phone par user check karega (1.5).

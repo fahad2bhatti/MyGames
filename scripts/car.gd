@@ -62,7 +62,7 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	brake = 40.0,
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
-const F1 := {model = "res://assets/f1_car.glb", grip_front = 2.2, grip_rear = 2.4, gravel_grip = 0.5, grass_grip = 0.4} # most grip on asphalt, worst off it
+const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, grip_front = 2.2, grip_rear = 2.4, gravel_grip = 0.5, grass_grip = 0.4} # most grip on asphalt, worst off it
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
