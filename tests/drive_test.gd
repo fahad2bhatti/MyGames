@@ -56,6 +56,7 @@ func _run() -> void:
 const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); within 10 %
 	"STREET COUPE": [4.0, 220.0],
 	"JDM DRIFT": [3.6, 230.0],
+	"MUSCLE GT": [3.2, 250.0],
 }
 
 # Measured on a flat asphalt pad high above the map, so hills and bends don't matter.

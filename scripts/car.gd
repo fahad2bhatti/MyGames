@@ -72,7 +72,8 @@ const CARS := [
 		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.6, grip_rear = 1.8, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
 		mass = 1250.0, force = 5900.0, top_kmh = 250.0, grip_front = 1.7, grip_rear = 1.9, downforce = 2.0, spring = 45.0, drift = 18.0},
-	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345},
+	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
+		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 50.0},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342},
 ]
 var spec: Dictionary = BASE.merged({} if CARS[pick()].has("model") else F1, true).merged(CARS[pick()], true)
