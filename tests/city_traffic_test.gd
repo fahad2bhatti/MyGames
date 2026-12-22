@@ -46,6 +46,7 @@ func _run() -> void:
 	if parts.is_empty() or "crash" in parts:
 		await _crash()
 		await _queue()
+		await _parked()
 	print("PASS" if ok else "FAIL")
 	quit()
 
@@ -195,3 +196,31 @@ func _queue() -> void: # the blow goes through a queue
 			var gap: float = row[i].body.position.distance_to(row[j].body.position)
 			if gap < 2.0:
 				_check("no two in the same place", false, "%.1f m" % gap)
+
+func _parked() -> void: # one in a bay gets its share of the blow like any other, and stands there again when the player has gone
+	var v = null
+	for e in traffic._parked:
+		var free := func(q: Vector3) -> bool: # not where the player runs up to it
+			var d: Vector3 = e.home.basis.inverse() * (q - e.home.origin)
+			return absf(d.x) > 2.6 or d.z > -1.0 or d.z < -20.0
+		if e.kind == "sedan" and traffic._parked.all(func(o) -> bool: return free.call(o.home.origin)) and main.city._props.things.all(func(t) -> bool: return free.call(t.xf.origin)):
+			v = e
+			break
+	var z: Vector3 = v.home.basis.z
+	var from: Vector3 = v.home.origin - z * (v.half + 2.75 + 6.0)
+	_put(from.x, from.z, Vector2(z.x, z.z), 70.0 / 3.6)
+	var before := 0.0
+	for i in 60:
+		before = car.linear_velocity.dot(z)
+		await _alone([], 1)
+		if v.hit:
+			break
+	var after := car.linear_velocity.dot(z)
+	var other: float = v.body.linear_velocity.dot(z)
+	await _alone([], 90)
+	var moved: float = v.body.position.distance_to(v.home.origin)
+	_check("70 km/h into a parked sedan", v.hit and absf(car.mass * after + v.body.mass * other - car.mass * before) < car.mass * before * 0.03 and moved > 3.0 and v.body.position.y > -0.1,
+			"%.0f to %.0f km/h, the other to %.0f and %.1f m on; %d stand in the city" % [before * 3.6, after * 3.6, other * 3.6, moved, traffic._parked.size()])
+	_put(450, -300, Vector2.RIGHT)
+	await _alone([], 20)
+	_check("...and it is back in its bay later", not v.hit and v.body.freeze and v.body.transform.is_equal_approx(v.home), "")

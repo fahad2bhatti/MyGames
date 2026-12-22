@@ -49,12 +49,9 @@ static func ahead(c: Vector2i, along_x: bool) -> float: # neighbours are out of 
 # posts: [crossing, direction of travel, transform of the post, lamp places on it (the middle one of each three)]
 func build(main: Node, posts: Array) -> void:
 	_main = main
-	var disc := CylinderMesh.new()
-	disc.top_radius = 0.17
-	disc.bottom_radius = 0.17
-	disc.height = 0.04
-	disc.radial_segments = 10
-	disc.rings = 0
+	var g := Geo.new()
+	g.disc(Vector3(0, 0.02, 0), 0.17, Vector3.UP, 10)
+	var disc := g.mesh()
 	var glow := QuadMesh.new()
 	glow.size = Vector2(1.5, 1.5)
 	for d: Array in [[disc, "cull_back", "", "ALBEDO = shine * mix(0.07, 1.25, lit);", 420.0],
@@ -66,7 +63,7 @@ func build(main: Node, posts: Array) -> void:
 		m.shader = Shader.new()
 		m.shader.code = LAMP % [d[1], d[2], d[3]]
 		_lamps.append(m)
-		(d[0] as PrimitiveMesh).material = m
+		(d[0] as Mesh).surface_set_material(0, m)
 	var parts := {}
 	for p: Array in posts:
 		var key := Vector2i((Vector2(p[2].origin.x, p[2].origin.z) / CHUNK).floor())

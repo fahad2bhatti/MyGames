@@ -6,6 +6,7 @@ const Plan := preload("res://scripts/city_plan.gd")
 const Gfx := preload("res://scripts/gfx.gd")
 const CHUNK := 300.0
 const CONCRETE := Color(0.52, 0.51, 0.48)
+const HEDGE := Color(0.17, 0.33, 0.10)
 const LOOSE := 8 # layer of what a loose thing falls on: ground and houses, but not the unseen walls that only hold cars
 
 class Geo: # triangles of one material
@@ -95,6 +96,24 @@ class Geo: # triangles of one material
 			var q := x * cos(TAU * (k + 1) / sides) + z * sin(TAU * (k + 1) / sides)
 			quad(a + p * ra, a + q * ra, b + q * rb, b + p * rb, p + q)
 
+	# Turned round an upright axis; `line` from the bottom up: (radius, height). Smooth.
+	func lathe(c: Vector2, line: PackedVector2Array, sides := 10) -> void:
+		var i0 := v.size()
+		var last := line.size() - 1
+		for k in last + 1:
+			var t := (line[mini(k + 1, last)] - line[maxi(k - 1, 0)]).normalized()
+			for e in sides + 1:
+				var a := Vector2.from_angle(TAU * e / sides)
+				v.append(Vector3(c.x + a.x * line[k].x, line[k].y, c.y + a.y * line[k].x))
+				n.append(Vector3(a.x * t.y, -t.x, a.y * t.y))
+				uv.append(Vector2(e, line[k].y))
+				uv2.append(tag)
+				col.append(ink.lerp(top, float(k) / last))
+		for k in last:
+			for e in sides:
+				var i := i0 + k * (sides + 1) + e
+				idx.append(i); idx.append(i + 1); idx.append(i + sides + 2); idx.append(i); idx.append(i + sides + 2); idx.append(i + sides + 1)
+
 	func disc(c: Vector3, r: float, face: Vector3, sides := 12) -> void:
 		var x := face.cross(Vector3.UP).normalized() if absf(face.y) < 0.9 else Vector3.RIGHT
 		var y := face.cross(x)
@@ -121,11 +140,25 @@ class Geo: # triangles of one material
 			for i in sides:
 				var a := i0 + j * sides + i
 				var b := i0 + j * sides + (i + 1) % sides
-				for t: Array in [[a, b, a + sides], [b, b + sides, a + sides]]:
+				var tris := [[a, b, a + sides], [b, b + sides, a + sides]]
+				if j == 0: # all meet in the first point at the top, and in one at the foot
+					tris = [[i0, b + sides, a + sides]]
+				elif j == rings - 1:
+					tris = [[a, b, i0 + rings * sides]]
+				for t: Array in tris:
 					var front := (v[t[2]] - v[t[0]]).cross(v[t[1]] - v[t[0]]).dot(n[t[0]] + n[t[1]] + n[t[2]]) >= 0.0
 					idx.append(t[0]); idx.append(t[1] if front else t[2]); idx.append(t[2] if front else t[1])
 
-	func mesh() -> ArrayMesh:
+	func add(arr: Array, xf: Transform3D) -> void: # a ready mesh
+		for i: int in arr[Mesh.ARRAY_INDEX]:
+			idx.append(i + v.size())
+		v.append_array(xf * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+		n.append_array(Transform3D(xf.basis, Vector3.ZERO) * (arr[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+		uv.append_array(arr[Mesh.ARRAY_TEX_UV])
+		uv2.append_array(arr[Mesh.ARRAY_TEX_UV2])
+		col.append_array(arr[Mesh.ARRAY_COLOR])
+
+	func mesh(m := ArrayMesh.new()) -> ArrayMesh: # one more surface of m
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = v
@@ -134,16 +167,16 @@ class Geo: # triangles of one material
 		arr[Mesh.ARRAY_TEX_UV2] = uv2
 		arr[Mesh.ARRAY_COLOR] = col
 		arr[Mesh.ARRAY_INDEX] = idx
-		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		return m
 
 var _main: Node
 var _high := true
 var _geo := {} # [material, part of town] -> Geo
+var _part := {} # material -> size of its parts of town, if not CHUNK
 
 func geo(mat: String, q: Vector2) -> Geo:
-	var key := [mat, Vector2i((q / CHUNK).floor())]
+	var key := [mat, Vector2i((q / _part.get(mat, CHUNK)).floor())]
 	if not _geo.has(key):
 		_geo[key] = Geo.new()
 	return _geo[key]
@@ -172,6 +205,13 @@ func painted(rough := 0.9) -> StandardMaterial3D: # takes the colour of the piec
 	m.vertex_color_use_as_albedo = true
 	m.vertex_color_is_srgb = true
 	return m
+
+# For ground that lies on other ground: from far away the depth buffer cannot tell the two apart, so it rises a little there.
+static func lifted(m: ShaderMaterial) -> ShaderMaterial:
+	var out: ShaderMaterial = m.duplicate()
+	out.shader = Shader.new()
+	out.shader.code = m.shader.code.replace("void vertex() {", "void vertex() {\n\tvec3 away = CAMERA_POSITION_WORLD - (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n\tVERTEX.y += dot(away, away) * 1.2e-6;")
+	return out
 
 # A solid body for one kind of surface. car.gd takes the grip from the name of the holder: Road*, Curb* = asphalt, else grass.
 func body(holder: String, group := &"") -> StaticBody3D:

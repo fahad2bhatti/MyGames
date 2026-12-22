@@ -3,7 +3,6 @@ extends "res://scripts/city_kit.gd"
 # the clock tower. The car stands on one flat slab; footpaths are low blocks that its wheels can climb.
 
 const KIND := {"S": 1, "A": 2, "K": 3, "F": 4, "L": 5} # for the shader
-const HEDGE := Color(0.17, 0.33, 0.10)
 const STONE := Color(0.60, 0.56, 0.49)
 const SPAN := 41.0        # the flyover is open underneath this far to each side of the crossing below it
 
@@ -117,6 +116,7 @@ void fragment() { // slabs of 60 cm in a running bond
 }
 """
 
+var mats := {} # see commit()
 var _road: Material
 var _rails: StaticBody3D
 var _columns: StaticBody3D
@@ -144,8 +144,9 @@ func build(main: Node, asphalt: Material) -> void:
 	var kerb := plain(Color.WHITE)
 	kerb.albedo_texture = ImageTexture.create_from_image(stripes)
 	kerb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	commit({"Road": [_road, 0.0, false], "Paving": [_paving_material(), 0.0, false], "Kerb": [kerb, 520.0, false],
-		"Detail": [painted(), 900.0, true], "Grass": [_grass(), 0.0, false], "Water": [Gfx._water_mat() if _high else plain(Color(0.06, 0.20, 0.24), 0.1), 700.0, false]})
+	mats = {"Road": [_road, 0.0, false], "Lot": [lifted(_road), 0.0, false], "Paving": [_paving_material(), 0.0, false], "Kerb": [kerb, 520.0, false],
+		"Detail": [painted(), 900.0, true], "Grass": [_grass(), 0.0, false], "Water": [Gfx._water_mat() if _high else plain(Color(0.06, 0.20, 0.24), 0.1), 700.0, false]}
+	commit(mats)
 
 func _road_material(asphalt: Material) -> Material:
 	var m := ShaderMaterial.new()
@@ -169,7 +170,12 @@ func _paving_material() -> Material:
 	return m
 
 func _grass() -> Material:
-	return Gfx._surface_mat(Color(0.13, 0.25, 0.07), 0.12, 0.3, 0.2, 0.0, 0.85, 1.0, 0.3, false) if _high else plain(Color(0.13, 0.25, 0.07))
+	if _high:
+		return lifted(Gfx._surface_mat(Color(0.13, 0.25, 0.07), 0.12, 0.3, 0.2, 0.0, 0.85, 1.0, 0.3, false))
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = "shader_type spatial;\nvoid vertex() {\n}\nvoid fragment() {\n\tALBEDO = vec3(0.015, 0.051, 0.006);\n\tROUGHNESS = 0.95;\n}\n"
+	return lifted(m)
 
 # ---------------- Ground ----------------
 static func area() -> Rect2: # inside the house fronts of the outermost streets

@@ -50,6 +50,24 @@ static func model(kind: String) -> ArrayMesh:
 		"truck": _lorry(g)
 	return g.mesh()
 
+# The same for far away: a few boxes. y of the shoulder, z of the back and the front of the cabin; size and lamps as in city_traffic.gd.
+static func simple(kind: String, size: Vector3, lamps: Array) -> ArrayMesh:
+	var g := Kit.Geo.new()
+	var s: Array = {"car": [0.86, -1.75, 0.70], "sedan": [0.86, -1.50, 0.75], "rickshaw": [0.72, -1.05, 0.75], "van": [1.02, -1.70, 1.50], "bus": [1.35, -4.35, 4.40], "truck": [1.10, 1.45, 3.05]}[kind]
+	var x := size.x * 0.5
+	var z := size.z * 0.5
+	var open := kind == "rickshaw"
+	for e: Array in [[-z, z, 0.28, s[0], x - 0.03, PAINT], [s[1], s[2], s[0], size.y - 0.08, x - 0.12, RUBBER if open else GLASS], [s[1] + 0.12, s[2] - 0.25, size.y - 0.08, size.y, x - 0.14, RUBBER if open else PAINT],
+			[z * 0.62 - 0.3, z * 0.62 + 0.3, 0.0, 0.5, x, RUBBER], [-z * 0.62 - 0.3, -z * 0.62 + 0.3, 0.0, 0.5, x, RUBBER]] + ([[-z, 1.2, s[0], 2.3, x - 0.02, SHADE]] if kind == "truck" else []):
+		_box(g, Vector3(0, (e[2] + e[3]) * 0.5, (e[0] + e[1]) * 0.5), Vector3(e[4] * 2.0, e[3] - e[2], e[1] - e[0]), e[5])
+	for k in 2:
+		var at: Vector3 = lamps[k]
+		_ink(g, [LAMP, TAIL][k], 0.4, [HEAD, STOP][k])
+		for side: float in [-1.0, 1.0]:
+			var p := Vector3(at.x * side, at.y, (z + 0.01) * signf(at.z))
+			g.quad(p + Vector3(-0.12, -0.08, 0), p + Vector3(0.12, -0.08, 0), p + Vector3(0.12, 0.08, 0), p + Vector3(-0.12, 0.08, 0), Vector3(0, 0, at.z))
+	return g.mesh()
+
 # ---------------- Pieces ----------------
 static func _ink(g: Kit.Geo, c: Color, rough := 0.35, lamp := OFF, foot := 1.0) -> void:
 	g.top = c

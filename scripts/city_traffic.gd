@@ -39,6 +39,9 @@ const ROOM := 1.8       # m left to the one in front when standing...
 const HEADWAY := 0.6    # ...and s of driving on top of it
 const HARD := 6.0       # m/s: whoever was knocked harder than this does not drive on
 const TWIST := 0.35     # as in city_props.gd: share of the turning kick that gets past the player's tyres
+const PLAIN := 75.0     # m: farther away a vehicle is only a few boxes...
+const LOOK := 230.0     # ...and a parked one is not there at all
+const BACK := 170.0     # m: a parked car that was hit stands in its place again when the player is this far away
 const RING := 18.0      # radius of the way round the chowk
 const FORK := 0.6       # rad from the middle of a street to where it joins the ring
 enum {LEFT, AHEAD, RIGHT}
@@ -81,7 +84,7 @@ class Lane:
 class Driver extends Vehicle:
 	var spec: Dictionary
 	var paint: Color
-	var slot: int         # in the multimesh of its kind
+	var home: Transform3D # of a parked one
 	var lane: Lane
 	var was: Lane         # the one before
 	var then: Lane        # and after it
@@ -98,6 +101,26 @@ class Driver extends Vehicle:
 	var gone := 0.0
 	var over := 0.0
 
+class Fleet: # draws all vehicles of one kind
+	var full: MultiMesh   # with everything on it...
+	var plain: MultiMesh  # ...and as seen from far away
+	var glow: MultiMesh   # lit lamps
+	var still := Vector2i.ZERO # so many of both are parked: they come first
+	var n := Vector2i.ZERO
+	var lit := 0
+
+	func show(v: Driver, lamps: float, far: bool) -> void:
+		var mm := plain if far else full
+		var i := n.y if far else n.x
+		mm.set_instance_transform(i, v.body.transform)
+		mm.set_instance_custom_data(i, Color(v.paint, lamps))
+		n += Vector2i(0, 1) if far else Vector2i(1, 0)
+
+	func done() -> void:
+		full.visible_instance_count = n.x
+		plain.visible_instance_count = n.y
+		glow.visible_instance_count = lit
+
 var lanes: Array[Lane] = []     # those of the streets first
 var _streets := 0               # how many of them are streets
 var _signals: Signals
@@ -105,8 +128,10 @@ var _here := false              # the player is in or near the city
 var _tick := 0
 var _loose: Array[Driver] = []
 var _near := {}                 # square of the plan -> the lanes through it
-var _fleet := {}                # kind -> MultiMesh, and the same for the lit lamps
-var _glows := {}
+var _parked: Array[Driver] = []
+var _close: Array[Driver] = []  # those of them the player could run into
+var _knocked: Array[Driver] = [] # ...and has run into
+var _fleet := {}                # kind -> Fleet
 var _night: Array[Node3D] = []
 var _paint: ShaderMaterial
 
@@ -121,20 +146,19 @@ func _ready() -> void:
 	_make_lanes()
 	var count := {}
 	for i in MANY if Kit.Gfx.high() else MANY_LOW:
-		var v := Driver.new()
-		v.kind = MIX[i % MIX.size()]
-		v.spec = TOWN[v.kind]
-		v.half = v.spec.size.z * 0.5
-		v.wide = v.spec.size.x
-		v.slot = count.get(v.kind, 0)
-		count[v.kind] = v.slot + 1
-		v.paint = v.spec.paint[(v.slot * 5 + i / MIX.size()) % v.spec.paint.size()]
-		v.body = _make_body(v.spec, null)
-		vehicles.append(v)
+		vehicles.append(_hire(MIX[i % MIX.size()], count))
+	for e: Array in get_parent()._props.parked:
+		var v := _hire(e[2], count)
+		v.home = Transform3D(Basis(Vector3(e[1].y, 0, -e[1].x), Vector3.UP, Kit.up(e[1])), Kit.up(e[0], e[3]))
+		_parked.append(v)
+		_go_home(v)
 	_paint = Cars.material()
 	for kind: String in count:
-		_fleet[kind] = _drawn(Cars.model(kind), count[kind], _paint)
-		_glows[kind] = _drawn(_glow(TOWN[kind].lamps), count[kind], null)
+		var f := Fleet.new()
+		f.full = _drawn(Cars.model(kind), count[kind], _paint)
+		f.plain = _drawn(Cars.simple(kind, TOWN[kind].size, TOWN[kind].lamps), count[kind], _paint)
+		f.glow = _drawn(_glow(TOWN[kind].lamps), count[kind], null)
+		_fleet[kind] = f
 	_sleep(true)
 
 func _exit_tree() -> void: # lanes hold each other: they would never be freed
@@ -142,6 +166,18 @@ func _exit_tree() -> void: # lanes hold each other: they would never be freed
 		for a: Array in [l.next, l.beside, l.foes, l.joins, l.cars]:
 			a.clear()
 		l.clear = null
+
+func _hire(kind: String, count: Dictionary) -> Driver:
+	var v := Driver.new()
+	v.kind = kind
+	v.spec = TOWN[kind]
+	v.half = v.spec.size.z * 0.5
+	v.wide = v.spec.size.x
+	var n: int = count.get(kind, 0)
+	count[kind] = n + 1
+	v.paint = v.spec.paint[(n * 5 + n / 7) % v.spec.paint.size()]
+	v.body = _make_body(v.spec, null)
+	return v
 
 # One draw call for all the vehicles of a kind.
 func _drawn(mesh: Mesh, count: int, paint: Material) -> MultiMesh:
@@ -170,12 +206,19 @@ func _process(_delta: float) -> void:
 	if not _here:
 		return
 	var night := _night[0].visible
-	for v: Driver in vehicles:
-		var t := v.body.transform
-		(_fleet[v.kind] as MultiMesh).set_instance_transform(v.slot, t)
-		(_fleet[v.kind] as MultiMesh).set_instance_custom_data(v.slot, Color(v.paint, (1.0 if v.red > 0.0 else 0.0) + _blinks(v)))
-		if night:
-			(_glows[v.kind] as MultiMesh).set_instance_transform(v.slot, t)
+	var p := _car.global_position - global_position
+	for f: Fleet in _fleet.values():
+		f.n = f.still
+		f.lit = 0
+	for some: Array in [vehicles, _knocked]:
+		for v: Driver in some:
+			var f: Fleet = _fleet[v.kind]
+			f.show(v, (1.0 if v.red > 0.0 else 0.0) + _blinks(v), v.body.position.distance_squared_to(p) > PLAIN * PLAIN)
+			if night:
+				f.glow.set_instance_transform(f.lit, v.body.transform)
+				f.lit += 1
+	for f: Fleet in _fleet.values():
+		f.done()
 
 func _blinks(v: Driver) -> float: # see the shader in city_cars.gd
 	if v.hit:
@@ -345,13 +388,24 @@ func _physics_process(delta: float) -> void:
 			_leave(v)
 		for v: Driver in vehicles:
 			_enter(v, p, 30.0, false)
+		for v in _knocked:
+			_go_home(v)
+		_look_round(p)
 	_prev_p = _car.global_position
 	_tick += 1
+	if _tick % 15 == 0:
+		_look_round(p)
 	_recycle(vehicles[_tick % vehicles.size()], p)
 	_loose.clear()
 	for v: Driver in vehicles:
 		if v.hit:
 			_loose.append(v)
+	_loose.append_array(_knocked)
+	for v in _close:
+		if not v.hit and _run_into(v, delta):
+			_knocked.append(v)
+			_look_round(p)
+			break # the others have changed
 	for i in vehicles.size():
 		var v: Driver = vehicles[i]
 		var turn := (i + _tick) % 3 == 0 # nobody makes up his mind faster than that
@@ -363,8 +417,7 @@ func _physics_process(delta: float) -> void:
 			if turn:
 				v.want = _want(v)
 				_drive(v, delta * 3.0)
-		elif not _struck(v, _car, Vector2(CAR_WIDE * 0.5, CAR_HALF), delta) \
-				and not _loose.any(func(o: Driver) -> bool: return o.body.linear_velocity.length_squared() > 4.0 and _struck(v, o.body, Vector2(o.wide * 0.5, o.half), delta)):
+		elif not _run_into(v, delta):
 			_passed(v)
 			if turn:
 				v.want = _want(v)
@@ -636,7 +689,7 @@ func _sleep(yes: bool) -> void:
 	_here = not yes
 	_prev_p = Vector3.INF
 	visible = not yes
-	for v: Driver in vehicles:
+	for v: Driver in vehicles + _parked:
 		_leave(v)
 		v.body.process_mode = Node.PROCESS_MODE_DISABLED if yes else Node.PROCESS_MODE_INHERIT # no physics either
 	for n in _main.get_children(): # the valley road is far away meanwhile
@@ -644,7 +697,36 @@ func _sleep(yes: bool) -> void:
 			n.visible = yes
 			n.process_mode = Node.PROCESS_MODE_INHERIT if yes else Node.PROCESS_MODE_DISABLED
 
+# ---------------- Parked cars ----------------
+func _look_round(p: Vector2) -> void: # which of them can be hit and seen from here
+	_close.clear()
+	for f: Fleet in _fleet.values():
+		f.n = Vector2i.ZERO
+	for v in _parked:
+		var d := _flat(v.body.position).distance_squared_to(p)
+		if v.hit and d > BACK * BACK:
+			_go_home(v)
+		if v.hit:
+			continue
+		if d < 40.0 * 40.0:
+			_close.append(v)
+		if d < LOOK * LOOK:
+			(_fleet[v.kind] as Fleet).show(v, 0.0, d > PLAIN * PLAIN)
+	for f: Fleet in _fleet.values():
+		f.still = f.n
+	_knocked = _knocked.filter(func(v: Driver) -> bool: return v.hit)
+
+func _go_home(v: Driver) -> void: # it costs the physics engine nothing there
+	v.hit = false
+	v.broken = false
+	v.body.freeze = true
+	v.body.transform = v.home
+
 # ---------------- Crashes ----------------
+func _run_into(v: Driver, delta: float) -> bool: # by the player or by a wreck
+	return _struck(v, _car, Vector2(CAR_WIDE * 0.5, CAR_HALF), delta) \
+			or _loose.any(func(o: Driver) -> bool: return o.body.linear_velocity.length_squared() > 4.0 and _struck(v, o.body, Vector2(o.wide * 0.5, o.half), delta))
+
 # Is b (the player or a wreck) about to run into v, or v into b? Then they get now what the blow does to them, and v becomes a
 # loose body. Left to the physics engine, a fast hit is metres deep before it is noticed.
 func _struck(v: Driver, b: RigidBody3D, half: Vector2, delta: float) -> bool:
@@ -683,6 +765,7 @@ func _let_go(v: Driver) -> void:
 	v.hit = true
 	v.held = 0.0
 	v.red = 1e9 # brakes on
+	v.body.freeze = false
 	v.body.gravity_scale = 1.0
 	v.body.collision_mask = 1 | LAYER | 4
 

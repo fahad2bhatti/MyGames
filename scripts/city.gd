@@ -7,6 +7,7 @@ extends Node3D
 const Plan := preload("res://scripts/city_plan.gd")
 const Roads := preload("res://scripts/city_roads.gd")
 const Props := preload("res://scripts/city_props.gd")
+const Buildings := preload("res://scripts/city_buildings.gd")
 const CityTraffic := preload("res://scripts/city_traffic.gd")
 const MID := Plan.MID
 const Y := Plan.Y
@@ -29,58 +30,6 @@ const MERGE := 90.0 # m from the ring: from here on the two directions are split
 const MIDDLE := 0.5 # the car is held this far from the centreline there
 const MOUTH := 24.0 # m from the ring's centreline (and to each side along it) that the junction opens
 const FILLET := 16.0
-const SHOPS := ["NOORABAD BAKERY", "CHAI DHABA", "CITY PHARMACY", "VALLEY TYRES", "BIRYANI HOUSE", "CLOTH MARKET",
-	"MOBILE CORNER", "SWEET PALACE", "PAHAAR TRAVELS", "ROSHAN ELECTRIC", "BOOK CENTRE", "FRUIT SHOP"]
-
-const FACADE := """
-shader_type spatial;
-uniform float night = 0.0;
-// UV: metres along the wall and up it. UV2.x: 0 street front, 1 side or back, 2 plain colour. UV2.y: seed of the house.
-float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
-void fragment() {
-	vec3 col = COLOR.rgb;
-	vec3 lit = vec3(0.0);
-	float rough = 0.92;
-	if (UV2.x < 1.5) {
-		vec2 w = fwidth(UV) * 0.6 + 0.01;
-		if (UV2.x < 0.5 && UV.y < 3.8) {
-			float id = floor(UV.x / 3.6);
-			float u = UV.x - id * 3.6;
-			float k = rnd(vec2(id, UV2.y));
-			float door = band(u, 0.25, 3.35, w.x) * band(UV.y, 0.12, 2.85, w.y);
-			vec3 shut = mix(vec3(0.42, 0.44, 0.46), vec3(0.12, 0.26, 0.33), step(0.6, fract(k * 7.3)));
-			shut *= 1.0 - 0.18 * step(0.5, fract(UV.y * 5.0)) * (1.0 - smoothstep(0.02, 0.12, w.y));
-			float shop = step(0.4, k); // the rest have their shutter down
-			vec3 inside = mix(vec3(0.05, 0.06, 0.07), vec3(0.30, 0.22, 0.13), band(UV.y, 0.5, 1.3, w.y));
-			col = mix(col, mix(shut, inside, shop), door);
-			lit += vec3(1.0, 0.78, 0.45) * door * shop * 1.1;
-			vec3 sign_col = 0.12 + 0.5 * vec3(rnd(vec2(id, 1.0 + UV2.y)), rnd(vec2(id, 2.0 + UV2.y)), rnd(vec2(id, 3.0 + UV2.y)));
-			float board = band(UV.y, 3.0, 3.65, w.y) * band(u, 0.1, 3.5, w.x);
-			col = mix(col, sign_col, board);
-			lit += sign_col * board * 0.5;
-		} else {
-			vec2 cell = vec2(3.0, 3.2);
-			vec2 at = vec2(UV.x, UV.y - 3.8) / cell;
-			vec2 id = floor(at);
-			vec2 u = fract(at) * cell;
-			float k = rnd(id + UV2.y);
-			float some = UV2.x < 0.5 ? 1.0 : step(0.55, rnd(vec2(id.x, UV2.y))); // blank columns on the side walls
-			float frame = band(u.x, 0.65, 2.35, w.x) * band(u.y, 0.75, 2.45, w.y) * some;
-			float pane = band(u.x, 0.75, 2.25, w.x) * band(u.y, 0.85, 2.35, w.y) * some;
-			col = mix(col, col * 0.55 + 0.25, frame);
-			col = mix(col, mix(vec3(0.05, 0.08, 0.11), vec3(0.16, 0.22, 0.27), k), pane);
-			col *= 1.0 - 0.25 * band(u.y, 0.0, 0.16, w.y); // floor line
-			rough = mix(rough, 0.25, pane);
-			lit += mix(vec3(1.0, 0.75, 0.42), vec3(0.75, 0.88, 1.0), step(0.8, k)) * pane * step(0.5, fract(k * 5.7)) * 0.8;
-		}
-	}
-	ALBEDO = col;
-	ROUGHNESS = rough;
-	EMISSION = lit * night;
-}
-"""
-
 class Link:
 	var ring: int
 	var side: float          # +1: leaves the ring to the left of its direction
@@ -98,10 +47,8 @@ var map_lines: Array[PackedVector2Array] = [] # for the minimap
 var _main: Node
 var _roads: Roads
 var _props: Props
-var _facade: ShaderMaterial
 var _night: Array[Node3D] = [] # lamp glows, lit with the headlights
 var _rng := RandomNumberGenerator.new()
-var _walls: StaticBody3D
 var _lamp: OmniLight3D
 var _map_at := Vector3.INF # where the car was when the streets were last put into map_lines
 var _land: PackedFloat32Array # the ground as drawn (the collider has the tunnel cut out of it)
@@ -477,18 +424,6 @@ func _ground(hd: PackedFloat32Array, q: Vector2) -> float:
 # ---------------- Building it ----------------
 func build(asphalt: Material, gravel: Material, grass: Material) -> void:
 	add_to_group(&"headlights")
-	var sh := Shader.new()
-	sh.code = FACADE
-	_facade = ShaderMaterial.new()
-	_facade.shader = sh
-	_walls = StaticBody3D.new()
-	_walls.name = "CityWalls"
-	_walls.add_to_group(&"rail") # the car slides along house fronts and hedges instead of stopping dead
-	var pm := PhysicsMaterial.new()
-	pm.friction = 0.05
-	pm.bounce = 0.0
-	_walls.physics_material_override = pm
-	add_child(_walls)
 	_roads = Roads.new()
 	_roads.name = "Streets"
 	_roads.position = Vector3(MID.x, Y, MID.y)
@@ -498,8 +433,13 @@ func build(asphalt: Material, gravel: Material, grass: Material) -> void:
 	_props.name = "Props"
 	_props.position = _roads.position
 	add_child(_props)
-	_props.build(_main)
-	_blocks()
+	var houses := Buildings.new()
+	_props.build(_main, houses.signs)
+	houses.name = "Houses"
+	houses.position = _roads.position
+	add_child(houses)
+	houses.build(_main, _roads.mats, _props)
+	_props.draw(houses.letters)
 	for n in get_children():
 		if n is MeshInstance3D:
 			n.visibility_range_end = 2300.0 # from the valley the mountains hide the city
@@ -516,7 +456,6 @@ func traffic() -> CityTraffic: # only for drives started from the menu, like the
 	return t
 
 func set_headlights(on: bool) -> void: # called by weather.gd
-	_facade.set_shader_parameter("night", 1.0 if on else 0.0)
 	for n in _night:
 		n.visible = on
 
@@ -559,13 +498,6 @@ func _edges(r: Rect2) -> Array: # [from, to, outward]
 	var c := r.end
 	return [[a, Vector2(c.x, a.y), Vector2(0, -1)], [Vector2(c.x, a.y), c, Vector2(1, 0)], [c, Vector2(a.x, c.y), Vector2(0, 1)], [Vector2(a.x, c.y), a, Vector2(-1, 0)]]
 
-func _wall(r: Rect2, h := 6.0) -> void:
-	var cs := CollisionShape3D.new()
-	cs.shape = BoxShape3D.new()
-	cs.shape.size = Vector3(r.size.x, h + 1.0, r.size.y)
-	cs.position = Vector3(r.get_center().x, Y + (h - 1.0) * 0.5, r.get_center().y)
-	_walls.add_child(cs)
-
 func _colour(c: Color, rough := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
@@ -576,9 +508,6 @@ func _paving(c: Color, scale_: float, grass := false) -> Material:
 	if not _main.Gfx.high():
 		return _colour(c)
 	return _main.Gfx._surface_mat(c, scale_, 0.3 if grass else 0.12, 0.2, 0.0 if grass else 0.15, 0.85, 1.0, 0.3 if grass else 0.1, false)
-
-func _span(a: Vector2, b: Vector2) -> Rect2:
-	return Rect2(a, b - a).abs()
 
 # Sweeps a profile, points (m to the left, m up), along link l from a to b. Its visible side is to the right of the
 # profile's own path: walk up a left-hand face, over the top and down the right-hand one.
@@ -860,162 +789,6 @@ func _board(at: Vector3, face: Vector2, text: String, size: Vector2, col: Color,
 	l.position.z = 0.1
 	n.add_child(l)
 	l.visibility_range_end = mi.visibility_range_end
-
-# ---------------- Houses ----------------
-func _blocks() -> void:
-	for b in Plan.blocks():
-		var r := b.lot()
-		r.position += MID
-		if b.kind == "N":
-			_park(Rect2(b.rect.position + MID, b.rect.size))
-		else:
-			_houses(r, b.kind == "G", "Block %d%d" % [b.cell.x, b.cell.y])
-			_wall(r, 12.0)
-	# Outside the grid: one row of houses, open where a link leaves.
-	var inner := RECT.grow(HALF - FRONT)
-	for e: Array in _edges(inner):
-		var d: Vector2 = (e[1] - e[0]).normalized()
-		var long: float = e[0].distance_to(e[1])
-		var gaps := []
-		for q: Dictionary in LINKS:
-			if q.out == e[2]:
-				gaps.append((q.gate - e[0]).dot(d))
-		var from := -DEPTH - WALK
-		var st := _st()
-		gaps.append(INF)
-		for g: float in gaps:
-			var to := minf(g - HALF - WALK, long + DEPTH + WALK)
-			var a: Vector2 = e[0] + d * from
-			var b: Vector2 = e[0] + d * to
-			var row_a: float = maxf(from, -WALK)
-			var row_b: float = minf(to, long + WALK)
-			_row(st, e[0] + d * row_a + e[2] * (FRONT - HALF), d, row_b - row_a, -e[2])
-			_wall(_span(e[0] + d * row_a + e[2] * (FRONT - HALF), e[0] + d * row_b + e[2] * (FRONT - HALF + DEPTH)), 12.0)
-			from = g + HALF + WALK
-		_mesh(st, _facade, "Houses", true)
-
-func _houses(r: Rect2, garage: bool, nm: String) -> void:
-	var st := _st()
-	for e: Array in _edges(r):
-		var d: Vector2 = (e[1] - e[0]).normalized()
-		var long: float = e[0].distance_to(e[1])
-		var in_ := DEPTH if e[2].y == 0.0 else 0.0 # the side rows fit between the front and back rows
-		if garage and e[2].y < 0.0:
-			var w := 26.0
-			var g0 := 8.0
-			_row(st, e[0], d, g0, e[2])
-			_garage(st, e[0] + d * g0, d, w, e[2])
-			_row(st, e[0] + d * (g0 + w), d, long - g0 - w, e[2])
-		else:
-			_row(st, e[0] + d * in_, d, long - in_ * 2.0, e[2])
-	_mesh(st, _facade, nm, true)
-
-const WALLS := [Color(0.72, 0.62, 0.46), Color(0.66, 0.60, 0.53), Color(0.60, 0.45, 0.34), Color(0.75, 0.70, 0.60), Color(0.47, 0.55, 0.55), Color(0.70, 0.52, 0.42), Color(0.56, 0.60, 0.48)]
-
-# Houses wall to wall from `a` along `d`, facing `out`.
-func _row(st: SurfaceTool, a: Vector2, d: Vector2, length: float, out: Vector2) -> void:
-	while length > 0.5:
-		var w := minf(_rng.randf_range(9.0, 17.0), length)
-		if length - w < 8.0:
-			w = length
-		var floors := _rng.randi_range(2, 5) if _rng.randf() < 0.88 else _rng.randi_range(7, 10)
-		_house(st, a, d, w, out, 3.8 + (floors - 1) * 3.2, WALLS[_rng.randi() % WALLS.size()] * _rng.randf_range(0.8, 1.05))
-		a += d * w
-		length -= w
-
-func _house(st: SurfaceTool, a: Vector2, d: Vector2, w: float, out: Vector2, h: float, tint: Color, shops := true) -> void:
-	var id := float(_rng.randi() % 97)
-	var b := a + d * w
-	var c := b - out * DEPTH
-	var e := a - out * DEPTH
-	st.set_color(tint)
-	for s: Array in [[a, b, out, 0.0 if shops else 2.0], [b, c, d, 1.0], [c, e, -out, 1.0], [e, a, -d, 1.0]]:
-		st.set_uv2(Vector2(s[3], id))
-		_quad(st, Vector3(s[0].x, Y, s[0].y), Vector3(s[1].x, Y, s[1].y), Vector3(s[1].x, Y + h + 0.8, s[1].y), Vector3(s[0].x, Y + h + 0.8, s[0].y), Vector3(s[2].x, 0, s[2].y), Rect2(0, 0, s[0].distance_to(s[1]), h + 0.8))
-	st.set_uv2(Vector2(2, id))
-	st.set_color(Color(0.42, 0.40, 0.38))
-	_flat(st, a, c, Y + h)
-	# stair room and water tank on the roof
-	var m := a + d * w * _rng.randf_range(0.3, 0.6) - out * DEPTH * 0.6
-	st.set_color(tint * 0.9)
-	_box(st, Rect2(m - Vector2(1.8, 1.8), Vector2(3.6, 3.6)), Y + h, Y + h + 2.6)
-	st.set_color([Color(0.10, 0.18, 0.42), Color(0.12, 0.12, 0.13), Color(0.75, 0.75, 0.72)][_rng.randi() % 3])
-	m += d * 2.7
-	_box(st, Rect2(m - Vector2(0.7, 0.7), Vector2(1.4, 1.4)), Y + h, Y + h + 1.7)
-	if not shops:
-		return
-	# awning, and balconies on some of the flats
-	st.set_color([Color(0.55, 0.12, 0.10), Color(0.10, 0.32, 0.20), Color(0.12, 0.20, 0.42), Color(0.62, 0.42, 0.10)][_rng.randi() % 4])
-	var p0 := a + d * 0.4
-	var p1 := b - d * 0.4
-	var lip := out * 1.5
-	for up: float in [1.0, -1.0]:
-		_quad(st, Vector3(p0.x, Y + 3.0, p0.y), Vector3(p1.x, Y + 3.0, p1.y), Vector3(p1.x + lip.x, Y + 2.5, p1.y + lip.y), Vector3(p0.x + lip.x, Y + 2.5, p0.y + lip.y), Vector3(out.x * 0.3, 1, out.y * 0.3).normalized() * up)
-	if _rng.randf() < 0.45:
-		st.set_color(tint * 1.1)
-		var f := 3.8
-		while f < h - 1.0:
-			_box(st, _span(a + d * 1.0, b - d * 1.0 + out * 1.0), Y + f - 0.1, Y + f + 0.75)
-			f += 3.2
-	if _rng.randf() < 0.3 and not _names.is_empty():
-		var mid := a + d * w * 0.5 + out * 0.15
-		_board(Vector3(mid.x, Y + 4.3, mid.y) + Vector3(out.x, 0, out.y), out, _names.pop_front(), Vector2(minf(w - 1.0, 9.0), 1.1), Color(0.10, 0.14, 0.30), Color(1, 0.92, 0.7))
-
-var _names := SHOPS.duplicate()
-
-func _garage(st: SurfaceTool, a: Vector2, d: Vector2, w: float, out: Vector2) -> void:
-	_house(st, a, d, w, out, 7.0, Color(0.16, 0.20, 0.30), false)
-	for k in 3:
-		var p := a + d * (1.5 + k * 8.0) + out * 0.08
-		var q := p + d * 7.0
-		st.set_uv2(Vector2(2, 0))
-		st.set_color(Color(0.62, 0.10, 0.08) if k == 1 else Color(0.58, 0.60, 0.62))
-		_quad(st, Vector3(p.x, Y, p.y), Vector3(q.x, Y, q.y), Vector3(q.x, Y + 4.4, q.y), Vector3(p.x, Y + 4.4, p.y), Vector3(out.x, 0, out.y))
-	var m := a + d * w * 0.5 + out * 0.2
-	_board(Vector3(m.x, Y + 6.1, m.y), out, "MIRZA MOTORS", Vector2(20.0, 2.2), Color(0.55, 0.06, 0.05), Color(1, 0.95, 0.85))
-
-# Park on the west of the block, petrol station on its east edge.
-func _park(r: Rect2) -> void:
-	var p := Rect2(r.position + Vector2(3.3, 3.3), Vector2(r.size.x - 48.0, r.size.y - 6.6))
-	_wall(p, 5.0)
-	var hedge := _st()
-	for e: Array in _edges(p):
-		_box(hedge, _span(e[0], e[1] - e[2] * 1.2), Y, Y + 1.1)
-	_mesh(hedge, _colour(Color(0.17, 0.33, 0.10), 1.0), "Park hedge")
-	var grass := _st()
-	_flat(grass, p.position, p.end, Y + 0.07)
-	_mesh(grass, _paving(Color(0.13, 0.25, 0.07), 0.12, true), "Park grass")
-	var trees: Array[Transform3D] = []
-	for i in 34:
-		var q := p.grow(-6.0)
-		var at := q.position + Vector2(_rng.randf(), _rng.randf()) * q.size
-		trees.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.8, 1.35)), Vector3(at.x, Y, at.y)))
-	_main._mm(_main._baked([[_main._trunk(0.22, 3.0), Vector3(0, 1.5, 0), Color(0.22, 0.15, 0.09)],
-		[_main._ball(2.0), Vector3(0, 4.2, 0), Color(0.12, 0.27, 0.07)], [_main._ball(1.4), Vector3(0.9, 5.3, 0.4), Color(0.15, 0.32, 0.09)]]), trees, false)
-	# petrol station: canopy over two islands, small shop behind
-	var s := Rect2(p.end.x + 4.0, r.get_center().y - 22.0, r.end.x - p.end.x - 8.0, 44.0)
-	var st := _st()
-	st.set_uv2(Vector2(2, 0))
-	st.set_color(Color(0.85, 0.85, 0.82))
-	var roof := s.grow_individual(-10.0, -8.0, -4.0, -8.0)
-	_box(st, roof, Y + 5.2, Y + 6.2)
-	_quad(st, Vector3(roof.position.x, Y + 5.2, roof.position.y), Vector3(roof.end.x, Y + 5.2, roof.position.y), Vector3(roof.end.x, Y + 5.2, roof.end.y), Vector3(roof.position.x, Y + 5.2, roof.end.y), Vector3.DOWN)
-	for o: float in [-7.0, 7.0]:
-		var isle := Rect2(roof.get_center().x - 6.0, roof.get_center().y + o - 0.6, 12.0, 1.2)
-		_wall(isle, 4.0)
-		st.set_color(Color(0.6, 0.6, 0.58))
-		_box(st, isle, Y, Y + 0.25)
-		for x: float in [0.4, 11.0]:
-			_box(st, Rect2(isle.position + Vector2(x, 0.3), Vector2(0.6, 0.6)), Y, Y + 5.2)
-		st.set_color(Color(0.70, 0.12, 0.08))
-		for x: float in [3.2, 7.4]:
-			_box(st, Rect2(isle.position + Vector2(x, 0.2), Vector2(1.3, 0.8)), Y + 0.25, Y + 2.0)
-	st.set_color(Color(0.72, 0.68, 0.60))
-	var shop := Rect2(p.end.x, s.get_center().y - 9.0, 5.0, 18.0)
-	_box(st, shop, Y, Y + 3.6)
-	_wall(shop, 4.0)
-	_mesh(st, _facade, "Petrol station", true)
-	_board(Vector3(roof.end.x + 0.1, Y + 5.7, roof.get_center().y), Vector2(1, 0), "NOOR PETROL", Vector2(14.0, 0.9), Color(0.05, 0.30, 0.18), Color.WHITE)
 
 func _glow() -> StandardMaterial3D: # soft round light, added to what is behind it
 	var g := GradientTexture2D.new()

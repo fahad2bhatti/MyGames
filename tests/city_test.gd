@@ -228,16 +228,21 @@ func _lights() -> void:
 				bad.append([c, green])
 	_check("traffic lights", bad.is_empty() and n > 40, "%d crossings, never green both ways %s" % [n, str(bad.slice(0, 4))])
 
-# Hits a lamp and a light post: slow, it stands and the car stops; fast, it breaks and the car goes on; a restart puts it back.
+# Hits what stands at the roadside: slow, a post holds and stops the car; fast, it breaks and the car goes on; what only
+# stands there always flies; a restart puts it back.
 func _posts() -> void:
 	var bad := []
 	var said := ""
-	for kind: String in ["lamp", "mast"]:
+	for kind: String in ["lamp", "mast", "pole", "speed", "bench", "bike", "cart", "crates"]:
+		var firm: bool = city._props.KINDS[kind].hold > 50e3
 		var t = null
 		for e in city._props.things:
-			if e.kind.begins_with(kind) and e.shape >= 0 and city.Plan.nearest(e.at)[0].kind == "K":
+			if e.kind.get_slice(" ", 0) == kind and e.shape >= 0 and _alone(e):
 				t = e
 				break
+		if t == null:
+			bad.append([kind, "none stands alone"])
+			continue
 		var st = city.Plan.nearest(t.at)[0]
 		for kmh: float in [30.0, 125.0]:
 			var out: Vector2 = (st.at(0, 0.6) - st.from) * signf(city.Plan.nearest(t.at)[2]) # a little to the street's side: the house fronts are close
@@ -247,15 +252,28 @@ func _posts() -> void:
 				if (t.at - Vector2(car.global_position.x, car.global_position.z) + city.MID).dot(st.dir) < -3.0: # past it
 					break
 			var v := car.linear_velocity.length() * 3.6
+			var falls := kmh > 100.0 or not firm
+			var least := (90.0 if kmh > 100.0 else 19.0) * (0.7 if kind == "bike" else 1.0) # those are four, of 110 kg each
 			said += "%s %.0f -> %.0f km/h%s; " % [kind, kmh, v, ", broken" if t.loose else ""]
-			if (kmh > 100.0) != (t.loose != null) or (v < 90.0 if kmh > 100.0 else v > 8.0) or car.global_basis.y.y < 0.9:
+			if falls != (t.loose != null) or (v < least if falls else v > 8.0) or car.global_basis.y.y < 0.9 or (kind in ["cart", "crates"] and t.bits.is_empty()):
 				bad.append([kind, kmh, v])
-		main._restart()
-		for i in 3:
-			await physics_frame
-		if t.loose or not city._props._down.is_empty():
-			bad.append([kind, "still down after a restart"])
-	_check("posts break or stop the car", bad.is_empty(), said + str(bad))
+			main._restart()
+			for i in 3:
+				await physics_frame
+			if t.loose or not t.bits.is_empty() or not city._props._down.is_empty():
+				bad.append([kind, "still down after a restart"])
+	_check("posts break or stop the car, the rest flies", bad.is_empty(), said + str(bad))
+
+func _alone(t) -> bool: # nothing else stands where the car runs up to it
+	var near: Array = city.Plan.nearest(t.at)
+	var d: Vector2 = near[0].dir
+	var out := Vector2(-d.y, d.x) * signf(near[2]) # to the houses
+	var kind: String = t.kind.get_slice(" ", 0)
+	if near[0].kind == "F" or (kind != "mast" and (near[1] < 32.0 or near[1] > near[0].length - 14.0)): # the traffic lights are on the corners
+		return false
+	return city._props.things.all(func(e) -> bool:
+		var q: Vector2 = e.at - t.at
+		return e.kind.begins_with(kind) or (e.shape < 0 and e.kind != "stop") or absf(q.dot(d) + 8.0) > 20.0 or q.dot(out) < -2.4 or q.dot(out) > 1.3)
 
 # x, z in the city, from its middle
 func at(x: float, z: float) -> Vector3:

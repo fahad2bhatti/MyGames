@@ -5,21 +5,31 @@ extends "res://scripts/city_kit.gd"
 # flies off as a loose body. Broken posts stand again after a restart, or once the car is far away.
 
 const Signals := preload("res://scripts/city_signals.gd")
-const KINDS := { # r: radius of the foot, h: height, mass: kg, hold: J that breaks it (INF: never), far: m it is drawn to
+const Signs := preload("res://scripts/city_signs.gd")
+const Things := preload("res://scripts/city_things.gd")
+const KINDS := { # r: radius of the foot, h: height, mass: kg, hold: J that breaks it (INF: never; 100 and less: only stands there), far: m it is drawn to
 	"lamp": {r = 0.13, h = 8.0, mass = 130.0, hold = 95e3, far = 480.0},
 	"lamp2": {r = 0.13, h = 8.6, mass = 170.0, hold = INF, far = 480.0},
 	"mast": {r = 0.15, h = 6.4, mass = 180.0, hold = 110e3, far = 420.0},
+	"pole": {r = 0.17, h = 9.0, mass = 420.0, hold = 160e3, far = 300.0},
 	"keep": {r = 0.08, h = 2.0, mass = 20.0, hold = INF, far = 160.0},
+	"speed": {r = 0.05, h = 2.3, mass = 16.0, hold = 4e3, far = 110.0},
+	"name": {r = 0.05, h = 3.1, mass = 22.0, hold = 5e3, far = 110.0},
 	"bin": {r = 0.30, h = 1.0, mass = 35.0, hold = 3e3, far = 130.0},
+	"bench": {r = 0.42, h = 0.9, mass = 60.0, hold = 2e3, far = 130.0},
+	"stop": {r = 0.0, h = 2.6, mass = 400.0, hold = INF, far = 260.0},
+	"bike": {r = 0.34, h = 1.05, mass = 110.0, hold = 150.0, far = 130.0},
+	"cart": {r = 0.60, h = 1.95, mass = 95.0, hold = 120.0, far = 160.0},
+	"crates": {r = 0.40, h = 0.6, mass = 11.0, hold = 40.0, far = 90.0},
+	"cone": {r = 0.17, h = 0.72, mass = 3.0, hold = 15.0, far = 130.0},
 	"tree": {r = 0.25, h = 8.5, mass = 900.0, hold = INF, far = 420.0},
 	"palm": {r = 0.22, h = 9.0, mass = 900.0, hold = INF, far = 420.0},
 }
+const LIMITS := {"S": "50", "A": "60", "F": "50", "K": "50", "L": "30"} # on the speed signs, km/h
 const STRUCK := 0.6     # m above the ground: where a bumper meets a post
 const TWIST := 0.35     # share of the turning kick that gets past the driver and the tyres
 const BACK := 170.0     # m: a broken post stands again when the car is this far away
 const CELL := 8.0
-const STEEL := Color(0.52, 0.54, 0.55)
-const DARK := Color(0.13, 0.14, 0.15)
 const WARM := Color(1.0, 0.76, 0.42)
 
 class Thing:
@@ -31,9 +41,14 @@ class Thing:
 	var shape := -1              # in _posts; -1 = behind a wall, no car gets there
 	var light := []              # for a traffic light: [crossing, direction of travel]
 	var loose: RigidBody3D
+	var bits: Array[RigidBody3D] = [] # what flew off it
 
 var signals: Signals
+var signs: Signs
 var things: Array[Thing] = []
+var parked: Array[Array] = [] # [where, facing, kind, height of the ground]: cars for city_traffic.gd to leave there
+var _lines := {}              # poles that one wire runs along: [street, side] -> [m along it, pole]
+var _feet := {}               # kind -> its collision shape
 var _meshes := {}
 var _posts: StaticBody3D
 var _cells := {}                # cell -> things in it that can be hit
@@ -42,19 +57,23 @@ var _was := Vector3.INF
 var _night: Array[Node3D] = []
 var _rng := RandomNumberGenerator.new()
 
-func build(main: Node) -> void:
+func build(main: Node, letters: Signs) -> void:
 	_main = main
+	signs = letters
 	_high = Gfx.high()
 	_rng.seed = 11
 	_posts = body("Posts", &"solid")
 	for s in Plan.streets():
 		_beside(s)
 	_crossings()
+	_goods()
 	for b in Plan.blocks(): # a bin on each side of a block
 		var r := b.rect.grow(-0.75)
 		for e: Array in [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.end.x, r.position.y), r.end], [r.end, Vector2(r.position.x, r.end.y)], [Vector2(r.position.x, r.end.y), r.position]]:
 			put("bin", (e[0] as Vector2).lerp(e[1], _rng.randf_range(0.2, 0.8)), Vector2.RIGHT)
-	_draw_all()
+
+	for t in things:
+		_model(t.kind) # the lettering has to be known before it is drawn
 
 # hit: a car can get at it. light: see Thing.
 func put(kind: String, at: Vector2, facing: Vector2, y := Plan.KERB, hit := true, size := 1.0, light := []) -> Thing:
@@ -65,14 +84,16 @@ func put(kind: String, at: Vector2, facing: Vector2, y := Plan.KERB, hit := true
 	t.light = light
 	t.xf = Transform3D(Basis(Vector3(facing.y, 0, -facing.x), Vector3.UP, up(facing)).scaled(Vector3.ONE * size), up(at, y))
 	if hit:
-		var foot := ConvexPolygonShape3D.new()
-		var pts := PackedVector3Array()
-		for q in circle(at, t.spec.r, 8):
-			pts.append(up(q, -0.2))
-			pts.append(up(q, minf(t.spec.h, 3.5)))
-		foot.points = pts
+		if not _feet.has(t.spec):
+			var pts := PackedVector3Array()
+			for q in circle(Vector2.ZERO, t.spec.r, 8):
+				pts.append(up(q, -0.2))
+				pts.append(up(q, minf(t.spec.h, 3.5)))
+			_feet[t.spec] = ConvexPolygonShape3D.new()
+			_feet[t.spec].points = pts
 		t.shape = _posts.create_shape_owner(_posts)
-		_posts.shape_owner_add_shape(t.shape, foot)
+		_posts.shape_owner_add_shape(t.shape, _feet[t.spec])
+		_posts.shape_owner_set_transform(t.shape, Transform3D(Basis(), up(at)))
 		var c := Vector2i((at / CELL).floor())
 		if not _cells.has(c):
 			_cells[c] = [] as Array[Thing]
@@ -109,9 +130,57 @@ func _beside(s: Plan.Street) -> void:
 			_along(s, 30.0, func(u: float, k: int) -> void:
 				var v := 1.0 if k % 2 else -1.0
 				put("lamp", s.at(u, v * (s.spec.half + 0.6)), -side * v))
-	if s.spec.mid > 0.0 and s.kind != "F": # keep right of the island
+			_bays(s, side)
+	if s.kind == "L" or (s.kind == "S" and s.a.x < 4): # power lines in the older half of the town
+		_along(s, 30.0, func(u: float, _k: int) -> void:
+			var q := s.at(u, -s.spec.half - 0.5)
+			var key := [s.dir, s.a.y if s.dir.x else s.a.x]
+			if not _lines.has(key):
+				_lines[key] = []
+			_lines[key].append([q.dot(s.dir), put("pole 1" if _rng.randf() < 0.2 else "pole", q, s.dir)]), 8.0)
+	for v: float in [-1.0, 1.0]: # what the drivers on each side of the street come to
+		var on := func(u: float) -> float: return u if v > 0.0 else s.length - u
+		put("speed " + LIMITS[s.kind], s.at(on.call(Plan.NOSE + 9.0), v * (s.spec.half + 0.45)), -s.dir * v)
+		if s.kind in ["A", "K"]:
+			_along(s, 38.0, func(u: float, _k: int) -> void: put("bench", s.at(u, v * (s.spec.half + s.spec.walk - 0.75)), -side * v), 6.0 * v)
+		if s.kind in ["S", "A", "K"] and (s.a.x * 2 + s.a.y * 3 + int(s.dir.x)) % 4 == 0:
+			var q := s.at(on.call(s.length * 0.62), v * (s.spec.half + s.spec.walk - 0.45))
+			put("stop", q, -side * v, Plan.KERB, false)
+			hull(_posts, [q - s.dir * 2.0, q + s.dir * 2.0, q + s.dir * 2.0 - side * v * 0.15, q - s.dir * 2.0 - side * v * 0.15], -0.2, [q - s.dir * 2.0, q + s.dir * 2.0, q + s.dir * 2.0 - side * v * 0.15, q - s.dir * 2.0 - side * v * 0.15], 2.6)
+	if s.kind == "K": # keep right: in front of the corner pillars, the water is behind them
+		put("keep", s.at(Plan.NOSE - 0.35, s.spec.mid - 0.6), -s.dir, 0.0, false)
+		put("keep", s.at(s.length - Plan.NOSE + 0.35, 0.6 - s.spec.mid), s.dir, 0.0, false)
+	elif s.spec.mid > 0.0 and s.kind != "F": # ...or on the tip of the island
 		put("keep", s.at(Plan.NOSE + 0.45 * s.spec.mid, 0), -s.dir, 0.2, false)
 		put("keep", s.at(s.length - Plan.NOSE - 0.45 * s.spec.mid, 0), s.dir, 0.2, false)
+
+func _bays(s: Plan.Street, side: Vector2) -> void: # parking along a bazaar lane, in the bays that city_roads.gd paints
+	for from_b: bool in [false, true]:
+		var d := 17.6
+		while d < s.length * 0.5 - 2.8:
+			for v: float in [-1.0, 1.0]:
+				var u := s.length - d if from_b else d
+				var r := _rng.randf()
+				if r < 0.36:
+					parked.append([s.at(u, v * 4.98), s.dir * v, ["car", "sedan", "van", "car", "rickshaw"][_rng.randi() % 5], 0.0])
+				elif r < 0.52:
+					for k in 4:
+						put("bike %d" % (_rng.randi() % 3), s.at(u - 1.5 + k, v * 5.05), (side * v).rotated(0.25 + _rng.randf_range(-0.08, 0.08)), 0.0)
+				elif r < 0.60:
+					put("cart %d" % (_rng.randi() % 3), s.at(u, v * 5.2), -side * v, 0.0)
+			d += 5.6
+
+func _goods() -> void: # crates in front of the shops
+	for b in Plan.blocks():
+		if b.kind not in ["B", "T", "G"]:
+			continue
+		var c := corners(b.lot())
+		for k in range(1 if b.kind == "G" else 0, 4):
+			var d := (c[(k + 1) % 4] - c[k]).normalized()
+			var u := _rng.randf_range(6.0, 14.0)
+			while u < c[k].distance_to(c[(k + 1) % 4]) - 6.0:
+				put("crates", c[k] + d * u + d.orthogonal() * 0.55, d.orthogonal().rotated(_rng.randf_range(-0.2, 0.2)))
+				u += _rng.randf_range(7.0, 16.0)
 
 func _crossings() -> void:
 	for v: float in [-1.0, 1.0]: # on the flyover, in the parapet
@@ -125,9 +194,13 @@ func _crossings() -> void:
 	for j in Plan.ROWS.size():
 		for i in Plan.COLS.size():
 			var c := Vector2i(i, j)
+			var k := Plan.arms(c)
+			if c != Plan.CHOWK:
+				for e: float in [1.0, -1.0]: # the names of the streets, on two corners
+					if k[0 if e > 0.0 else 2] != "." and k[1 if e > 0.0 else 3] != ".":
+						put("name %d %d" % [i, j], Plan.node(c) + (Plan.box(c) + Vector2(4.4, 1.15)) * Vector2(e, -e), Vector2(0, 1))
 			if not Plan.lights(c):
 				continue
-			var k := Plan.arms(c)
 			if c == Plan.GATE:
 				k[2] = "S" # the highway
 			var b := Plan.box(c)
@@ -152,126 +225,16 @@ func _crossings() -> void:
 
 # ---------------- What they look like ----------------
 func _model(kind: String) -> Mesh:
-	if _meshes.has(kind):
-		return _meshes[kind]
-	var g := Geo.new()
-	match kind.get_slice(" ", 0):
-		"lamp", "lamp2":
-			var h: float = KINDS[kind].h
-			g.paint(CONCRETE, 0.8)
-			g.cube(Vector3(-0.22, -0.2, -0.22), Vector3(0.22, 0.28, 0.22))
-			g.paint(DARK * 1.6)
-			g.tube(Vector3(0, 0.2, 0), 0.13, Vector3(0, 1.3, 0), 0.12, 8)
-			g.paint(STEEL)
-			g.tube(Vector3(0, 1.3, 0), 0.095, Vector3(0, h - 0.4, 0), 0.055, 8)
-			for d: Vector3 in ([Vector3.BACK] if kind == "lamp" else [Vector3.RIGHT, Vector3.LEFT]):
-				g.paint(STEEL)
-				g.tube(Vector3(0, h - 0.55, 0), 0.05, d * 0.8 + Vector3(0, h - 0.12, 0), 0.045)
-				g.tube(d * 0.8 + Vector3(0, h - 0.12, 0), 0.045, d * 1.9 + Vector3(0, h, 0), 0.04)
-				var s := d.cross(Vector3.UP).abs() * 0.17
-				var lo := d * 1.75 + Vector3(0, h - 0.05, 0) - s
-				var hi := d * 2.5 + Vector3(0, h + 0.09, 0) + s
-				g.paint(STEEL * 0.8)
-				g.cube(lo.min(hi), lo.max(hi))
-				g.paint(Color(0.93, 0.92, 0.85))
-				var a := (lo.min(hi)) + Vector3(0.05, -0.01, 0.05)
-				var b := (lo.max(hi)) - Vector3(0.05, 0, 0.05)
-				g.flat(Rect2(a.x, a.z, b.x - a.x, b.z - a.z), a.y, Vector3.DOWN)
-		"mast":
-			var reach := float(kind.get_slice(" ", 1))
-			g.paint(CONCRETE, 0.8)
-			g.cube(Vector3(-0.28, -0.2, -0.28), Vector3(0.28, 0.12, 0.28))
-			for band in 6: # painted like the kerbs up to eye level
-				g.paint(Color(0.85, 0.68, 0.10) if band % 2 else DARK)
-				g.tube(Vector3(0, 0.1 + band * 0.3, 0), 0.115, Vector3(0, 0.4 + band * 0.3, 0), 0.115, 8)
-			g.paint(STEEL)
-			g.tube(Vector3(0, 1.9, 0), 0.11, Vector3(0, 6.4, 0), 0.08, 8)
-			g.tube(Vector3(0, 5.75, 0), 0.075, Vector3(-reach - 0.35, 5.95, 0), 0.045)
-			g.tube(Vector3(0, 4.6, 0), 0.04, Vector3(-1.5, 5.78, 0), 0.035)
-			_head(g, Vector3(-reach, 5.75, 0))
-			if reach > 5.0:
-				_head(g, Vector3(-reach * 0.5, 5.75, 0))
-			_head(g, Vector3(0, 3.1, 0.16))
-			g.paint(DARK * 1.8, 0.8) # control box
-			g.cube(Vector3(0.35, -0.1, -0.35), Vector3(0.8, 1.15, 0.05))
-		"keep":
-			for band in 4:
-				g.paint(Color(0.85, 0.68, 0.10) if band % 2 else DARK)
-				g.tube(Vector3(0, band * 0.25, 0), 0.09, Vector3(0, 0.25 + band * 0.25, 0), 0.09)
-			g.paint(STEEL)
-			g.tube(Vector3(0, 1.0, 0), 0.035, Vector3(0, 1.75, 0), 0.035)
-			g.paint(Color(0.85, 0.86, 0.86))
-			g.disc(Vector3(0, 1.7, 0.05), 0.36, Vector3.BACK, 16)
-			g.disc(Vector3(0, 1.7, 0.02), 0.36, Vector3.FORWARD, 16)
-			g.paint(Color(0.06, 0.22, 0.52))
-			g.disc(Vector3(0, 1.7, 0.06), 0.32, Vector3.BACK, 16)
-			g.paint(Color(0.93, 0.93, 0.92)) # arrow down to the right, as the driver sees it
-			var tip := Vector3(0.18, 1.52, 0.07)
-			var along := Vector3(-0.72, 0.69, 0)
-			var wide := Vector3(0.69, 0.72, 0)
-			g.quad(tip + along * 0.18 - wide * 0.045, tip + along * 0.18 + wide * 0.045, tip + along * 0.5 + wide * 0.045, tip + along * 0.5 - wide * 0.045, Vector3.BACK)
-			g.quad(tip, tip + along * 0.2 + wide * 0.14, tip + along * 0.2 - wide * 0.14, tip + along * 0.2 - wide * 0.14, Vector3.BACK)
-		"bin":
-			g.paint(DARK)
-			g.tube(Vector3(0, -0.05, 0), 0.05, Vector3(0, 0.3, 0), 0.05)
-			g.paint(Color(0.10, 0.34, 0.22), 0.8)
-			g.tube(Vector3(0, 0.2, 0), 0.22, Vector3(0, 0.85, 0), 0.29, 10)
-			g.disc(Vector3(0, 0.2, 0), 0.22, Vector3.DOWN, 10)
-			g.paint(DARK)
-			g.disc(Vector3(0, 0.80, 0), 0.28, Vector3.UP, 10)
-			g.paint(Color(0.80, 0.80, 0.78))
-			g.tube(Vector3(0, 0.80, 0), 0.30, Vector3(0, 0.90, 0), 0.30, 10)
-		"tree":
-			var bark := Color(0.33, 0.25, 0.17)
-			g.paint(bark, 0.7)
-			g.tube(Vector3(0, -0.2, 0), 0.25, Vector3(0.1, 3.2, 0.05), 0.16)
-			g.tube(Vector3(0.1, 3.1, 0.05), 0.15, Vector3(0.9, 5.2, 0.3), 0.08, 5)
-			g.tube(Vector3(0.1, 3.1, 0.05), 0.14, Vector3(-0.8, 5.1, -0.4), 0.08, 5)
-			var rng := RandomNumberGenerator.new()
-			rng.seed = 5
-			for e: Array in [[Vector3(0, 7.0, 0), 1.9], [Vector3(1.3, 5.9, 0.5), 1.35], [Vector3(-1.2, 5.8, -0.6), 1.45], [Vector3(0.2, 6.0, -1.3), 1.25], [Vector3(-0.3, 5.9, 1.3), 1.3]]:
-				g.blob(e[0], e[1], 0.78, Color(0.10, 0.20, 0.06), Color(0.36, 0.50, 0.17), rng)
-		"palm":
-			g.paint(Color(0.45, 0.37, 0.27), 0.8)
-			var from := Vector3(0, -0.2, 0)
-			for k in 4:
-				var to := Vector3(0.05 * (k + 1) * (k + 1), 1.75 * (k + 1), 0)
-				g.tube(from, 0.21 - k * 0.025, to, 0.185 - k * 0.025)
-				from = to
-			for k in 11:
-				var a := TAU * k / 11.0 + (0.2 if k % 2 else 0.0)
-				var d := Vector3(cos(a), 0, sin(a))
-				var s := Vector3(-d.z, 0, d.x)
-				var rise := 0.9 if k % 2 else 0.35
-				var p := [from, from + d * 1.2 + Vector3(0, rise, 0), from + d * 2.4 + Vector3(0, rise * 0.6 - 0.25, 0), from + d * 3.2 + Vector3(0, rise * 0.2 - 1.3, 0)]
-				for e in 3:
-					var w0: float = [0.10, 0.42, 0.36][e]
-					var w1: float = [0.42, 0.36, 0.04][e]
-					for side: float in [-1.0, 1.0]: # two halves that hang a little: a keel in the middle
-						g.paint(Color(0.24, 0.40, 0.14) if side > 0.0 else Color(0.30, 0.47, 0.17), 0.8)
-						g.quad(p[e], p[e + 1], p[e + 1] + s * w1 * side - Vector3(0, w1 * 0.45, 0), p[e] + s * w0 * side - Vector3(0, w0 * 0.45, 0), Vector3.UP + s * side * 0.3)
-	var m := g.mesh()
-	var paint := painted(0.7)
-	if kind == "palm":
-		paint.cull_mode = BaseMaterial3D.CULL_DISABLED # leaves
-	m.surface_set_material(0, paint)
-	_meshes[kind] = m
-	return m
+	if not _meshes.has(kind):
+		var m := Things.model(kind, signs)
+		var paint := painted(0.7)
+		if kind == "palm":
+			paint.cull_mode = BaseMaterial3D.CULL_DISABLED # leaves
+		m.surface_set_material(0, paint)
+		_meshes[kind] = m
+	return _meshes[kind]
 
-func _head(g: Geo, c: Vector3) -> void: # box of a traffic light, facing +z; its lamps are drawn by city_signals.gd
-	g.paint(Color(0.80, 0.64, 0.10))
-	g.cube(c + Vector3(-0.30, -0.74, -0.03), c + Vector3(0.30, 0.74, 0.0))
-	g.paint(DARK * 0.6)
-	g.cube(c + Vector3(-0.23, -0.67, -0.12), c + Vector3(0.23, 0.67, 0.14))
-	for k in 3: # dark glass and a hood each
-		var y := 0.42 * (1 - k)
-		g.paint([Color(0.24, 0.03, 0.03), Color(0.26, 0.15, 0.02), Color(0.02, 0.20, 0.08)][k])
-		g.disc(c + Vector3(0, y, 0.145), 0.16, Vector3.BACK, 10)
-		g.paint(DARK * 0.6)
-		g.quad(c + Vector3(-0.19, y + 0.19, 0.14), c + Vector3(0.19, y + 0.19, 0.14), c + Vector3(0.17, y + 0.16, 0.36), c + Vector3(-0.17, y + 0.16, 0.36), Vector3.UP)
-		g.quad(c + Vector3(-0.19, y + 0.19, 0.14), c + Vector3(0.19, y + 0.19, 0.14), c + Vector3(0.17, y + 0.16, 0.36), c + Vector3(-0.17, y + 0.16, 0.36), Vector3.DOWN)
-
-func _draw_all() -> void:
+func draw(letters: Material) -> void: # once everything stands; letters: what draws the signs
 	var lots := {}
 	for t in things:
 		var key := [t.kind, Vector2i((t.at / CHUNK).floor())]
@@ -288,7 +251,12 @@ func _draw_all() -> void:
 		var lot: Array[Thing] = lots[key]
 		var far: float = lot[0].spec.far * (1.0 if _high else 0.6)
 		var kind: String = key[0]
-		_instances(_model(kind), lot, [Transform3D.IDENTITY], far)
+		if _model(kind).get_surface_count() > 1:
+			_model(kind).surface_set_material(1, letters)
+		var seen := _instances(_model(kind), lot, [Transform3D.IDENTITY], far)
+		if kind == "tree":
+			seen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_instances(_model("shade"), lot, [Transform3D.IDENTITY], 150.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		if kind.begins_with("lamp"):
 			var h: float = lot[0].spec.h
 			var heads: Array = [Vector3(0, h, 2.1)] if kind == "lamp" else [Vector3(2.1, h, 0), Vector3(-2.1, h, 0)]
@@ -297,6 +265,43 @@ func _draw_all() -> void:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mi.visible = false
 				_night.append(mi)
+
+	_wires()
+
+func _wires() -> void: # each hangs between two poles, and is gone when one of them falls
+	var spans := {}
+	for key: Array in _lines:
+		var line: Array = _lines[key]
+		line.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for k in line.size() - 1:
+			var a: Thing = line[k][1]
+			var b: Thing = line[k + 1][1]
+			if absf(a.at.distance_to(b.at) - 36.0) < 30.0:
+				var part := Vector2i((a.at / CHUNK).floor())
+				if not spans.has(part):
+					spans[part] = []
+				spans[part].append([a, b])
+	var mesh := Things.wires()
+	for part: Vector2i in spans:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = spans[part].size()
+		for i in mm.instance_count:
+			var a: Thing = spans[part][i][0]
+			var b: Thing = spans[part][i][1]
+			var from: Vector3 = a.xf * Vector3(0, Things.ARM, 0)
+			var go: Vector3 = b.xf * Vector3(0, Things.ARM, 0) - from
+			var xf := Transform3D(Basis(a.xf.basis.x, Vector3.UP * go.length() * 0.025, go), from)
+			mm.set_instance_transform(i, xf)
+			a.draws.append([mm, i, xf])
+			b.draws.append([mm, i, xf])
+		var mi := MultiMeshInstance3D.new()
+		mi.name = "Wires"
+		mi.multimesh = mm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 350.0
+		add_child(mi)
 
 # One multimesh for a lot of things of the same kind; `on`: where on each thing the mesh goes.
 func _instances(mesh: Mesh, lot: Array[Thing], on: Array, far: float) -> MultiMeshInstance3D:
@@ -389,42 +394,86 @@ func _meet(t: Thing, car: RigidBody3D, p: Vector3, delta: float) -> void:
 	var kick := (arm.x * n.y - arm.y * n.x) * lost / (car.inertia.y / m) * TWIST
 	car.angular_velocity.y += clampf(kick, -0.9, 0.9)
 	_fall(t, up(n), after * share / t.spec.mass, above / swing)
-	car.rail_hit.emit(global_position + up(t.at, minf(STRUCK, t.spec.h * 0.5)), clampf(lost * 2.0, 3.1, 14.0)) # sound, sparks, damage
+	if t.spec.hold > 100.0: # sound, sparks, damage...
+		car.rail_hit.emit(global_position + up(t.at, minf(STRUCK, t.spec.h * 0.5)), clampf(lost * 2.0, 3.1, 14.0))
+	else: # ...but a cone only makes a noise
+		_main.sfx.one("thud", -14.0, _rng.randf_range(1.5, 1.9), 0.05)
 
 func _fall(t: Thing, way: Vector3, speed: float, tumble: float) -> void:
 	_show(t, false)
 	_down.append(t)
+	var parts: Array[AABB] = [AABB(Vector3(-t.spec.r, 0, -t.spec.r), Vector3(t.spec.r * 2.0, t.spec.h, t.spec.r * 2.0))]
+	match t.kind.get_slice(" ", 0):
+		"mast":
+			var reach := float(t.kind.get_slice(" ", 1))
+			parts.append(AABB(Vector3(-reach - 0.3, 5.1, -0.12), Vector3(reach + 0.3, 1.3, 0.3)))
+		"lamp":
+			parts.append(AABB(Vector3(-0.17, t.spec.h - 0.1, 0.0), Vector3(0.34, 0.2, 2.5)))
+		"bike":
+			parts = [AABB(Vector3(-0.12, 0.0, -0.9), Vector3(0.24, 0.85, 1.8)), AABB(Vector3(-0.33, 0.85, 0.2), Vector3(0.66, 0.2, 0.2))]
+		"bench":
+			parts = [AABB(Vector3(-0.85, 0, -0.12), Vector3(1.7, 0.46, 0.56)), AABB(Vector3(-0.85, 0.46, -0.12), Vector3(1.7, 0.44, 0.08))]
+		"crates": # each one for itself
+			for x: float in [-0.25, 0.25]:
+				_bit(t, _model("crate"), AABB(Vector3(-0.22, 0, -0.17), Vector3(0.44, 0.29, 0.34)), Vector3(x, 0.02, 0), way * speed)
+			parts = [AABB(Vector3(-0.22, 0, -0.17), Vector3(0.44, 0.29, 0.34))]
+		"cart": # and there goes the fruit
+			for k in 12:
+				_bit(t, _fruit(), AABB(), Vector3(-0.6 + 0.24 * (k % 6), 1.0, -0.25 + 0.5 * (k / 6)), way * speed)
+	var r := _loose(_model("crate" if t.kind == "crates" else t.kind), t.spec.mass, parts)
+	r.transform = t.xf.translated_local(Vector3(0, 0.32 if t.kind == "crates" else 0.0, 0))
+	r.linear_velocity = way * speed + Vector3.UP * (1.2 + 0.05 * speed)
+	r.angular_velocity = (way.cross(Vector3.UP) * speed * tumble).limit_length(9.0) + Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-2, 2), _rng.randf_range(-1, 1))
+	t.loose = r
+
+func _loose(mesh: Mesh, mass: float, parts: Array[AABB]) -> RigidBody3D:
 	var r := RigidBody3D.new()
-	r.mass = t.spec.mass
+	r.mass = mass
 	r.collision_layer = 0
 	r.collision_mask = LOOSE
 	r.angular_damp = 0.6
 	r.physics_material_override = PhysicsMaterial.new()
 	r.physics_material_override.friction = 0.7
 	r.physics_material_override.bounce = 0.12
-	var parts: Array[AABB] = [AABB(Vector3(-t.spec.r, 0, -t.spec.r), Vector3(t.spec.r * 2.0, t.spec.h, t.spec.r * 2.0))]
-	if t.kind.begins_with("mast"):
-		var reach := float(t.kind.get_slice(" ", 1))
-		parts.append(AABB(Vector3(-reach - 0.3, 5.1, -0.12), Vector3(reach + 0.3, 1.3, 0.3)))
-	elif t.kind == "lamp":
-		parts.append(AABB(Vector3(-0.17, t.spec.h - 0.1, 0.0), Vector3(0.34, 0.2, 2.5)))
 	for a in parts:
 		var cs := CollisionShape3D.new()
-		cs.shape = BoxShape3D.new()
-		cs.shape.size = a.size
-		cs.position = a.get_center()
+		if a.size == Vector3.ZERO: # a fruit
+			cs.shape = SphereShape3D.new()
+			cs.shape.radius = 0.07
+		else:
+			cs.shape = BoxShape3D.new()
+			cs.shape.size = a.size
+			cs.position = a.get_center()
 		r.add_child(cs)
 	var mi := MeshInstance3D.new()
-	mi.mesh = _model(t.kind)
+	mi.mesh = mesh
 	r.add_child(mi)
-	r.transform = t.xf
 	add_child(r)
-	r.linear_velocity = way * speed + Vector3.UP * (1.2 + 0.05 * speed)
-	r.angular_velocity = (way.cross(Vector3.UP) * speed * tumble).limit_length(9.0) + Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-2, 2), _rng.randf_range(-1, 1))
-	t.loose = r
+	return r
+
+func _bit(t: Thing, mesh: Mesh, size: AABB, at: Vector3, speed: Vector3) -> void:
+	var r := _loose(mesh, 0.25 if size.size == Vector3.ZERO else t.spec.mass, [size])
+	r.transform = t.xf.translated_local(at)
+	r.linear_velocity = speed * _rng.randf_range(0.5, 1.0) + Vector3(_rng.randf_range(-1.5, 1.5), _rng.randf_range(1.0, 3.0), _rng.randf_range(-1.5, 1.5))
+	r.angular_velocity = Vector3(_rng.randf_range(-6, 6), _rng.randf_range(-6, 6), _rng.randf_range(-6, 6))
+	t.bits.append(r)
+
+func _fruit() -> Mesh:
+	if not _meshes.has("fruit"):
+		var m := SphereMesh.new()
+		m.radius = 0.07
+		m.height = 0.14
+		m.radial_segments = 8
+		m.rings = 4
+		m.material = plain(Things.FRUIT[0], 0.6)
+		_meshes["fruit"] = m
+	return _meshes["fruit"]
 
 func _stand(t: Thing) -> void:
 	t.loose.queue_free()
+	for r in t.bits:
+		r.queue_free()
+	t.bits.clear()
 	t.loose = null
 	_down.erase(t)
 	_show(t, true)
