@@ -733,6 +733,8 @@ func _set_paused(on: bool) -> void:
 
 # Solid heightfield instead of a trimesh: a fast chassis can't get wedged into steep banks (trimesh left it ~0.7 m inside).
 func _terrain_collider(tm: MeshInstance3D) -> void:
+	for c in tm.find_children("*", "StaticBody3D", true, false):
+		c.free() # the imported trimesh is the raw, unlowered ground: an invisible second floor
 	const N := 151 # 150 cells of 20 m, centred on the origin (matches open_world.blend)
 	var hd := PackedFloat32Array()
 	hd.resize(N * N)
@@ -1051,7 +1053,6 @@ func _process(delta: float) -> void:
 			_off_label.text = "OFF TRACK  %d" % ceili(OFF_TIME - _off_t)
 			if _off_t >= OFF_TIME:
 				_respawn()
-		car.surface_grip = 1.0 - 0.4 * smoothstep(ROAD_HALF - 0.3, SH_IN + 1.0, o)
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
 		speed_fx.visible = si > 0.01
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)

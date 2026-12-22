@@ -3,7 +3,7 @@ extends SceneTree
 # (> 3 m/s in one tick with no rail or prop touched). Catches seam snags that a single autopilot lap can miss.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/road_sweep.gd
 var main: Node
-var car: RigidBody3D
+var car: VehicleBody3D
 func _initialize() -> void:
 	var cfg := ConfigFile.new(); cfg.set_value("map","name","open"); cfg.save("user://map.cfg")
 	main = load("res://scenes/main.tscn").instantiate()
@@ -47,7 +47,7 @@ func _run() -> void:
 				var fwd := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
 				var to := tgt - Vector2(p.x,p.z)
 				var d := atan(6.2*sin(fwd.angle_to(to.normalized()))/to.length())
-				car.steer_override = clampf(-d/0.1,-1,1)
+				car.steer_override = clampf(-d/car.steer_lock,-1,1)
 				car.throttle_override = 0.6
 				await physics_frame
 				var nv := car.linear_velocity

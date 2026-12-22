@@ -108,23 +108,40 @@ func _straight_line_tests() -> void:
 	_check("brakes keep the car straight", heading_err < 4.0, "heading change %.1f deg" % heading_err)
 	car.brake_override = 0.0
 
-# Touch buttons steer full left/right at once: a quick swerve at 140 km/h must not spin the car.
+# Touch buttons steer full left/right at once: a quick swerve at 140 km/h must not spin the car, and it must be
+# possible to gather it up again on the road, still moving.
 func _touch_swerve() -> void:
 	var s := _straight_start()
 	await _reset(s, 140.0 / 3.6)
 	car.throttle_override = 0.5
 	var max_yaw := 0.0
 	var max_slip := 0.0
-	for phase in [[1.0, 30], [-1.0, 40], [1.0, 20], [0.0, 90]]:
+	var max_off := 0.0
+	for phase in [[1.0, 15], [-1.0, 30], [1.0, 15], [0.0, 120]]:
 		car.steer_override = phase[0]
 		for k in phase[1]:
+			if phase[0] == 0.0:
+				_steer_to_road()
 			await physics_frame
+			max_off = maxf(max_off, absf(main._radial_off(car.global_position)))
 			max_yaw = maxf(max_yaw, absf(car.angular_velocity.y))
 			var v := car.linear_velocity
 			if v.length() > 5.0:
 				max_slip = maxf(max_slip, rad_to_deg(absf(asin(clampf(v.normalized().dot(car.global_transform.basis.x), -1.0, 1.0)))))
 	car.throttle_override = 0.0
-	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and car.global_transform.basis.y.y > 0.9, "max body slide %.1f deg, max yaw rate %.2f rad/s, still %.0f km/h" % [max_slip, max_yaw, car.linear_velocity.length() * 3.6])
+	var kmh := car.linear_velocity.length() * 3.6
+	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and car.global_transform.basis.y.y > 0.9 and kmh > 80.0 and max_off < 7.0, "max body slide %.1f deg, max yaw rate %.2f rad/s, max offset %.1f m, still %.0f km/h" % [max_slip, max_yaw, max_off, kmh])
+
+# Steer at a point down the middle of the road.
+func _steer_to_road() -> void:
+	var n: int = main._trk.size()
+	var p := car.global_position
+	var look := clampf(car.linear_velocity.length() * 0.7, 9.0, 45.0)
+	var target: Vector2 = main._trk[(int(main._nearest(p).x) + int(look / main._trk[0].distance_to(main._trk[1])) + 1) % n]
+	var fwd := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
+	var to := target - Vector2(p.x, p.z)
+	var delta := atan(2.0 * 3.1 * sin(fwd.angle_to(to.normalized())) / to.length())
+	car.steer_override = clampf(-delta / car.steer_lock, -1.0, 1.0) # angle_to is clockwise-positive in xz; + steer = left
 
 # Pure-pursuit autopilot round the real road: full throttle, braking for bends from the curvature ahead.
 func _autopilot(seconds: float) -> void:
@@ -145,16 +162,7 @@ func _autopilot(seconds: float) -> void:
 		var p := car.global_position
 		var ni: Vector2 = main._nearest(p)
 		var v := car.linear_velocity.length()
-		# steering: aim at a point down the road
-		var look := clampf(v * 0.7, 9.0, 45.0)
-		var k := (int(ni.x) + int(look / spacing) + 1) % n
-		var target: Vector2 = main._trk[k]
-		var fwd := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
-		var to := (target - Vector2(p.x, p.z))
-		var alpha := fwd.angle_to(to.normalized())
-		var delta := atan(2.0 * 3.1 * sin(alpha) / to.length())
-		var lock := 0.52 if v < 5.0 else clampf(3.1 * (1.35 * 9.8 * 1.05) / (v * v) + 0.07, 0.07, 0.52)
-		car.steer_override = clampf(-delta / lock, -1.0, 1.0) # angle_to is clockwise-positive in xz; + steer = left
+		_steer_to_road()
 		# speed: the slowest corner within braking distance decides
 		var horizon := v * v / (2.0 * 9.0) + 15.0
 		var vmax := 90.0

@@ -32,10 +32,12 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - Car ka collision shape aage/peeche se dhalwan hull hai. Isay seedha box mat banao: box road ke joron mein atak kar car ko side par phenkta tha.
 - Downforce ground normal par sirf tab lagti hai jab pahiye zameen par hon.
 - Parked car 27% dhalan par ruki rehni chahiye (`_parked`).
+- Tyre grip `TYRE_GRIP` 1.5 hai aur har pahiya apni surface (road / bajri / ghaas) ke hisab se pakarta hai. Purani 3.5-5.0 par car patri par chalti thi (150 km/h par 5 g).
+- Steering ki had (`steer_lock`) speed aur grip se nikalti hai. Autopilot/AI isi se scale karein.
+- Open map mein sirf ek zameen thos ho (heightfield). GLB ka Terrain trimesh hataya jata hai.
+- `KICK_MAX` / `GROUND_DECEL` achanak speed badalne ko radd karte hain. Multiplayer mein car-car takkar ke liye isay badalna parega.
 - Collision groups: `rail` = car slide kare, `solid` = sakht takkar.
 - Gate timing: gates 660 m door hain, shuru mein 60 s, har gate par +18 s. Chapter 4 (10 gates) ke liye 222 s mein 6.6 km, yani average kam az kam 107 km/h. Har car se ye mumkin rehna chahiye.
 
-## Maloom test failures (step 1.1 se pehle)
-- RED ARROW / open: ek chhota kick (~53 m/s^2, limit 40).
-- MUSCLE GT / open: swerve test, car road se utar kar roadside pole par rukti hai.
-Is ke ilawa koi FAIL naya bug hai.
+## Maloom test failures
+Koi nahi (step 1.1 ke baad). Har FAIL naya bug hai.

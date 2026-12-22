@@ -10,7 +10,7 @@ const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the e
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
 const HOLD_BRAKE := 40.0 # no input and nearly stopped: strong enough to stop the car on the valley road's 27 % grade
-const SPRING := 60.0
+const SPRING := 70.0      # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road
 const REST_LEN := 0.15
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
 const ROLL_SOFT := deg_to_rad(3.5)  # normal hard cornering sits at ~2-4 deg
@@ -42,8 +42,14 @@ const KICK_MAX := 1.5        # m/s: no tyre can change the horizontal velocity b
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
-var surface_grip := 1.0     # set by main from the surface under the car (1 asphalt, ~0.6 gravel)
-var _grip := 1.0
+const TYRE_GRIP := 1.5       # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
+const GRAVEL_GRIP := 0.7     # share of TYRE_GRIP left on the shoulders...
+const GRASS_GRIP := 0.55     # ...and on open ground
+const STEER_TIME := 0.25     # s from straight to full lock: the touch buttons are on/off
+var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
+var _grip := 1.0            # average of the four
+var _wheelbase := 3.0
+var steer_lock := MAX_STEER   # full lock at the current speed (autopilots scale by it)
 const CARS := [ # name, model, paint (F1 body colour; null keeps the model's own)
 	["RED ARROW", "res://assets/f1_car.glb", null],
 	["BLUE BOLT", "res://assets/f1_car.glb", Color(0.05, 0.25, 0.85)],
@@ -113,9 +119,9 @@ func _ready() -> void:
 		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
 		vw.suspension_stiffness = SPRING
 		vw.suspension_max_force = 20000.0 # default 6000 bottomed out the loaded outer wheels in hard turns
-		vw.damping_compression = 4.5
-		vw.damping_relaxation = 5.5
-		vw.wheel_friction_slip = 3.5
+		vw.damping_compression = 4.9
+		vw.damping_relaxation = 5.9
+		vw.wheel_friction_slip = TYRE_GRIP
 		vw.wheel_roll_influence = 0.02 # tyre side-force barely rolls the body (default 0.1 tipped it over in fast turns)
 		vw.use_as_steering = front
 		vw.use_as_traction = not front
@@ -125,6 +131,9 @@ func _ready() -> void:
 		if not front:
 			rear_wheels.append(vw)
 		_hub_y[vw] = p.y
+		_wheel_grip[vw] = 1.0
+	var zs := _hub_y.keys().map(func(w): return w.position.z)
+	_wheelbase = zs.max() - zs.min()
 	# Model kept at its designed scale: the old 0.9 vertical squash dragged the arches down onto the tyres.
 	_polish(model)
 
@@ -266,24 +275,36 @@ func _physics_process(delta: float) -> void:
 		brake = 60.0
 		steering = 0.0
 		return
-	# Surface grip eases over ~0.4 s, so crossing the curb edge onto gravel never changes the tyre force in one step.
-	_grip = move_toward(_grip, surface_grip, delta * 1.5)
-	for w in _hub_y:
-		w.wheel_friction_slip = (3.5 + 1.5 * clampf(linear_velocity.length() / 60.0, 0.0, 1.0)) * _grip # stickier tyres at speed
+	# Each tyre grips by what it stands on, eased so crossing the asphalt edge never changes its force in one step.
+	_grip = 0.0
+	for w: VehicleWheel3D in _hub_y:
+		if w.is_in_contact():
+			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)
+		w.wheel_friction_slip = TYRE_GRIP * _wheel_grip[w]
+		_grip += _wheel_grip[w] / _hub_y.size()
 	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
 	engine_force = t * MAX_FORCE if t >= 0.0 else t * MAX_FORCE * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
-	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 2.0, 0.0, 1.0)))))
+	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
 	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
 	_parked = t == 0.0 and linear_velocity.length() < (0.6 if _parked else 0.3)
 	if _parked:
 		brake = 12.0
-	# Steering tightens with speed so full lock at 150+ km/h can't trip the car over.
-	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.04), delta * (4.5 if s != 0.0 else 7.0))
+	# Full lock asks for slightly more than the tyres can give at this speed: more only scrubs, less feels numb.
+	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
+	steer_lock = minf(MAX_STEER, 1.15 * _wheelbase * TYRE_GRIP * _grip * (9.8 + downforce * spd2 / mass) / spd2)
+	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * (1.0 if s != 0.0 else 1.6))
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
 	if _tipped_time > 1.5:
 		_reset_upright()
+
+# The maps name their ground meshes by surface; the heightfield has no named parent.
+func _surface(body: Node) -> float:
+	var nm := str(body.get_parent().name) if body else ""
+	if nm.begins_with("Shoulder") or nm.begins_with("Gravel"):
+		return GRAVEL_GRIP
+	return 1.0 if nm.begins_with("Road") or nm.begins_with("Bridge") or nm.begins_with("Curb") else GRASS_GRIP
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if frozen:

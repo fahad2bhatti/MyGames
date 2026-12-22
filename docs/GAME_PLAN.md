@@ -20,7 +20,7 @@ Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, 
 
 ## Phase 1: Physics mukammal
 
-- [ ] **1.1 Do purane test failures**
+- [x] **1.1 Do purane test failures**
   - Kick: 40 m/s^2 se upar ke kick ki asli wajah dhoondo (jagah, contact, slope), phir theek karo.
   - Swerve test: car ruk jaye tab bhi "ok" aa sakta hai. Test ko sakht karo: aakhir mein speed 80 km/h se upar ho. Test aisi jagah se ho jahan swerve road ke andar rahe.
   - Done: sab cars, dono maps PASS.
@@ -112,3 +112,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 ## Progress log
 (tareekh, step, natija, kya baqi)
 - 2026-12-22, 0.1: 15 mein se 14 test PASS. FAIL sirf MUSCLE GT / open swerve (maloom). RED ARROW / open ka kick is dafa nahi aaya. 1.1 ke liye: JDM DRIFT (5) aur WRC RALLY (7) bhi open swerve mein 0 km/h par ruk jati hain, lekin test "ok" deta hai.
+- 2026-12-22, 1.1: 16/16 PASS (6 cars, dono maps). Asli wajahein: road khiski hui, chhupi hui doosri zameen, tyre grip 3x zyada, steering ka jhatka, narm springs. Swerve test ab 80+ km/h aur road ke andar rehna mangta hai; button ke pulse 0.5 s se 0.25 s kiye, warna 5 m road par koi bhi car bahar jati hai. Grip sab cars ki abhi same; 1.2/1.3 baqi. Khambe se takra kar car ab bhi ruk jati hai (1.4).
