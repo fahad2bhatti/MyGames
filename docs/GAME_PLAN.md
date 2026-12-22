@@ -46,7 +46,7 @@ Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, 
   - Test mein har car ka 0-100 aur top speed uske target se check ho (10% tak farq theek).
   - Done: sab PASS, aur har car se autopilot 222 s mein 10 gates poore kare.
 - [ ] **1.4 Tootne wale poles**
-  - `Posts` aur `Lamps` abhi ek hi bara mesh hain. Har pole ko alag collider do.
+  - White `Posts` hata diye (2026-12-22). `Lamps` ek hi bara mesh hai: har pole ko alag collider do.
   - 40 km/h se tez takkar: pole gire ya ghayab ho, car ki 10-20% speed jaye. Dheemi takkar: car ruke.
   - Restart par poles wapas aayein. Trees aur Rocks waise hi sakht rahein.
   - Done: test mein 125 km/h par pole se takra kar car 90+ km/h par chalti rahe.

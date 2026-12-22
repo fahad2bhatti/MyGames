@@ -1151,7 +1151,7 @@ func _put_car(i: int, off: float, yaw: float, v: float) -> void:
 	_hint = i
 
 # ---------------- Track (modelled in Blender: assets/race_track.glb) ----------------
-# Trunks, boulders, bollards and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
+# Trunks, boulders, house walls and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
 func _prop_collider(world: Node, nm: String, surf: int, grp: StringName = &"solid") -> void:
 	var mi := world.find_child(nm, true, false) as MeshInstance3D
 	if mi == null:
@@ -1333,7 +1333,8 @@ func _build_track() -> void:
 		add_child(world)
 		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
-		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Town", 0, &"solid"], ["Posts", 0, &"rail"], ["Lamps", 0, &"rail"]]:
+		world.find_child("Posts", true, false).free() # white roadside markers: only obstacles to the player
+		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Town", 0, &"solid"], ["Lamps", 0, &"rail"]]:
 			_prop_collider(world, pr[0], pr[1], pr[2]) # thin poles slide the car (rail) instead of stopping it dead
 		_style_world(world)
 		Gfx.style(world, true)
