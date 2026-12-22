@@ -119,3 +119,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 - 2026-12-22, 1.3 (jaari): JDM DRIFT tayyar: 0-100 3.52 s, top 233 km/h. Poora steering 0.3 s daba kar rakho to slide 23-32 deg par rukti hai, chhorne par seedhi (`drift`). 110 km/h se upar slide kam, 140 par band. Baqi: MUSCLE GT, WRC RALLY, SAPPHIRE, F1.
 - 2026-12-22, 1.3 (jaari): MUSCLE GT tayyar (numbers GAME_PLAN target ke 10% ke andar, `drive_test` TARGETS). 1650 kg; gas chhor kar saaf mor, mor mein poori gas par peecha nikalta hai. `grip_rear` 1.6 par slide 130+ par 2.5 s tak seedhi nahi hoti thi, is liye 1.65. Baqi: WRC RALLY, SAPPHIRE, F1.
 - 2026-12-22, 1.3 (jaari): WRC RALLY tayyar. Bajri par road ki 95% aur ghaas par 80% grip, doosri cars se 20%+ behtar (test: "best car on gravel"). Baqi: SAPPHIRE, F1.
+- 2026-12-22, 1.3 (jaari): SAPPHIRE tayyar: 0-100 2.80 s, top 271 km/h, grip pehle jaisi. Baqi: F1 x3.

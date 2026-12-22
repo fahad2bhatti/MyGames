@@ -67,7 +67,7 @@ const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
 	{name = "SOLAR", paint = Color(0.95, 0.72, 0.05)},
-	{name = "SAPPHIRE", model = "res://assets/car.glb"},
+	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0}, # the fastest road car: BASE grip and downforce
 	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
 		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.6, grip_rear = 1.8, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
