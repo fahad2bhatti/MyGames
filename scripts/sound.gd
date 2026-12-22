@@ -12,6 +12,8 @@ const IDLE_REF := 1.4      # the idle loop is made near idle speed: a fast loop 
 # soft: treble cut in Hz at `ref` rpm, for engines whose 2-5 kHz rasp hurt the ears on a phone (0 = none).
 const V10 := {fire = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], idle = 4200.0, red = 15000.0, ref = 9000.0,
 	tone = [750.0, 1500.0, 2900.0], ring = 0.0025, rough = 0.06, db = -9.5, turbo = 0.0, pops = 0.2, soft = 700.0}
+const V8 := {fire = [0.0, 0.105, 0.25, 0.395, 0.5, 0.605, 0.77, 0.875], idle = 650.0, red = 6400.0, ref = 3200.0,
+	tone = [85.0, 230.0, 620.0], ring = 0.012, rough = 0.3, db = -6.0, turbo = 0.0, pops = 0.5, soft = 0.0} # big V8
 const ENGINES := {
 	"SAPPHIRE": {fire = [0.0, 0.2, 0.4, 0.6, 0.8], idle = 900.0, red = 7200.0, ref = 4200.0, # turbo five: warbling growl
 		tone = [210.0, 540.0, 1250.0], ring = 0.006, rough = 0.1, db = -8.5, turbo = 0.25, pops = 0.2, soft = 900.0},
@@ -19,8 +21,8 @@ const ENGINES := {
 		tone = [180.0, 420.0, 900.0], ring = 0.007, rough = 0.06, db = -11.0, turbo = 0.0, pops = 0.0, soft = 1200.0},
 	"JDM DRIFT": {fire = [0.0, 0.1667, 0.3333, 0.5, 0.6667, 0.8333], idle = 950.0, red = 8200.0, ref = 4800.0, # turbo straight six
 		tone = [260.0, 780.0, 1700.0], ring = 0.005, rough = 0.08, db = -8.5, turbo = 0.35, pops = 0.3, soft = 1000.0},
-	"MUSCLE GT": {fire = [0.0, 0.105, 0.25, 0.395, 0.5, 0.605, 0.77, 0.875], idle = 650.0, red = 6400.0, ref = 3200.0, # big V8
-		tone = [85.0, 230.0, 620.0], ring = 0.012, rough = 0.3, db = -6.0, turbo = 0.0, pops = 0.5, soft = 0.0},
+	"MUSCLE GT": V8,
+	"RETRO GT": V8,
 	"WRC RALLY": {fire = [0.0, 0.21, 0.5, 0.71], idle = 1100.0, red = 7600.0, ref = 4400.0, # turbo boxer
 		tone = [150.0, 480.0, 1400.0], ring = 0.008, rough = 0.26, db = -7.0, turbo = 0.8, pops = 1.0, soft = 0.0},
 }

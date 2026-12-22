@@ -78,6 +78,8 @@ const CARS := [
 		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 50.0},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
 		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0},
+	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
+		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.0, grip_rear = 2.15, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0},
 ]
 var spec := spec_of(pick())
 static func spec_of(i: int) -> Dictionary:
