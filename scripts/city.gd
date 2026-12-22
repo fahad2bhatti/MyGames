@@ -1,20 +1,20 @@
 extends Node3D
-# Noorabad, the city on the northern plain: a grid of double roads (two lanes each way with a hedge between), shops and
-# flats, a park and a petrol station. A four-lane highway runs from it through a tunnel under the mountains to the ring
-# road in the valley. Built from code, one mesh per block. main.gd asks where() / guard() so the car can leave the ring.
-# LINKS, COLS and ROWS set the layout; _new_land() makes the ground north of the Blender map.
+# Noorabad, the city on the northern plain, and the road to it: a four-lane highway runs from it through a tunnel under the
+# mountains to the ring road in the valley. This file has the land, the highway and the answers for main.gd (where() and
+# guard(), so the car can leave the ring); the streets are in city_roads.gd, laid out by the plan in city_plan.gd.
+# LINKS sets the highway; _new_land() makes the ground north of the Blender map.
 
-const MID := Vector2(-300, -3150)
-const Y := 40.0
-const COLS := [-225.0, -75.0, 75.0, 225.0] # street centrelines, m from MID
-const ROWS := [-150.0, 0.0, 150.0]
-const HALF := 8.0   # street centreline to kerb
+const Plan := preload("res://scripts/city_plan.gd")
+const Roads := preload("res://scripts/city_roads.gd")
+const Props := preload("res://scripts/city_props.gd")
+const MID := Plan.MID
+const Y := Plan.Y
+const HALF := 8.0   # centreline to kerb of the outermost streets
 const WALK := 3.0   # footpath
 const FRONT := 11.3 # street centreline to the house fronts
 const DEPTH := 16.0
-const MEDIAN := 0.8 # half width
-const RECT := Rect2(-300 - 225 - FRONT, -3150 - 150 - FRONT, 450 + 2 * FRONT, 300 + 2 * FRONT)
-const TOWN := 9     # where(): in the grid (links are 0, 1, ...; -1 = the ring road)
+const RECT := Rect2(-300 - 525 - FRONT, -3150 - 750 - FRONT, 1050 + 2 * FRONT, 900 + 2 * FRONT)
+const TOWN := 9     # where(): in the city (links are 0, 1, ...; -1 = the ring road)
 const LINKS := [    # ring sample, points the highway runs through (heading north), the street end it joins and the way out of town there
 	{ring = 229, via = [Vector2(60, -1000), Vector2(60, -2080)], gate = Vector2(-300 + 75, -3150 + 150 + FRONT), out = Vector2(0, 1)},
 ]
@@ -95,11 +95,14 @@ class Link:
 var links: Array[Link] = []
 var map_lines: Array[PackedVector2Array] = [] # for the minimap
 var _main: Node
+var _roads: Roads
+var _props: Props
 var _facade: ShaderMaterial
 var _night: Array[Node3D] = [] # lamp glows, lit with the headlights
 var _rng := RandomNumberGenerator.new()
 var _walls: StaticBody3D
 var _lamp: OmniLight3D
+var _map_at := Vector3.INF # where the car was when the streets were last put into map_lines
 var _land: PackedFloat32Array # the ground as drawn (the collider has the tunnel cut out of it)
 
 # ---------------- Layout ----------------
@@ -138,16 +141,24 @@ func plan(m: Node) -> void: # before the terrain is shaped
 		l.box = l.box.grow(80.0)
 		links.append(l)
 		map_lines.append(l.pts)
-	for x: float in COLS:
-		map_lines.append(_line(MID + Vector2(x, ROWS[0]), MID + Vector2(x, ROWS[-1])))
-	for z: float in ROWS:
-		map_lines.append(_line(MID + Vector2(COLS[0], z), MID + Vector2(COLS[-1], z)))
 
-func _line(a: Vector2, b: Vector2) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for i in 31:
-		out.append(a.lerp(b, i / 30.0))
-	return out
+# The streets on the minimap: straight lines, cut off at its rim here so that main.gd has only a few to draw.
+func _map_streets(q: Vector2) -> void:
+	map_lines.resize(links.size())
+	for along_x: bool in [true, false]:
+		var lines: Array = Plan.ROWS if along_x else Plan.COLS
+		var cross: Array = Plan.COLS if along_x else Plan.ROWS
+		for k in lines.size():
+			var off: float = lines[k] - (q.y if along_x else q.x)
+			if absf(off) > 460.0:
+				continue
+			var me := q.x if along_x else q.y
+			var reach := sqrt(470.0 * 470.0 - off * off)
+			for i in cross.size() - 1:
+				var a := maxf(cross[i], me - reach)
+				var b := minf(cross[i + 1], me + reach)
+				if b > a and (Plan.ew(i, k) if along_x else Plan.ns(k, i)) != ".":
+					map_lines.append(PackedVector2Array([MID + Vector2(a, lines[k]), MID + Vector2(b, lines[k])] if along_x else [MID + Vector2(lines[k], a), MID + Vector2(lines[k], b)]))
 
 # (m along link l from the ring, m to the left of its centreline)
 func along(l: Link, q: Vector2) -> Vector2:
@@ -171,10 +182,14 @@ func along(l: Link, q: Vector2) -> Vector2:
 	var f := (l.pts[i + 1] - l.pts[i]).normalized()
 	return Vector2(i * l.step + (q - l.pts[i]).dot(f), (q - l.pts[i]).dot(Vector2(f.y, -f.x)))
 
-# x: link index, TOWN or -1 for the ring; y, z: along() on a link
+# x: link index, TOWN or -1 for the ring; y, z: along() on a link, or on the flyover its height and m to the right of its middle
 func where(p: Vector3) -> Vector3:
 	var q := Vector2(p.x, p.z)
 	if RECT.has_point(q):
+		var h := Plan.deck(q.x - MID.x)
+		var off := q.y - MID.y - Plan.FLY_Z
+		if h > 0.1 and absf(off) < Plan.FLY_HALF + 0.4 and p.y > Y + h - 1.5:
+			return Vector3(TOWN, h, off)
 		return Vector3(TOWN, 0, 0)
 	for k in links.size():
 		if links[k].box.has_point(q):
@@ -202,7 +217,7 @@ func point(l: Link, s: float, off: float) -> Vector3:
 
 # Road surface height at a where() result that is not the ring.
 func road_y(w: Vector3) -> float:
-	return Y if w.x == TOWN else point(links[int(w.x)], w.y, w.z).y
+	return Y + w.y if w.x == TOWN else point(links[int(w.x)], w.y, w.z).y
 
 # Half width of the asphalt: flared into the ring, then opening out to four lanes, and as wide as the street at the city gate.
 func _wide(l: Link, s: float) -> float:
@@ -237,7 +252,7 @@ func mouth(i: float, off: float) -> bool:
 # Same answer as main._guard_at(). In town the walls below do the work.
 func guard(w: Vector3) -> Array:
 	if w.x == TOWN:
-		return [Vector3.RIGHT, 0.0, INF]
+		return [Vector3.FORWARD, -w.z, Plan.FLY_HALF if w.y > 0.0 else INF]
 	var l := links[int(w.x)]
 	var f := dir_at(l, w.y)
 	var out := _rail_off(l, w.y)
@@ -251,18 +266,16 @@ func rescue(p: Vector3, facing: Vector2) -> Array:
 	var c: Vector3
 	var f: Vector2
 	var lane := 3.2
-	if w.x == TOWN:
-		var q := Vector2(p.x, p.z) - MID
-		var x: float = COLS[0]
-		for v: float in COLS:
-			x = v if absf(q.x - v) < absf(q.x - x) else x
-		var z: float = ROWS[0]
-		for v: float in ROWS:
-			z = v if absf(q.y - v) < absf(q.y - z) else z
-		var on_col := absf(q.x - x) < absf(q.y - z)
-		f = Vector2(0, 1) if on_col else Vector2(1, 0)
-		var at := MID + (Vector2(x, clampf(q.y, ROWS[0], ROWS[-1])) if on_col else Vector2(clampf(q.x, COLS[0], COLS[-1]), z))
+	if w.x == TOWN and w.y > 0.0: # on the flyover
+		c = Vector3(p.x, road_y(w), MID.y + Plan.FLY_Z)
+		f = Vector2(1, 0)
+	elif w.x == TOWN:
+		var near := Plan.nearest(Vector2(p.x, p.z) - MID)
+		var s: Plan.Street = near[0]
+		var at := MID + s.at(clampf(near[1], minf(8.0, s.length * 0.5), maxf(s.length - 8.0, s.length * 0.5)), 0.0)
 		c = Vector3(at.x, Y, at.y)
+		f = s.dir
+		lane = s.spec.lanes[0]
 	else:
 		var s := maxf(w.y, MOUTH)
 		c = point(links[int(w.x)], s, 0.0)
@@ -330,9 +343,10 @@ func shape(hd: PackedFloat32Array, done: PackedByteArray) -> void:
 			done[k] = 1
 	_land = hd.duplicate()
 
-# The two cells over each tunnel mouth would hang across the road: they are not drawn, _portal() closes the gap.
+# The two cells over each tunnel mouth would hang across the road: they are not drawn, _portal() closes the gap. The city
+# covers its own ground, and its canal lies lower.
 func hole(c: Vector3) -> bool:
-	if _main.mountain.covers(c): # drawn there
+	if RECT.grow(-14.0).has_point(Vector2(c.x, c.z)) or _main.mountain.covers(c): # drawn there
 		return true
 	for l in links:
 		if absf(c.x - TUNNEL_X) < 20.0 and ((c.z < l.bore.x and c.z > l.bore.x - 20.0) or (c.z > l.bore.y and c.z < l.bore.y + 20.0)):
@@ -474,9 +488,17 @@ func build(asphalt: Material, gravel: Material, grass: Material) -> void:
 	pm.bounce = 0.0
 	_walls.physics_material_override = pm
 	add_child(_walls)
-	_streets(asphalt)
+	_roads = Roads.new()
+	_roads.name = "Streets"
+	_roads.position = Vector3(MID.x, Y, MID.y)
+	add_child(_roads)
+	_roads.build(_main, asphalt)
+	_props = Props.new()
+	_props.name = "Props"
+	_props.position = _roads.position
+	add_child(_props)
+	_props.build(_main)
 	_blocks()
-	_lamps()
 	for n in get_children():
 		if n is MeshInstance3D:
 			n.visibility_range_end = 2300.0 # from the valley the mountains hide the city
@@ -546,69 +568,6 @@ func _paving(c: Color, scale_: float, grass := false) -> Material:
 	if not _main.Gfx.high():
 		return _colour(c)
 	return _main.Gfx._surface_mat(c, scale_, 0.3 if grass else 0.12, 0.2, 0.0 if grass else 0.15, 0.85, 1.0, 0.3 if grass else 0.1, false)
-
-func _streets(asphalt: Material) -> void:
-	# One slab carries the whole grid: a single flat box has no joints to snag the car. Its parent's name gives the grip.
-	var ground := Node3D.new()
-	ground.name = "RoadCity"
-	add_child(ground)
-	var body := StaticBody3D.new()
-	var cs := CollisionShape3D.new()
-	cs.shape = BoxShape3D.new()
-	cs.shape.size = Vector3(RECT.size.x, 2.0, RECT.size.y)
-	cs.position = Vector3(RECT.get_center().x, Y - 1.0, RECT.get_center().y)
-	body.add_child(cs)
-	ground.add_child(body)
-	var st := _st()
-	_flat(st, RECT.position, RECT.end, Y)
-	_mesh(st, asphalt, "City asphalt")
-
-	var paint := _st()
-	var hedge := _st()
-	var kerb := _st()
-	for along_x: bool in [false, true]:
-		var cross: Array = COLS if along_x else ROWS
-		for line: float in (ROWS if along_x else COLS):
-			for i in cross.size() - 1:
-				var at := func(u: float, v: float) -> Vector2: return MID + (Vector2(u, line + v) if along_x else Vector2(line + v, u))
-				var a: float = cross[i] + 13.0
-				var b: float = cross[i + 1] - 13.0
-				for v: float in [-HALF + 0.35, -MEDIAN - 0.45, MEDIAN + 0.3, HALF - 0.5]:
-					_flat(paint, at.call(a - 1.0, v), at.call(b + 1.0, v + 0.15), Y + 0.02)
-				for k in int((b - a) / 9.0):
-					for v: float in [-4.4, 4.4]:
-						_flat(paint, at.call(a + 3.0 + k * 9.0, v - 0.08), at.call(a + 6.0 + k * 9.0, v + 0.08), Y + 0.02)
-				for end: float in [cross[i] + 8.6, cross[i + 1] - 11.4]: # zebra crossings
-					for k in 15:
-						_flat(paint, at.call(end, -7.5 + k), at.call(end + 2.8, -7.0 + k), Y + 0.02)
-				# hedge with pointed ends, so a clumsy car is turned aside instead of stopped
-				var tip: float = MEDIAN * 2.5
-				_box(kerb, _span(at.call(a + tip, -MEDIAN), at.call(b - tip, MEDIAN)), Y, Y + 0.22)
-				_box(hedge, _span(at.call(a + tip + 0.3, -MEDIAN + 0.25), at.call(b - tip - 0.3, MEDIAN - 0.25)), Y + 0.2, Y + 0.85)
-				_wall(_span(at.call(a + tip, -MEDIAN), at.call(b - tip, MEDIAN)), 2.0)
-				for e: Array in [[a, a + tip], [b, b - tip]]:
-					var wedge := CollisionShape3D.new()
-					var hull := ConvexPolygonShape3D.new()
-					var nose: Vector2 = at.call(e[0], 0.0)
-					var pts := PackedVector3Array()
-					for q: Vector2 in [nose, at.call(e[1], -MEDIAN), at.call(e[1], MEDIAN)]:
-						for h: float in [-1.0, 2.0]:
-							pts.append(Vector3(q.x - nose.x, h, q.y - nose.y))
-					hull.points = pts # before it goes into the shape node: an empty hull is an error
-					wedge.shape = hull
-					wedge.position = Vector3(nose.x, Y, nose.y)
-					_walls.add_child(wedge)
-					for s: float in [-MEDIAN, MEDIAN]:
-						var p0: Vector2 = at.call(e[0], 0.0)
-						var p1: Vector2 = at.call(e[1], s)
-						var p2: Vector2 = at.call(e[1], 0.0)
-						var out := Vector2(p1.y - p0.y, p0.x - p1.x)
-						out *= signf(out.dot(p1 - p2))
-						_quad(kerb, Vector3(p0.x, Y, p0.y), Vector3(p1.x, Y, p1.y), Vector3(p1.x, Y + 0.22, p1.y), Vector3(p0.x, Y + 0.22, p0.y), Vector3(out.x, 0, out.y).normalized())
-						_quad(kerb, Vector3(p0.x, Y + 0.22, p0.y), Vector3(p1.x, Y + 0.22, p1.y), Vector3(p2.x, Y + 0.22, p2.y), Vector3(p2.x, Y + 0.22, p2.y), Vector3.UP)
-	_mesh(paint, _colour(Color(0.8, 0.8, 0.72), 0.8), "City road paint")
-	_mesh(hedge, _colour(Color(0.17, 0.33, 0.10), 1.0), "Median hedge")
-	_mesh(kerb, _colour(Color(0.62, 0.60, 0.55)), "Median kerb")
 
 func _span(a: Vector2, b: Vector2) -> Rect2:
 	return Rect2(a, b - a).abs()
@@ -732,7 +691,7 @@ func _link_road(k: int, asphalt: Material, gravel: Material) -> void:
 			var w := 0.7 if g[1] == 0.0 else 0.2
 			_box(posts, Rect2(p.x - w, p.z - w, w * 2.0, w * 2.0), p.y - 1.5, p.y + (8.5 if g[1] == 0.0 else 7.6))
 		_mesh(posts, _colour(Color(0.70, 0.62, 0.48) if g[1] == 0.0 else Color(0.35, 0.37, 0.38)), "Sign posts", true)
-	var to := MID + Vector2(COLS[2] - 15.0, HALF + 0.5) # in town, before the turn to the highway
+	var to := MID + Vector2(Plan.COLS[Plan.GATE.x] - 15.0, HALF + 0.5) # in town, before the turn to the highway
 	_board(Vector3(to.x, Y + 5.6, to.y), Vector2(-1, 0), "HIGHWAY >>", Vector2(7.5, 1.9), green, Color.WHITE)
 	var pole := _st()
 	_box(pole, Rect2(to.x + 0.1, to.y - 0.1, 0.2, 0.2), Y, Y + 6.5)
@@ -790,6 +749,9 @@ func _tunnel(k: int, grass: Material) -> void:
 # One real light goes along with the car in the tunnel and swells at every lamp: a light for each would be too much for a phone.
 func _process(_delta: float) -> void:
 	var p: Vector3 = _main.car.global_position
+	if _map_at.distance_to(p) > 10.0:
+		_map_at = p
+		_map_streets(Vector2(p.x, p.z) - MID)
 	_lamp.visible = in_tunnel(p)
 	if _lamp.visible:
 		_lamp.global_position = p + Vector3.UP * 5.0
@@ -893,20 +855,14 @@ func _board(at: Vector3, face: Vector2, text: String, size: Vector2, col: Color,
 
 # ---------------- Houses ----------------
 func _blocks() -> void:
-	var paving := _st()
-	var line := _st()
-	for i in 3:
-		for j in 2:
-			var a := MID + Vector2(COLS[i] + HALF, ROWS[j] + HALF)
-			var r := _span(a, MID + Vector2(COLS[i + 1] - HALF, ROWS[j + 1] - HALF))
-			_box(paving, r, Y - 0.1, Y + 0.05)
-			for e: Array in _edges(r):
-				_kerb(line, e[0], e[1], -e[2])
-			if i == 1 and j == 0:
-				_park(r)
-			else:
-				_houses(r.grow(HALF - FRONT), i == 1 and j == 1, "Block %d%d" % [i, j])
-				_wall(r.grow(HALF - FRONT), 12.0)
+	for b in Plan.blocks():
+		var r := b.lot()
+		r.position += MID
+		if b.kind == "N":
+			_park(Rect2(b.rect.position + MID, b.rect.size))
+		else:
+			_houses(r, b.kind == "G", "Block %d%d" % [b.cell.x, b.cell.y])
+			_wall(r, 12.0)
 	# Outside the grid: one row of houses, open where a link leaves.
 	var inner := RECT.grow(HALF - FRONT)
 	for e: Array in _edges(inner):
@@ -923,27 +879,12 @@ func _blocks() -> void:
 			var to := minf(g - HALF - WALK, long + DEPTH + WALK)
 			var a: Vector2 = e[0] + d * from
 			var b: Vector2 = e[0] + d * to
-			_box(paving, _span(a, b + e[2] * (WALK + DEPTH + 1.0)), Y - 1.5, Y + 0.05)
-			_kerb(line, e[0] + d * maxf(from, 0.0), e[0] + d * minf(to, long), e[2])
 			var row_a: float = maxf(from, -WALK)
 			var row_b: float = minf(to, long + WALK)
 			_row(st, e[0] + d * row_a + e[2] * (FRONT - HALF), d, row_b - row_a, -e[2])
 			_wall(_span(e[0] + d * row_a + e[2] * (FRONT - HALF), e[0] + d * row_b + e[2] * (FRONT - HALF + DEPTH)), 12.0)
 			from = g + HALF + WALK
 		_mesh(st, _facade, "Houses", true)
-	_mesh(paving, _paving(Color(0.42, 0.40, 0.37), 0.5), "Footpaths")
-	var stripes := Image.create(2, 1, false, Image.FORMAT_RGB8)
-	stripes.set_pixel(0, 0, Color(0.85, 0.68, 0.10))
-	stripes.set_pixel(1, 0, Color(0.08, 0.08, 0.08))
-	var km := _colour(Color.WHITE)
-	km.albedo_texture = ImageTexture.create_from_image(stripes)
-	km.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-	_mesh(line, km, "Kerb stripes")
-
-func _kerb(st: SurfaceTool, a: Vector2, b: Vector2, inward: Vector2) -> void:
-	var c := b + inward * 0.35
-	var d := a + inward * 0.35
-	_quad(st, Vector3(a.x, Y + 0.06, a.y), Vector3(b.x, Y + 0.06, b.y), Vector3(c.x, Y + 0.06, c.y), Vector3(d.x, Y + 0.06, d.y), Vector3.UP, Rect2(0, 0, a.distance_to(b) / 3.0, 1))
 
 func _houses(r: Rect2, garage: bool, nm: String) -> void:
 	var st := _st()
@@ -1067,48 +1008,6 @@ func _park(r: Rect2) -> void:
 	_wall(shop, 4.0)
 	_mesh(st, _facade, "Petrol station", true)
 	_board(Vector3(roof.end.x + 0.1, Y + 5.7, roof.get_center().y), Vector2(1, 0), "NOOR PETROL", Vector2(14.0, 0.9), Color(0.05, 0.30, 0.18), Color.WHITE)
-
-# ---------------- Street lamps ----------------
-func _lamps() -> void:
-	var poles: Array[Transform3D] = []
-	for along_x: bool in [false, true]:
-		var cross: Array = COLS if along_x else ROWS
-		for line: float in (ROWS if along_x else COLS):
-			for i in cross.size() - 1:
-				for k in 4:
-					var u: float = cross[i] + 30.0 + k * 30.0
-					var q := MID + (Vector2(u, line) if along_x else Vector2(line, u))
-					poles.append(Transform3D(Basis(Vector3.UP, 0.0 if along_x else PI * 0.5), Vector3(q.x, Y, q.y))) # arms across the street
-	var st := _st()
-	st.set_color(Color(0.30, 0.32, 0.33))
-	_box(st, Rect2(-0.09, -0.09, 0.18, 0.18), 0.0, 8.0)
-	for z: float in [-1.0, 1.0]:
-		_box(st, _span(Vector2(-0.05, 0), Vector2(0.05, 2.6 * z)), 7.85, 7.97)
-		_box(st, _span(Vector2(-0.16, 2.0 * z), Vector2(0.16, 3.0 * z)), 7.78, 7.92)
-	var pm := _colour(Color(0.30, 0.32, 0.33), 0.6)
-	st.set_material(pm)
-	_main._mm(st.commit(), poles, false)
-	# at night: a glow under each head and a pool of light on the road
-	var gm := _glow()
-	var pool := PlaneMesh.new()
-	pool.size = Vector2(17, 13)
-	pool.material = gm
-	var bm := gm.duplicate() as StandardMaterial3D
-	bm.albedo_color = Color.WHITE
-	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	var bulb := QuadMesh.new()
-	bulb.size = Vector2(1.6, 1.6)
-	bulb.material = bm
-	var pools: Array[Transform3D] = []
-	var bulbs: Array[Transform3D] = []
-	for t in poles:
-		for z: float in [-1.0, 1.0]:
-			pools.append(Transform3D(t.basis, t * Vector3(0, 0.07, 4.3 * z)))
-			bulbs.append(Transform3D(Basis.IDENTITY, t * Vector3(0, 7.7, 2.5 * z)))
-	for n: MultiMeshInstance3D in [_main._mm(pool, pools, false), _main._mm(bulb, bulbs, false)]:
-		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		n.visible = false
-		_night.append(n)
 
 func _glow() -> StandardMaterial3D: # soft round light, added to what is behind it
 	var g := GradientTexture2D.new()

@@ -1,6 +1,7 @@
 extends SceneTree
 # The city, the highway and its tunnel: nothing stands in a lane, every wheel is on asphalt, the walls hold the car, a reset
-# puts it back in a lane, and an autopilot drives garage -> highway -> round the mountain road -> highway -> back into town.
+# puts it back in a lane, posts break or stop the car, no crossing is green both ways, and an autopilot drives garage ->
+# highway -> round the mountain road -> highway -> back into town, and a lap of the city (flyover, chowk, canal, bazaar).
 #   godot --headless --fixed-fps 60 --path . --script res://tests/city_test.gd
 var main: Node
 var car: RigidBody3D
@@ -30,13 +31,18 @@ func _run() -> void:
 	for i in 30:
 		await physics_frame
 	_check("starts in the city", city.where(car.global_position).x == city.TOWN and car._grip > 0.95, "grip %.2f" % car._grip)
-	var part := OS.get_cmdline_user_args() # "tour" or "rest" runs one half
-	if not "tour" in part:
+	var part := OS.get_cmdline_user_args() # ground, walls, lap or tour: only that part
+	if part.is_empty() or "ground" in part:
 		_surface()
 		_lanes()
+		_lights()
 		await _rescue()
+	if part.is_empty() or "walls" in part:
+		await _posts()
 		await _walls()
-	if not "rest" in part:
+	if part.is_empty() or "lap" in part:
+		await _lap()
+	if part.is_empty() or "tour" in part:
 		await _tour()
 	print("PASS" if ok else "FAIL")
 	quit()
@@ -59,13 +65,29 @@ func _surface() -> void:
 				for o: float in [-1.0, 1.0]:
 					spots.append(city.point(l, s, o * (city._wide(l, s) - 1.0)))
 			s += 3.0
-	for l: PackedVector2Array in city.map_lines.slice(city.links.size()):
-		for q in l:
-			for o: Vector2 in [Vector2(5, 5), Vector2(-5, 5), Vector2(5, -5), Vector2(-5, -5)]:
-				spots.append(Vector3(q.x + o.x, city.Y, q.y + o.y))
+	for st in city.Plan.streets():
+		for u in range(0, int(st.length), 4):
+			for lane: float in st.spec.lanes:
+				for o: float in [lane - 1.1, lane + 1.1, -lane - 1.1, -lane + 1.1]:
+					spots.append(on(st.at(u, o)))
+	for q: Vector2 in crossings():
+		for o in 16:
+			spots.append(on(q + Vector2.from_angle(o * PI / 8.0) * (5.0 if q != city.Plan.node(city.Plan.CHOWK) else 21.0)))
+	for x in range(int(city.Plan.FLY_X[0]) + 1, int(city.Plan.FLY_X[3]), 2):
+		for o in range(-8, 9, 4):
+			spots.append(on(Vector2(x, city.Plan.FLY_Z + o), city.Plan.deck(x)))
+	var paths := [] # footpaths are 13 cm higher, and where the plan has them
+	for b in city.Plan.blocks():
+		for q: Vector2 in city.Plan.outline(b, 1.0):
+			var hit := sp.intersect_ray(PhysicsRayQueryParameters3D.create(on(q) + Vector3.UP * 7.0, on(q) + Vector3.DOWN * 3.0))
+			if hit.is_empty() or absf(hit.position.y - city.Y - city.Plan.KERB) > 0.005 or str(hit.collider.get_parent().name) != "CurbBlocks":
+				paths.append([q, hit.get("position")])
+	_check("footpaths", paths.is_empty(), str(paths.slice(0, 3)))
 	for p: Vector3 in spots:
 		n += 1
 		var up := 7.0 if city.in_tunnel(p) or city.hole(p) else 60.0 # under the tunnel's roof
+		if p.y == city.Y and city.Plan.deck(p.x - city.MID.x) > 5.0:
+			up = 4.0 # under the flyover
 		var hit := sp.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3(0.013, up, 0.017), p + Vector3(0.013, -5, 0.017), 0xffffffff, [car.get_rid()]))
 		var nm := "nothing" if hit.is_empty() else str(hit.collider.get_parent().name)
 		var g := -INF
@@ -114,15 +136,31 @@ func _lanes() -> void:
 				for h in sp.intersect_shape(q, 4):
 					bad.append([h.collider.name, p.snappedf(1.0)])
 				s += 3.0
-	for l: PackedVector2Array in city.map_lines.slice(city.links.size()):
-		var f := (l[-1] - l[0]).normalized()
-		for o: float in [-6.3, -2.7, 2.7, 6.3]:
-			for k in int(l[0].distance_to(l[-1]) / 4.0):
-				var c := l[0] + f * k * 4.0 + Vector2(f.y, -f.x) * o
-				q.transform = Transform3D(Basis.looking_at(Vector3(f.x, 0, f.y)), Vector3(c.x, city.Y + 1.1, c.y))
+	for st in city.Plan.streets(): # on across the crossing if the street goes on there
+		var lanes: Array = st.spec.lanes
+		for o: float in lanes + lanes.map(func(x: float) -> float: return -x):
+			for k in range(0, int(st.length + (2.0 * city.Plan.box(st.b).dot(st.dir) if goes_on(st) else 0.0)), 4):
+				var c: Vector3 = on(st.at(k, o))
+				q.transform = Transform3D(Basis.looking_at(Vector3(st.dir.x, 0, st.dir.y)), c + Vector3.UP * 1.1)
 				n += 1
 				for h in sp.intersect_shape(q, 4):
-					bad.append([h.collider.name, c.snappedf(1.0)])
+					bad.append([h.collider.get_parent().name, st.at(k, o).snappedf(1.0), st.kind])
+	for r: float in [17.5, 23.0]:
+		for k in 40:
+			var a := Vector2.from_angle(TAU * k / 40.0)
+			q.transform = Transform3D(Basis.looking_at(Vector3(-a.y, 0, a.x)), on(city.Plan.node(city.Plan.CHOWK) + a * r) + Vector3.UP * 1.1)
+			for h in sp.intersect_shape(q, 4):
+				bad.append([h.collider.get_parent().name, "chowk", r])
+	# Nothing that is drawn hangs into a lane, up to the height of a lorry.
+	for mi: MeshInstance3D in city._roads.find_children("Detail*", "MeshInstance3D", true, false):
+		for p: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			if in_lane(p):
+				bad.append([mi.name, p.snappedf(0.1)])
+	for t in city._props.things:
+		for p: Vector3 in city._props._model(t.kind).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			if in_lane(t.xf * p):
+				bad.append([t.kind, (t.xf * p).snappedf(0.1)])
+				break
 	var seen := []
 	# Roofs, leaves and the like are not solid, but must not be drawn on the road either.
 	for mi: MeshInstance3D in main.find_child("Terrain", true, false).get_parent().find_children("*", "MeshInstance3D", true, false):
@@ -143,13 +181,89 @@ func _lanes() -> void:
 						bad.append([nm, p.snappedf(1.0)])
 	_check("lanes are clear", bad.is_empty() and "Town" in seen, "%d places, nothing of %s in the way, blocked %s" % [n, seen, str(bad.slice(0, 4))])
 
+# A place on the plan, at the height of the streets.
+func on(q: Vector2, y := 0.0) -> Vector3:
+	return Vector3(city.MID.x + q.x, city.Y + y, city.MID.y + q.y)
+
+func crossings() -> Array:
+	var out := []
+	for j in city.Plan.ROWS.size():
+		for i in city.Plan.COLS.size():
+			if city.Plan.arms(Vector2i(i, j)).count(".") < 3:
+				out.append(city.Plan.node(Vector2i(i, j)))
+	return out
+
+func goes_on(st) -> bool: # straight on over the crossing at its end into the same kind of street
+	return st.b != city.Plan.CHOWK and city.Plan.arms(st.b)[1 if st.dir.x > 0.0 else 2] == st.kind
+
+func in_lane(p: Vector3) -> bool:
+	if p.y < 0.16 or p.y > 4.2:
+		return false
+	var near: Array = city.Plan.nearest(Vector2(p.x, p.z))
+	var st = near[0]
+	if st.kind == "F" and city.Plan.deck(p.x) > 0.0 and absf(p.z - city.Plan.FLY_Z) < 9.1:
+		return false # the ramp itself
+	return near[1] > 0.0 and near[1] < st.length and st.spec.lanes.any(func(l: float) -> bool: return absf(absf(near[2]) - l) < 1.3)
+
+# Never two streets at once, and everybody gets a turn.
+func _lights() -> void:
+	var lamps = city._props.signals
+	var bad := []
+	var n := 0
+	for j in city.Plan.ROWS.size():
+		for i in city.Plan.COLS.size():
+			var c := Vector2i(i, j)
+			if not city.Plan.lights(c):
+				continue
+			n += 1
+			var green := [0, 0]
+			for t in 360:
+				lamps.clock = t * 0.1
+				var s := [lamps.state(c, false), lamps.state(c, true)]
+				if s[0] != lamps.RED and s[0] != lamps.READY_ and s[1] != lamps.RED and s[1] != lamps.READY_:
+					bad.append([c, t])
+				for k in 2:
+					green[k] += int(s[k] == lamps.GO)
+			if green.min() < 100:
+				bad.append([c, green])
+	_check("traffic lights", bad.is_empty() and n > 40, "%d crossings, never green both ways %s" % [n, str(bad.slice(0, 4))])
+
+# Hits a lamp and a light post: slow, it stands and the car stops; fast, it breaks and the car goes on; a restart puts it back.
+func _posts() -> void:
+	var bad := []
+	var said := ""
+	for kind: String in ["lamp", "mast"]:
+		var t = null
+		for e in city._props.things:
+			if e.kind.begins_with(kind) and e.shape >= 0 and city.Plan.nearest(e.at)[0].kind == "K":
+				t = e
+				break
+		var st = city.Plan.nearest(t.at)[0]
+		for kmh: float in [30.0, 125.0]:
+			var out: Vector2 = (st.at(0, 0.6) - st.from) * signf(city.Plan.nearest(t.at)[2]) # a little to the street's side: the house fronts are close
+			main._set_car(on(t.at - out - st.dir * (4.0 + kmh / 9.0), 0.5), st.dir, kmh / 3.6)
+			for i in 90:
+				await physics_frame
+				if (t.at - Vector2(car.global_position.x, car.global_position.z) + city.MID).dot(st.dir) < -3.0: # past it
+					break
+			var v := car.linear_velocity.length() * 3.6
+			said += "%s %.0f -> %.0f km/h%s; " % [kind, kmh, v, ", broken" if t.loose else ""]
+			if (kmh > 100.0) != (t.loose != null) or (v < 90.0 if kmh > 100.0 else v > 8.0) or car.global_basis.y.y < 0.9:
+				bad.append([kind, kmh, v])
+		main._restart()
+		for i in 3:
+			await physics_frame
+		if t.loose or not city._props._down.is_empty():
+			bad.append([kind, "still down after a restart"])
+	_check("posts break or stop the car", bad.is_empty(), said + str(bad))
+
 # x, z in the city, from its middle
 func at(x: float, z: float) -> Vector3:
 	return Vector3(city.MID.x + x, city.Y + 1.0, city.MID.y + z)
 
 func _rescue() -> void:
 	var bad := []
-	for p: Vector3 in [at(0, -1), at(-236, 161), at(-75, -80), at(236, -161), city.point(city.links[0], 25.0, 7.0), city.point(city.links[0], 900.0, -7.0), city.point(city.links[0], 1800.0, 9.0)]:
+	for p: Vector3 in [at(0, -1), at(-75, -80), at(236, -161), at(75, -300), at(-300, -600), at(-450, -612), at(-300, -290), on(Vector2(-225, -296), 7.0), at(-300, -152), at(60, 158), at(-20, -40), at(-522, -745), city.point(city.links[0], 25.0, 7.0), city.point(city.links[0], 900.0, -7.0), city.point(city.links[0], 1800.0, 9.0)]:
 		main._set_car(p, Vector2(0.6, 0.8), 0.0)
 		main._respawn()
 		for i in 40:
@@ -171,8 +285,16 @@ func _walls() -> void:
 		for sd: float in [-1.0, 1.0]:
 			cases.append([at(-50, 4.4), Vector2(1, 0).rotated(a * sd), v])
 			cases.append([at(-86, 1), Vector2(1, 0).rotated(a * sd * 0.2), v]) # the pointed end of a hedge
-			cases.append([at(-225 - 4.4, -90), Vector2(0, 1).rotated(a * sd), v])
+			cases.append([at(-225 - 4.4, -60), Vector2(0, 1).rotated(a * sd), v])
 			cases.append([at(225 + 4.4, 80), Vector2(0, 1).rotated(a * sd), v])
+			cases.append([at(-300 + 40 * sd, -600 + 12.8), Vector2(1, 0).rotated(a * sd), v]) # canal on one side, houses on the other
+			cases.append([at(-75, -600 + 3), Vector2(1, 0).rotated(a * sd * 0.2), v]) # the end of the canal
+			cases.append([at(-300, -150 + 2), Vector2(1, 0).rotated(a * sd * 0.5), v * 0.6]) # bazaar
+			cases.append([on(Vector2(-225, -300 + 4 * sd), 7.0), Vector2(1, 0).rotated(a * sd), v]) # on the flyover...
+			cases.append([on(Vector2(-300, -300 + 4 * sd), 4.1), Vector2(-1, 0).rotated(a * sd), v]) # ...and its ramp
+			cases.append([at(-340, -300 + 11 * sd), Vector2(1, 0).rotated(-a * sd * 0.6), v]) # beside the ramp, against it
+			cases.append([at(-362, -300 + 9 * sd), Vector2(1, 0).rotated(-a * sd * 0.1), v]) # where the ramp begins
+			cases.append([at(75 + 4 * sd, -262), Vector2(0, -1).rotated(a * sd * 0.1), v]) # over the island at the fountain
 			for l in city.links:
 				cases.append([city.point(l, 60.0, 0.0), city.dir_at(l, 60.0).rotated(a * sd), v])
 				cases.append([city.point(l, 34.0, 0.0), -city.dir_at(l, 34.0).rotated(a * sd), v]) # at the junction corners
@@ -231,6 +353,34 @@ func _tour() -> void:
 		way.append(right.call(l.pts[i], (l.pts[i + 1] - l.pts[i]).normalized(), clampf(minf(i, l.pts.size() - i) * 0.25, 3.0, 5.2)))
 	for z in range(160, 20, -5):
 		way.append(Vector2(gate.x + 3.2, city.MID.y + z))
+	await _drive("garage, highway, round the mountain road and back", way, 330, 50.0)
+
+# Under and over the flyover, round the chowk, up the avenue, along the canal and back through the bazaar.
+func _lap() -> void:
+	var way := PackedVector2Array()
+	var go := func(a: Vector2, b: Vector2) -> void:
+		var n := int(a.distance_to(b) / 5.0)
+		for k in n:
+			way.append(city.MID + a.lerp(b, float(k) / n))
+	var turn := func(c: Vector2, r: float, a0: float, a1: float) -> void:
+		var n := int(absf(a1 - a0) * r / 4.0)
+		for k in n:
+			way.append(city.MID + c + Vector2.from_angle(lerpf(a0, a1, float(k) / n)) * r)
+	go.call(Vector2(-373, 130), Vector2(-373, -283)) # north through the bazaar
+	turn.call(Vector2(-361, -283.5), 12.0, PI, PI * 1.5)
+	go.call(Vector2(-361, -295.5), Vector2(-90, -295.5)) # over the flyover
+	go.call(Vector2(-90, -294), Vector2(48, -292))
+	turn.call(city.Plan.node(city.Plan.CHOWK), 21.5, PI * 0.85, -PI * 0.38) # round the chowk
+	go.call(Vector2(82, -326), Vector2(82, -590))
+	turn.call(Vector2(61, -591), 21.0, 0.0, -PI * 0.5)
+	go.call(Vector2(62, -612), Vector2(-357, -612)) # along the canal
+	turn.call(Vector2(-356.7, -591), 21.0, -PI * 0.5, -PI)
+	go.call(Vector2(-377.7, -590), Vector2(-377.7, -320))
+	go.call(Vector2(-377, -310), Vector2(-377, 100)) # and back south
+	main._set_car(on(way[0] - city.MID, 0.5), Vector2(0, -1), 0.0)
+	await _drive("a lap of the city", way, 150, 38.0)
+
+func _drive(what: String, way: PackedVector2Array, limit: int, fastest: float) -> void:
 	for pass_n in 3: # round off the corners
 		var soft := PackedVector2Array([way[0]])
 		for k in range(1, way.size() - 1):
@@ -246,7 +396,7 @@ func _tour() -> void:
 	var slow := 0
 	var top := 0.0
 	var pv := car.linear_velocity
-	while at < way.size() - 2 and t < 60 * 330: # 10 km
+	while at < way.size() - 2 and t < 60 * limit:
 		t += 1
 		var p := Vector2(car.global_position.x, car.global_position.z)
 		while at < way.size() - 2 and p.distance_squared_to(way[at + 1]) < p.distance_squared_to(way[at]):
@@ -261,7 +411,7 @@ func _tour() -> void:
 		var to := Vector3(way[aim].x - p.x, 0, way[aim].y - p.y)
 		var turn := car.global_basis.z.signed_angle_to(to, Vector3.UP)
 		car.steer_override = clampf(atan(6.2 * sin(turn) / to.length()) / car.steer_lock, -1.0, 1.0)
-		var vmax := 50.0
+		var vmax := fastest
 		var j := at + 1
 		d = 0.0
 		while j < way.size() - 3 and d < v * v / 14.0 + 30.0:
@@ -286,5 +436,5 @@ func _tour() -> void:
 		pv = car.linear_velocity
 	car.throttle_override = 0.0
 	car.brake_override = 1.0
-	_check("%s: garage, highway, round the mountain road and back" % car.spec.name, at >= way.size() - 2 and slow == 0, "%d of %d points in %.0f s, top %.0f km/h, slow %d ticks" % [at, way.size(), t / 60.0, top * 3.6, slow])
-	_check("clean drive", touched == 0 and loose.size() < 10 and kick < 3.0, "rail %d ticks, off the asphalt %d ticks %s, biggest kick %.1f m/s at %s" % [touched, loose.size(), str(loose.slice(0, 2)), kick, str(kick_at.snappedf(1.0))])
+	_check("%s: %s" % [car.spec.name, what], at >= way.size() - 2 and slow == 0, "%d of %d points in %.0f s, top %.0f km/h, slow %d ticks" % [at, way.size(), t / 60.0, top * 3.6, slow])
+	_check("clean drive: " + what, touched == 0 and loose.size() < 10 and kick < 3.0, "rail %d ticks, off the asphalt %d ticks %s, biggest kick %.1f m/s at %s" % [touched, loose.size(), str(loose.slice(0, 2)), kick, str(kick_at.snappedf(1.0))])
