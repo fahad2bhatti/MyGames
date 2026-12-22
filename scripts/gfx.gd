@@ -2,7 +2,7 @@ extends RefCounted
 # Graphics upgrade for both maps, built to stay cheap on the Mobile renderer:
 #  - world-space detail shaders (the Blender meshes have no UVs): terrain with slope rock, snow, lake beach;
 #    asphalt with grain and aggregate; gravel shoulders; rocks; leaf colour variation; animated lake
-#  - a ring of distant mountains behind the 3 km map, hazed into the sky
+#  - a ring of distant mountains behind the map, hazed into the sky
 #  - lake fix: the water sheet floated above a hollow on its north side (dark strip); the bank is raised under it
 #  - a light colour grade
 # Every texture is generated at start-up, so nothing has to be downloaded. Optional CC0 photo textures are used
@@ -396,7 +396,7 @@ static func fix_lake(world: Node) -> void:
 	water.transform = Transform3D.IDENTITY
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-# Distant ranges beyond the 3 km map (open world only): one unshaded mesh, peaks dusted with snow.
+# Distant ranges beyond the map (open world only): one unshaded mesh, peaks dusted with snow.
 static func build_backdrop(parent: Node) -> ShaderMaterial:
 	const SEG := 240
 	const PEAK := 700.0
@@ -416,7 +416,7 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 		var col := []
 		for r in rows:
 			var y: float = r[1] + r[2] * PEAK * (0.25 + 0.75 * pow(h if r[0] < 3000.0 else h2, 1.6))
-			col.append(dir * r[0] + Vector3.UP * y)
+			col.append(Vector3(dir.x * r[0], y, dir.z * (r[0] + 1500.0) - 1500.0)) # an oval: the map is 3 x 6 km, z -4500 to 1500
 		pts.append(col)
 	for k in SEG:
 		for j in rows.size() - 1:
@@ -433,7 +433,7 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-3400, -100, -3400), Vector3(6800, 900, 6800))
+	mi.custom_aabb = AABB(Vector3(-3400, -100, -6400), Vector3(6800, 900, 9800))
 	parent.add_child(mi)
 	return m
 

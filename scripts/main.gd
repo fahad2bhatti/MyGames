@@ -42,6 +42,8 @@ const OFF_TIME := 3.0
 const GUARD_OFF := 8.0     # valley road: guardrail face, just inside the roadside poles
 const GUARD_BRIDGE := 6.0  # ...narrowing to the bridge's own railing
 const GUARD_BACK := 0.6
+const GRID := Vector2i(151, 301)          # valley map: ground heights every 20 m; the Blender map is the southern 151 x 151
+const GRID_AT := Vector2(-1500, -4500)    # its north-west corner
 const FALL_DEPTH := 5.0    # this far below the road = fell off: put straight back on it
 var _cp_next := 1
 var _cp_t := 60.0
@@ -282,6 +284,7 @@ func _build_sky() -> void:
 	sun.shadow_blur = 1.6
 	sun.directional_shadow_max_distance = 110.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL # single split, cheaper on mobile
+	sun.light_cull_mask &= ~2 # layer 2: the inside of the tunnel
 	add_child(sun)
 
 	# Static, tileable cloud noise sampled by the sky shader (no TIME, so the radiance map is baked once).
@@ -456,7 +459,7 @@ func _update_fx(delta: float) -> void:
 	for i in car.rear_wheels.size():
 		var w: VehicleWheel3D = car.rear_wheels[i]
 		var cp := w.get_contact_point()
-		var on_dirt := w.is_in_contact() and absf(_radial_off(cp)) > SH_IN
+		var on_dirt := w.is_in_contact() and _on_dirt(w)
 		dirt_n += int(on_dirt)
 		var marking := w.is_in_contact() and not on_dirt and (drift or hard_brake)
 		# Smoke only for a real slide (or a locked wheel at speed) -- not for launches or ordinary braking.
@@ -485,7 +488,7 @@ func _update_fx(delta: float) -> void:
 		_skid_last[i] = cp
 	var screech := 0.0
 	for w in car.rear_wheels:
-		if w.is_in_contact() and absf(_radial_off(w.get_contact_point())) <= SH_IN:
+		if w.is_in_contact() and not _on_dirt(w):
 			screech = maxf(screech, maxf(clampf((lat - 3.0) / 9.0, 0.0, 1.0), 0.8 if hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45 else 0.0))
 	sfx.update(delta, _rpm, _gear_n(absf(fwd_v) * 3.6), screech, dirt_n > 0)
 	dust.emitting = dirt_n > 0 and spd > 4.0
@@ -494,6 +497,11 @@ func _update_fx(delta: float) -> void:
 	sparks.emitting = car.rail_contact and spd > 6.0
 	if sparks.emitting:
 		sparks.global_position = car.rail_pos
+
+func _on_dirt(w: VehicleWheel3D) -> bool:
+	if city and city.where(w.get_contact_point()).x >= 0.0: # city or highway: by what the wheel stands on
+		return car._surface(w.get_contact_body()) < 1.0
+	return absf(_radial_off(w.get_contact_point())) > SH_IN
 
 # ---------------- Car placement ----------------
 func _place_car_at_road_start() -> void:
@@ -788,26 +796,26 @@ func _set_paused(on: bool) -> void:
 func _terrain_collider(tm: MeshInstance3D) -> void:
 	for c in tm.find_children("*", "StaticBody3D", true, false):
 		c.free() # the imported trimesh is the raw, unlowered ground: an invisible second floor
-	const N := 151 # 150 cells of 20 m, centred on the origin (matches open_world.blend)
+	const N := GRID.x
 	var hd := PackedFloat32Array()
-	hd.resize(N * N)
+	hd.resize(N * GRID.y)
 	for v: Vector3 in tm.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-		hd[roundi((v.z + 1500.0) / 20.0) * N + roundi((v.x + 1500.0) / 20.0)] = v.y
+		hd[roundi((v.z - GRID_AT.y) / 20.0) * N + roundi((v.x + 1500.0) / 20.0)] = v.y
 	# The 20 m cells are coarser than the road cuttings and the bridge gorge, so the heightfield bulged up to 4 m
 	# above the asphalt (invisible bumps at the bridge exit). Keep every cell near the road below the road surface;
 	# the Road/Shoulder/Skirt trimeshes carry the car there.
 	var lowered := PackedByteArray()
-	lowered.resize(N * N)
+	lowered.resize(N * GRID.y)
 	for i in _trk.size():
 		var cx := roundi((_trk[i].x + 1500.0) / 20.0)
-		var cz := roundi((_trk[i].y + 1500.0) / 20.0)
+		var cz := roundi((_trk[i].y - GRID_AT.y) / 20.0)
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
 				var gx := cx + dx
 				var gz := cz + dz
-				if gx < 0 or gz < 0 or gx >= N or gz >= N:
+				if gx < 0 or gz < 0 or gx >= N or gz >= GRID.y:
 					continue
-				var cell := Vector2(gx * 20.0 - 1500.0, gz * 20.0 - 1500.0)
+				var cell := Vector2(gx, gz) * 20.0 + GRID_AT
 				if cell.distance_to(_trk[i]) < 18.0:
 					var k := gz * N + gx
 					var cap := _trk_y[i] - 0.3
@@ -819,7 +827,7 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 		var side := Vector2(_tangent(i).y, -_tangent(i).x)
 		for along in [0.0, 3.0]:
 			for off in [-9.0, -7.0, 7.0, 9.0]:
-				var g: Vector2 = (_trk[i] + _tangent(i) * along + side * off + Vector2(1500, 1500)) / 20.0
+				var g: Vector2 = (_trk[i] + _tangent(i) * along + side * off - GRID_AT) / 20.0
 				var k := int(g.y) * N + int(g.x)
 				var f := g - g.floor()
 				var near := hd[k] + (hd[k + 1] - hd[k]) * f.x + (hd[k + N] - hd[k]) * f.y # plane of each half cell
@@ -838,23 +846,32 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 	for i in vs.size():
 		var c := roundi((vs[i].x + 1500.0) / 20.0)
-		var r := roundi((vs[i].z + 1500.0) / 20.0)
-		if lowered[r * N + c] == 1 and c > 0 and r > 0 and c < N - 1 and r < N - 1:
+		var r := roundi((vs[i].z - GRID_AT.y) / 20.0)
+		if (lowered[r * N + c] == 1 or r == GRID.y - N) and c > 0 and c < N - 1 and r < GRID.y - 1: # the old edge row now has land behind it
 			vs[i].y = hd[r * N + c]
 			ns[i] = Vector3(hd[r * N + c - 1] - hd[r * N + c + 1], 40.0, hd[(r - 1) * N + c] - hd[(r + 1) * N + c]).normalized()
 	arr[Mesh.ARRAY_VERTEX] = vs
 	arr[Mesh.ARRAY_NORMAL] = ns
+	var idx := PackedInt32Array()
+	var old: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	for t in range(0, old.size(), 3):
+		if not city.hole((vs[old[t]] + vs[old[t + 1]] + vs[old[t + 2]]) / 3.0):
+			idx.append_array([old[t], old[t + 1], old[t + 2]])
+	arr[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	mesh.surface_set_material(0, tm.mesh.surface_get_material(0))
 	tm.mesh = mesh
+	city.draw_land(tm.get_parent(), mesh.surface_get_material(0))
+	city.open_tunnel(hd)
 	var hs := HeightMapShape3D.new()
 	hs.map_width = N
-	hs.map_depth = N
+	hs.map_depth = GRID.y
 	hs.map_data = hd
 	var cs := CollisionShape3D.new()
 	cs.shape = hs
 	cs.scale = Vector3(20, 1, 20)
+	cs.position.z = GRID_AT.y + (GRID.y - 1) * 10.0
 	var body := StaticBody3D.new()
 	body.add_child(cs)
 	add_child(body)
@@ -1132,7 +1149,7 @@ func _nearest(p: Vector3) -> Vector2:
 			var d := q.distance_squared_to(_trk[posmod(j, n)])
 			if d < bd:
 				bd = d; best = posmod(j, n)
-		if bd < 90000.0 or (city and City.RECT.has_point(q)): # 300 m: only a teleport needs the full scan
+		if bd < 90000.0 or (city and q.y < -1000.0): # 300 m: only a teleport needs the full scan; north of the valley there is no ring
 			break
 	_hint = best
 	var a := _trk[best]
@@ -1217,7 +1234,7 @@ func _build_guardrails(world: Node) -> void:
 			_rail_piece(body, st, posts, _guard_point(i, face[i] * side), _guard_point(j, face[j] * side), side, not (on_bridge[i] and on_bridge[j]), i % 2 == 0)
 	for run: Array in city.rails():
 		for i in run[0].size() - 1:
-			_rail_piece(body, st, posts, run[0][i], run[0][i + 1], run[1], true, i % 2 == 0)
+			_rail_piece(body, st, posts, run[0][i], run[0][i + 1], run[1], not city.in_tunnel(run[0][i]), i % 2 == 0)
 	st.generate_normals()
 	var steel := StandardMaterial3D.new()
 	steel.albedo_color = Color(0.72, 0.75, 0.78)
@@ -1271,10 +1288,12 @@ func _guard_at(p: Vector3) -> Array:
 	var i := int(near.x) % n
 	var k := fposmod(near.x, 1.0)
 	var f := _tangent(posmod(i - 1, n)).lerp(_tangent(i), clampf(k + 0.5, 0.0, 1.0)).lerp(_tangent((i + 1) % n), clampf(k - 0.5, 0.0, 1.0)).normalized()
-	# A junction is open only to a car that turns into it (over 25 degrees, or slowly). Going straight on, the rail carries
-	# it past: sliding into the gap at 200 km/h it met the far corner head-on.
+	# A junction is open only to a car that turns into it: steers that way below 110 km/h, is over 25 degrees round, does
+	# less than 60 km/h, or is already out in the mouth. Going straight on, the rail carries it past: sliding into the gap at
+	# 200 km/h it met the far corner head-on.
 	var v := car.linear_velocity
-	var turning := absf(v.x * f.y - v.z * f.x) > 0.42 * v.length() or v.length() < 8.0
+	var turning := absf(near.y) > GUARD_OFF - 0.5 or absf(v.x * f.y - v.z * f.x) > 0.42 * v.length() \
+		or v.length() < (30.0 if car.steering * near.y > 0.1 else 17.0)
 	return [Vector3(f.y, 0.0, -f.x), near.y, INF if city.mouth(near.x, near.y) and turning else lerpf(_guard_face[i], _guard_face[(i + 1) % n], k)]
 
 func _guard_point(i: int, off: float) -> Vector3:
@@ -1480,11 +1499,15 @@ func _build_track() -> void:
 			_prop_collider(world, pr[0], pr[1], pr[2]) # thin poles slide the car (rail) instead of stopping it dead
 		_style_world(world)
 		Gfx.style(world, true)
+		for mi: MeshInstance3D in world.find_children("*", "MeshInstance3D", true, false):
+			if mi.visibility_range_end == 0.0:
+				mi.visibility_range_end = 1900.0 # from the city side the mountains hide the valley
 		_ring_mat = Gfx.build_backdrop(self)
 		_build_world_details()
 		_build_signs()
 		_build_guardrails(world)
-		city.build((world.find_child("Road", true, false) as MeshInstance3D).get_active_material(0), (world.find_child("ShoulderL", true, false) as MeshInstance3D).get_active_material(0))
+		city.build((world.find_child("Road", true, false) as MeshInstance3D).get_active_material(0), (world.find_child("ShoulderL", true, false) as MeshInstance3D).get_active_material(0),
+			(world.find_child("Terrain", true, false) as MeshInstance3D).get_active_material(0))
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

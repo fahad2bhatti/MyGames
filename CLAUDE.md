@@ -10,7 +10,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - `scripts/traffic.gd`: valley road ka traffic (truck, rickshaw, cars; models code se). Sirf menu se shuru hui drive mein banta hai, purane physics tests mein nahi.
 - `scripts/weather.gd`: mausam (CLEAR/RAIN/FOG/NIGHT, pause menu ka button) aur headlights. Sirf nazar aur awaaz; tyre grip nahi badalti.
 - `scripts/story.gd`: 6 chapters, goals, save.
-- `scripts/city.gd`: Noorabad city (valley map ke beech): double roads, ghar, park, petrol pump, 2 link roads. `where()` batata hai car city/link/ring par hai. Free drive (`main.roam`) yahin se shuru, baghair gates.
+- `scripts/city.gd`: Noorabad city (shumali maidan, z -3150): double roads, ghar, park, petrol pump; 4-lane highway aur tunnel ring ke sample 229 tak; map ka shumali aadha hissa (`_new_land`). Zameen ka grid `main.GRID` (3 x 6 km) hai, Blender wala map uska janoobi aadha. `where()` batata hai car city/link/ring par hai. Free drive (`main.roam`) yahin se shuru, baghair gates.
 - `scripts/delivery.gd`: delivery missions (`JOBS`), story.gd ka card istemal karta hai; menu se shuru.
 - `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality.
 - `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).

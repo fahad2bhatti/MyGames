@@ -122,6 +122,7 @@ func _process(delta: float) -> void: # runs after main.gd's, which sets the clea
 	_main._env.fog_light_color = look.haze
 	if _main._ring_mat:
 		_main._ring_mat.set_shader_parameter("haze", look.haze)
+	_rain.visible = mode == "RAIN" and not (_main.city and _main.city.in_tunnel(_main.car.global_position))
 	if _rain.visible:
 		_fallen = fmod(_fallen + RAIN_FALL * delta, RAIN_BOX.y)
 		var m: ShaderMaterial = _rain.multimesh.mesh.material
