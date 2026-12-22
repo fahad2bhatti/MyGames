@@ -3,6 +3,7 @@ extends Node3D
 const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
 const City := preload("res://scripts/city.gd")
+const Mountain := preload("res://scripts/mountain.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
@@ -65,6 +66,7 @@ var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
 var city: Node3D            # valley map only
+var mountain: Node3D # the road over JUNOON TOP
 var roam := false          # free drive: starts in the city, no gates and no clock (set by menu.gd)
 var score := 0            # close passes of the traffic this run
 var _close_label: Label
@@ -134,7 +136,7 @@ func _ready() -> void:
 
 	cam.fov = 65.0
 	cam.near = 0.1
-	cam.far = 3500.0 if open_world else 1400.0
+	cam.far = 5000.0 if open_world else 1400.0 # from JUNOON TOP to the mountains at the far end
 	add_child(cam)
 
 	_build_touch_ui()
@@ -499,7 +501,7 @@ func _update_fx(delta: float) -> void:
 		sparks.global_position = car.rail_pos
 
 func _on_dirt(w: VehicleWheel3D) -> bool:
-	if city and city.where(w.get_contact_point()).x >= 0.0: # city or highway: by what the wheel stands on
+	if _place(w.get_contact_point()): # city, highway or mountain road: by what the wheel stands on
 		return car._surface(w.get_contact_body()) < 1.0
 	return absf(_radial_off(w.get_contact_point())) > SH_IN
 
@@ -688,7 +690,7 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		for l: PackedVector2Array in city.map_lines:
+		for l: PackedVector2Array in city.map_lines + [mountain.map_line]:
 			for i in range(0, l.size() - 1, 2):
 				var a := (l[i] - me) * kk
 				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
@@ -839,6 +841,7 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 						lowered[c] = 1
 	var before := hd.duplicate()
 	city.shape(hd, lowered)
+	mountain.shape(hd, lowered)
 	city.clear_props(tm.get_parent(), before, hd)
 	# Draw the same ground the car collides with, or the grass shows through the road.
 	var arr := tm.mesh.surface_get_arrays(0)
@@ -864,6 +867,7 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 	tm.mesh = mesh
 	city.draw_land(tm.get_parent(), mesh.surface_get_material(0))
 	city.open_tunnel(hd)
+	mountain.cut(hd)
 	var hs := HeightMapShape3D.new()
 	hs.map_width = N
 	hs.map_depth = GRID.y
@@ -933,9 +937,10 @@ func close_pass(points: int) -> void: # called by traffic.gd
 func _respawn() -> void: # back onto the nearest road sample, facing along it
 	sfx.one("respawn", -10.0)
 	_off_t = 0.0
-	if city and city.where(car.global_position).x >= 0.0:
-		var to: Array = city.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
-		_set_car(to[0], to[1], 0.0)
+	var on := _place(car.global_position)
+	if on:
+		var to: Array = on.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
+		_set_car(to[0], to[1], 0.0, to[2] if to.size() > 2 else 0.0)
 	else:
 		_put_car(int(_nearest(car.global_position).x) % _trk.size(), -ROAD_HALF * 0.5, 0.0, 0.0)
 	car.gear = 0
@@ -1079,8 +1084,8 @@ func _process(delta: float) -> void:
 			_race_update(delta)
 		else:
 			_lap_update(delta)
-		var w: Vector3 = city.where(car.global_position) if city else Vector3(-1, 0, 0)
-		var o := absf(_radial_off(car.global_position)) if w.x < 0.0 else 0.0
+		var on := _place(car.global_position)
+		var o := 0.0 if on else absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
 			_off_t = _off_t + delta if o > OFF_ROAD else 0.0
 			if Gfx.under_water(car.global_position):
@@ -1090,7 +1095,7 @@ func _process(delta: float) -> void:
 			if _off_t >= OFF_TIME:
 				_respawn()
 		# Safety net on both maps: whatever threw the car off, it never drops into the void.
-		var road_y: float = city.road_y(w) if w.x >= 0.0 else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
+		var road_y: float = on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
@@ -1164,6 +1169,12 @@ func _nearest(p: Vector3) -> Vector2:
 	fw = fw.normalized()
 	return Vector2(best + t, (q - (a + (_trk[(best + 1) % n] - _trk[best]) * t)).dot(Vector2(fw.y, -fw.x)))
 
+# The city (with its highway) or the mountain road if p is there, null on the ring road and the circuit.
+func _place(p: Vector3) -> Node:
+	if mountain and mountain.where(p).x >= 0.0:
+		return mountain
+	return city if city and city.where(p).x >= 0.0 else null
+
 func _radial_off(p: Vector3) -> float:
 	return _nearest(p).y
 
@@ -1232,9 +1243,9 @@ func _build_guardrails(world: Node) -> void:
 			if city.mouth(i + 0.5, side):
 				continue
 			_rail_piece(body, st, posts, _guard_point(i, face[i] * side), _guard_point(j, face[j] * side), side, not (on_bridge[i] and on_bridge[j]), i % 2 == 0)
-	for run: Array in city.rails():
+	for run: Array in mountain.rails(city.rails()):
 		for i in run[0].size() - 1:
-			_rail_piece(body, st, posts, run[0][i], run[0][i + 1], run[1], not city.in_tunnel(run[0][i]), i % 2 == 0)
+			_rail_piece(body, st, posts, run[0][i], run[0][i + 1], run[1], run.size() == 2 and not city.in_tunnel(run[0][i]), i % 2 == 0)
 	st.generate_normals()
 	var steel := StandardMaterial3D.new()
 	steel.albedo_color = Color(0.72, 0.75, 0.78)
@@ -1278,6 +1289,9 @@ func _rail_piece(body: Node, st: SurfaceTool, posts: Array[Transform3D], a: Vect
 
 # [left direction, signed offset from the centreline (+ = left), rail offset] at a world position, blended between samples.
 func _guard_at(p: Vector3) -> Array:
+	var pass_road: Array = mountain.guard(p)
+	if not pass_road.is_empty():
+		return pass_road
 	var n := _trk.size()
 	var w: Vector3 = city.where(p)
 	if w.x >= 0.0 and w.x < City.TOWN:
@@ -1493,6 +1507,10 @@ func _build_track() -> void:
 		city.name = "City"
 		add_child(city)
 		city.plan(self)
+		mountain = Mountain.new()
+		mountain.name = "Mountain"
+		add_child(mountain)
+		mountain.plan(self)
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
 		world.find_child("Posts", true, false).free() # white roadside markers: only obstacles to the player
 		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Town", 0, &"solid"], ["Lamps", 0, &"rail"]]:
@@ -1507,6 +1525,8 @@ func _build_track() -> void:
 		_build_signs()
 		_build_guardrails(world)
 		city.build((world.find_child("Road", true, false) as MeshInstance3D).get_active_material(0), (world.find_child("ShoulderL", true, false) as MeshInstance3D).get_active_material(0),
+			(world.find_child("Terrain", true, false) as MeshInstance3D).get_active_material(0))
+		mountain.build((world.find_child("Road", true, false) as MeshInstance3D).get_active_material(0), (world.find_child("ShoulderL", true, false) as MeshInstance3D).get_active_material(0),
 			(world.find_child("Terrain", true, false) as MeshInstance3D).get_active_material(0))
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()

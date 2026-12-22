@@ -11,6 +11,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - `scripts/weather.gd`: mausam (CLEAR/RAIN/FOG/NIGHT, pause menu ka button) aur headlights. Sirf nazar aur awaaz; tyre grip nahi badalti.
 - `scripts/story.gd`: 6 chapters, goals, save.
 - `scripts/city.gd`: Noorabad city (shumali maidan, z -3150): double roads, ghar, park, petrol pump; 4-lane highway aur tunnel ring ke sample 229 tak; map ka shumali aadha hissa (`_new_land`). Zameen ka grid `main.GRID` (3 x 6 km) hai, Blender wala map uska janoobi aadha. `where()` batata hai car city/link/ring par hai. Free drive (`main.roam`) yahin se shuru, baghair gates.
+- `scripts/mountain.gd`: JUNOON TOP, highway se pahar ki choti (432 m) tak aur doosri taraf neeche, 7.5 km ki sarak: hairpins, chattan, rail, upar parking aur chai ka khokha. Sarak ki line aur pahar ki shakal `scripts/mountain_data.gd` mein hai jo `tools/make_mountain.py` banata hai (haath se mat badlo). Sarak ke paas zameen 5 m ke khaanon ki hai aur apna collider rakhti hai; bara heightfield wahan 250 m neeche utar jata hai, is liye thos zameen phir bhi ek hi hai. `main.gd` pehle isay poochta hai, phir `city.gd` ko.
 - `scripts/delivery.gd`: delivery missions (`JOBS`), story.gd ka card istemal karta hai; menu se shuru.
 - `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality.
 - `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).

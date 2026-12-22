@@ -404,7 +404,8 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 	nz.seed = 7
 	nz.frequency = 0.9
 	nz.fractal_octaves = 5
-	var rows := [[2350.0, -60.0, 0.0], [2600.0, 0.0, 0.55], [2850.0, 0.0, 1.0], [3150.0, 0.0, 0.7], [3300.0, -80.0, 0.0]]
+	# the first row is a plain from under the edge of the map to the foot of these mountains: JUNOON TOP looks down on it
+	var rows := [[1350.0, 30.0, 0.0], [2350.0, -60.0, 0.0], [2600.0, 0.0, 0.55], [2850.0, 0.0, 1.0], [3150.0, 0.0, 0.7], [3300.0, -80.0, 0.0]]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pts := []

@@ -90,6 +90,7 @@ class Link:
 	var way: float           # +1: the ring runs to the left across the junction, -1: to the right
 	var box: Rect2
 	var bore: Vector2        # z of the tunnel's south and north mouth
+	var gaps: Array[float] = [] # where the barrier is open for the mountain road's junctions, m along it
 
 var links: Array[Link] = []
 var map_lines: Array[PackedVector2Array] = [] # for the minimap
@@ -215,6 +216,8 @@ func _rail_off(l: Link, s: float) -> float:
 # line is led aside. No barrier there: the whole road is free.
 func _middle(l: Link, s: float) -> float:
 	var k := minf(s - MERGE, l.length - 15.0 - s) / 30.0
+	for g in l.gaps:
+		k = minf(k, (absf(s - g) - 14.0) / 30.0)
 	return lerpf(-3.0, MIDDLE, minf(k, 1.0)) if k > 0.0 else -_rail_off(l, s)
 
 func in_tunnel(p: Vector3) -> bool:
@@ -329,6 +332,8 @@ func shape(hd: PackedFloat32Array, done: PackedByteArray) -> void:
 
 # The two cells over each tunnel mouth would hang across the road: they are not drawn, _portal() closes the gap.
 func hole(c: Vector3) -> bool:
+	if _main.mountain.covers(c): # drawn there
+		return true
 	for l in links:
 		if absf(c.x - TUNNEL_X) < 20.0 and ((c.z < l.bore.x and c.z > l.bore.x - 20.0) or (c.z > l.bore.y and c.z < l.bore.y + 20.0)):
 			return true
@@ -380,7 +385,7 @@ func draw_land(world: Node, mat: Material) -> void:
 
 # ---------------- Clearing what stood here ----------------
 func _blocked(q: Vector2) -> bool:
-	if RECT.grow(DEPTH + 10.0).has_point(q):
+	if RECT.grow(DEPTH + 10.0).has_point(q) or _main.mountain.close(q):
 		return true
 	for l in links:
 		if l.box.has_point(q):
@@ -668,7 +673,13 @@ func _link_road(k: int, asphalt: Material, gravel: Material) -> void:
 	while s < l.length - 6.0:
 		var e := minf(s + 5.0, l.length - 6.0)
 		var split := s >= MERGE + 25.0 and s < l.length - 45.0
+		var gap := 1000.0
+		for g in l.gaps:
+			gap = minf(gap, absf(s + 2.5 - g))
+		split = split and gap > 44.0
 		for o: float in [-1.0, 1.0]:
+			if gap < 17.0: # the lines stop at the mountain road's junctions
+				break
 			var w0 := (_wide(l, s) - 0.35) * o
 			var w1 := (_wide(l, e) - 0.35) * o
 			_quad(paint, point(l, s, w0) + Vector3.UP * 0.03, point(l, s, w0 + 0.16) + Vector3.UP * 0.03, point(l, e, w1 + 0.16) + Vector3.UP * 0.03, point(l, e, w1) + Vector3.UP * 0.03, Vector3.UP)
@@ -680,7 +691,16 @@ func _link_road(k: int, asphalt: Material, gravel: Material) -> void:
 	_mesh(paint, _colour(Color(0.8, 0.8, 0.72), 0.8), "Highway paint")
 
 	# The barrier in the middle, with a yellow nose at either end.
-	for part: Array in [[MERGE + 30.0, bore.x, 1], [bore.x, bore.y, 2], [bore.y, l.length - 45.0, 1]]:
+	var parts := [[MERGE + 30.0, bore.x, 1], [bore.x, bore.y, 2], [bore.y, l.length - 45.0, 1]]
+	var noses := [[MERGE + 27.0, MERGE + 30.0, MERGE + 27.0, -1.0], [l.length - 45.0, l.length - 42.0, l.length - 42.0, 1.0]]
+	for g in l.gaps:
+		for part: Array in parts:
+			if part[0] < g and g < part[1]:
+				parts.append([g + 44.0, part[1], part[2]])
+				part[1] = g - 44.0
+				break
+		noses.append_array([[g - 44.0, g - 41.0, g - 41.0, 1.0], [g + 41.0, g + 44.0, g + 41.0, -1.0]])
+	for part: Array in parts:
 		var st := _st()
 		_sweep(st, l, part[0], part[1], JERSEY)
 		var mi := _mesh(st, _colour(Color(0.62, 0.61, 0.58)), "Barrier")
@@ -688,7 +708,7 @@ func _link_road(k: int, asphalt: Material, gravel: Material) -> void:
 		mi.create_trimesh_collision() # only a backup: guard() already keeps the car off it
 		mi.get_child(0).add_to_group(&"rail")
 	var nose := _st()
-	for e: Array in [[MERGE + 27.0, MERGE + 30.0, MERGE + 27.0, -1.0], [l.length - 45.0, l.length - 42.0, l.length - 42.0, 1.0]]:
+	for e: Array in noses:
 		_sweep(nose, l, e[0], e[1], JERSEY)
 		var c := []
 		for q: Vector2 in JERSEY:
