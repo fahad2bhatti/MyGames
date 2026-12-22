@@ -38,6 +38,8 @@ const KICK_MAX := 1.5        # m/s: no tyre can change the horizontal velocity b
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
+const DRIFT_HOLD := 0.3      # s of held steering before the tail steps out, so quick taps keep full grip
+const DRIFT_LOSS := 0.4      # share of rear grip a drift car gives up at the start of a slide
 const STEER_TIME := 0.12     # s from straight to full lock: quick, for the sharp bends (the buttons are on/off)
 var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
 var _grip := 1.0            # average of the four
@@ -58,6 +60,7 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	spring = 70.0,         # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road; softer without it
 	steer = 0.45,          # rad, full lock when slow
 	brake = 40.0,
+	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
 const F1 := {model = "res://assets/f1_car.glb", grip_front = 2.2, grip_rear = 2.4, gravel_grip = 0.5, grass_grip = 0.4} # most grip on asphalt, worst off it
 const CARS := [
@@ -67,7 +70,8 @@ const CARS := [
 	{name = "SAPPHIRE", model = "res://assets/car.glb"},
 	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
 		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.6, grip_rear = 1.8, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
-	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325},
+	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
+		mass = 1250.0, force = 5900.0, top_kmh = 250.0, grip_front = 1.7, grip_rear = 1.9, downforce = 2.0, spring = 45.0, drift = 18.0},
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342},
 ]
@@ -80,6 +84,8 @@ static func set_pick(i: int) -> void:
 	var c := ConfigFile.new()
 	c.set_value("car", "i", i % CARS.size())
 	c.save(CAR_FILE)
+var _held := 0.0            # s the steering has been held one way (signed)
+var _loose := 0.0           # 0..1: how far a drift car's rear tyres have let go
 var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
@@ -289,13 +295,18 @@ func _physics_process(delta: float) -> void:
 		steering = 0.0
 		return
 	# Each tyre grips by what it stands on, eased so crossing the asphalt edge never changes its force in one step.
+	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
+	# Weak rear tyres alone just spin the car: give the grip back as the slide nears spec.drift, so it holds there.
+	var slide := rad_to_deg(global_transform.basis.z.angle_to(linear_velocity)) if fv > 8.0 else INF
+	_held = 0.0 if absf(s) < 0.8 else (_held + s * delta if s * _held > 0.0 else s * delta)
+	var fast := clampf((140.0 - fv * 3.6) / 30.0, 0.0, 1.0) # fades out from 110 km/h, none at 140: a slide there leaves the road
+	_loose = move_toward(_loose, fast * clampf(1.0 - slide / spec.drift, 0.0, 1.0) if spec.drift > 0.0 and absf(_held) > DRIFT_HOLD else 0.0, delta * 5.0)
 	_grip = 0.0
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
 			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)
-		w.wheel_friction_slip = (spec.grip_front if w.use_as_steering else spec.grip_rear) * _wheel_grip[w]
+		w.wheel_friction_slip = (spec.grip_front if w.use_as_steering else spec.grip_rear * (1.0 - DRIFT_LOSS * _loose)) * _wheel_grip[w]
 		_grip += _wheel_grip[w] / _hub_y.size()
-	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
 	engine_force = t * spec.force * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * spec.force * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.

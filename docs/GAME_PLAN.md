@@ -116,3 +116,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 - 2026-12-22, 1.2: `CARS` ab named settings hai (`BASE` + har car ka farq). 16/16 PASS, sab numbers pehle jaise. `top_kmh` abhi 400 hai, yani koi had nahi; asli values 1.3 mein.
 - 2026-12-22, 1.3 (jaari): STREET COUPE tayyar: 0-100 3.87 s, top 223 km/h, 17/17 PASS. Springs bhi ab har car ki apni (`spring`). Baqi: JDM DRIFT, MUSCLE GT, WRC RALLY, SAPPHIRE, F1.
 - 2026-12-22, phone feedback: steering 3 dafa tez ki (user RED ARROW chalata hai). Yaw limiter, ghoomne ka wazan aur camera ka lag theek; F1 ki apni grip (2.2/2.4). Ghar thos, jheel se respawn. 17/17 PASS.
+- 2026-12-22, 1.3 (jaari): JDM DRIFT tayyar: 0-100 3.52 s, top 233 km/h. Poora steering 0.3 s daba kar rakho to slide 23-32 deg par rukti hai, chhorne par seedhi (`drift`). 110 km/h se upar slide kam, 140 par band. Baqi: MUSCLE GT, WRC RALLY, SAPPHIRE, F1.

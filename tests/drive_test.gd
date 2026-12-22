@@ -55,6 +55,7 @@ func _run() -> void:
 
 const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); within 10 %
 	"STREET COUPE": [4.0, 220.0],
+	"JDM DRIFT": [3.6, 230.0],
 }
 
 # Measured on a flat asphalt pad high above the map, so hills and bends don't matter.
@@ -67,7 +68,7 @@ func _target_test() -> void:
 	var pad := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	cs.shape = BoxShape3D.new()
-	cs.shape.size = Vector3(50, 2, 8000)
+	cs.shape.size = Vector3(400, 2, 8000)
 	pad.position.y = 999.0
 	pad.add_child(cs)
 	road.add_child(pad)
@@ -84,10 +85,40 @@ func _target_test() -> void:
 			t100 = (f + 1) / 60.0
 	var top := car.linear_velocity.length() * 3.6
 	car.throttle_override = 0.0
+	if car.spec.drift > 0.0:
+		await _drift_test()
 	road.queue_free()
 	var want: Array = TARGETS[car.spec.name]
 	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
 	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
+
+# A drift car must slide while the button is held, hold that angle instead of spinning, and straighten on release.
+func _drift_test() -> void:
+	for kmh: float in [60.0, 90.0, 110.0]:
+		car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1000.5, -3900))
+		car.linear_velocity = Vector3.ZERO
+		car.angular_velocity = Vector3.ZERO
+		car.steer_override = 0.0
+		await _frames(60)
+		car.global_position.z += 20.0 # a jump, so the kick guard accepts the new speed
+		car.linear_velocity = Vector3(0, 0, kmh / 3.6)
+		car.throttle_override = 1.0
+		await _frames(15)
+		car.steer_override = 1.0
+		var most := 0.0
+		for f in 180:
+			main._off_t = 0.0
+			main._cp_t = 60.0
+			await physics_frame
+			most = maxf(most, _slide_deg())
+		car.steer_override = 0.0
+		await _frames(60)
+		var left := _slide_deg()
+		_check("drift from %.0f km/h holds and recovers" % kmh, most > 12.0 and most < 45.0 and left < 5.0, "slide %.0f deg, %.1f deg 1 s after release, %.0f km/h" % [most, left, car.linear_velocity.length() * 3.6])
+	car.throttle_override = 0.0
+
+func _slide_deg() -> float:
+	return rad_to_deg(car.global_transform.basis.z.angle_to(car.linear_velocity))
 
 # Longest straight-ish stretch of the track, so acceleration and braking are measured on flat asphalt.
 func _straight_start() -> int:
