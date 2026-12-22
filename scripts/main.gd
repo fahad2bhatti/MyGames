@@ -256,7 +256,7 @@ void sky() {
 	vec3 d = normalize(EYEDIR);
 	float h = d.y;
 	vec3 col = mix(hor_col, top_col, pow(clamp(h, 0.0, 1.0), 0.45));
-	col = mix(col, gnd_col, (1.0 - smoothstep(-0.12, 0.0, h)));
+	col = mix(col, gnd_col, (1.0 - smoothstep(-0.35, -0.2, h))); // from the peak the far mountains end below the horizon
 	float sd = 0.0;
 	if (LIGHT0_ENABLED) {
 		sd = max(dot(d, LIGHT0_DIRECTION), 0.0);
@@ -690,7 +690,7 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		for l: PackedVector2Array in city.map_lines + [mountain.map_line]:
+		for l: PackedVector2Array in city.map_lines + mountain.map_lines:
 			for i in range(0, l.size() - 1, 2):
 				var a := (l[i] - me) * kk
 				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
@@ -1519,7 +1519,7 @@ func _build_track() -> void:
 		Gfx.style(world, true)
 		for mi: MeshInstance3D in world.find_children("*", "MeshInstance3D", true, false):
 			if mi.visibility_range_end == 0.0:
-				mi.visibility_range_end = 1900.0 # from the city side the mountains hide the valley
+				mi.visibility_range_end = 2600.0 # from the city the mountains hide the valley; JUNOON PEAK looks down on it
 		_ring_mat = Gfx.build_backdrop(self)
 		_build_world_details()
 		_build_signs()

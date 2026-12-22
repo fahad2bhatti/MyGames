@@ -156,6 +156,7 @@ uniform float rough_lo = 0.7;
 uniform float rough_hi = 0.95;
 uniform float bump_amt = 0.2;
 uniform float tri = 0.0;
+uniform float tint = 0.0; // 1: base times the vertex colour
 varying vec3 wp;
 varying vec3 wn;
 
@@ -179,7 +180,7 @@ void fragment() {
 		bb = texture(bump, wp.xz * scale * 3.0).rg;
 	}
 	vec3 big = texture(detail, wp.xz * 0.012).rgb;
-	vec3 col = base * mix(1.0 - vary, 1.0 + vary, d.r) * mix(1.0 - patch_amt, 1.0 + patch_amt, big.g);
+	vec3 col = base * mix(vec3(1.0), COLOR.rgb, tint) * mix(1.0 - vary, 1.0 + vary, d.r) * mix(1.0 - patch_amt, 1.0 + patch_amt, big.g);
 	col += vec3(0.16, 0.155, 0.15) * step(1.0 - speck * 0.3, d.g) * near;
 	if (use_photo > 0.5) {
 		col = mix(col, texture(photo, wp.xz * photo_scale).rgb * mix(0.85, 1.15, big.r), near * 0.9);
@@ -263,6 +264,16 @@ static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, 
 		m.set_shader_parameter("use_photo", 1.0)
 		m.set_shader_parameter("photo_scale", photo_scale)
 	return m
+
+# The roadside gravel's material as earth, coloured by the vertices.
+static func dirt(gravel: Material) -> Material:
+	if gravel is ShaderMaterial:
+		var m := _surface_mat(Color.WHITE, 0.35, 0.4, 0.2, 0.12, 0.85, 1.0, 0.6, false)
+		m.set_shader_parameter("tint", 1.0)
+		return m
+	var plain := StandardMaterial3D.new()
+	plain.vertex_color_use_as_albedo = true
+	return plain
 
 static func _terrain_mat(open_world: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()

@@ -32,7 +32,7 @@ run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd
 run "city" --script res://tests/city_test.gd
-for p in rest north south; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
+for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
 run "guardrails" --script res://tests/barrier_test.gd

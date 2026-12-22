@@ -380,7 +380,7 @@ func draw_land(world: Node, mat: Material) -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = "NorthLand%d" % part
 		mi.mesh = mesh
-		mi.visibility_range_end = 2300.0
+		mi.visibility_range_end = 3300.0 # all of it from JUNOON PEAK
 		world.add_child(mi)
 
 # ---------------- Clearing what stood here ----------------
