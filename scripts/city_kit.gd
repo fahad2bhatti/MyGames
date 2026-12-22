@@ -162,15 +162,6 @@ class Geo: # triangles of one material
 					var front := (v[t[2]] - v[t[0]]).cross(v[t[1]] - v[t[0]]).dot(n[t[0]] + n[t[1]] + n[t[2]]) >= 0.0
 					idx.append(t[0]); idx.append(t[1] if front else t[2]); idx.append(t[2] if front else t[1])
 
-	func add(arr: Array, xf: Transform3D) -> void: # a ready mesh
-		for i: int in arr[Mesh.ARRAY_INDEX]:
-			idx.append(i + v.size())
-		v.append_array(xf * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array))
-		n.append_array(Transform3D(xf.basis, Vector3.ZERO) * (arr[Mesh.ARRAY_NORMAL] as PackedVector3Array))
-		uv.append_array(arr[Mesh.ARRAY_TEX_UV])
-		uv2.append_array(arr[Mesh.ARRAY_TEX_UV2])
-		col.append_array(arr[Mesh.ARRAY_COLOR])
-
 	func mesh(m := ArrayMesh.new()) -> ArrayMesh: # one more surface of m
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
@@ -199,7 +190,7 @@ func geo(mat: String, q: Vector2) -> Geo:
 func commit(mats: Dictionary) -> void:
 	for nm: String in mats:
 		if not nm in ["Water", "Sign"]:
-			light.shine_on(mats[nm][0], 0.04 if nm in ["Road", "Lot"] else 0.0, {"Front": "0.5 * step(0.45, fract(UV2.y))", "Detail": "UV2.x"}.get(nm, "0.0"))
+			light.shine_on(mats[nm][0], 0.04 if nm in ["Road", "Lot"] else 0.0, {"Front": "0.5 * step(0.45, fract(UV2.y))", "Detail": "UV2.x", "Kerb": "UV2.x"}.get(nm, "0.0"))
 	for key: Array in _geo:
 		var mi := MeshInstance3D.new()
 		var m: Array = mats[key[0]]
@@ -220,19 +211,12 @@ func plain(c: Color, rough := 0.9) -> StandardMaterial3D:
 	m.roughness = rough
 	return m
 
-func painted(rough := 0.9, thin := false) -> ShaderMaterial: # takes the colour of the pieces. thin: seen from both sides
+func painted(rough := 0.9) -> ShaderMaterial: # takes the colour of the pieces
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
-	m.shader.code = PAINTED.replace("spatial;", "spatial;\nrender_mode cull_disabled;") if thin else PAINTED
+	m.shader.code = PAINTED
 	m.set_shader_parameter("rough", rough)
 	return m
-
-# For ground that lies on other ground: from far away the depth buffer cannot tell the two apart, so it rises a little there.
-static func lifted(m: ShaderMaterial) -> ShaderMaterial:
-	var out: ShaderMaterial = m.duplicate()
-	out.shader = Shader.new()
-	out.shader.code = m.shader.code.replace("void vertex() {", "void vertex() {\n\tvec3 away = CAMERA_POSITION_WORLD - (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n\tVERTEX.y += dot(away, away) * 1.2e-6;")
-	return out
 
 # A solid body for one kind of surface. car.gd takes the grip from the name of the holder: Road*, Curb* = asphalt, else grass.
 func body(holder: String, group := &"") -> StaticBody3D:

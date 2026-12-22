@@ -309,7 +309,8 @@ static func _palm(g: Kit.Geo) -> void:
 			var w1: float = [0.42, 0.36, 0.04][e]
 			for side: float in [-1.0, 1.0]: # two halves that hang a little: a keel in the middle
 				g.paint(Color(0.24, 0.40, 0.14) if side > 0.0 else Color(0.30, 0.47, 0.17), 0.8)
-				g.quad(p[e], p[e + 1], p[e + 1] + s * w1 * side - Vector3(0, w1 * 0.45, 0), p[e] + s * w0 * side - Vector3(0, w0 * 0.45, 0), Vector3.UP + s * side * 0.3)
+				for up: float in [1.0, -1.0]: # seen from below too
+					g.quad(p[e], p[e + 1], p[e + 1] + s * w1 * side - Vector3(0, w1 * 0.45, 0), p[e] + s * w0 * side - Vector3(0, w0 * 0.45, 0), (Vector3.UP + s * side * 0.3) * up)
 
 # ---------------- Wires ----------------
 # From one pole to the next: 1 long (z), hanging 1 deep in the middle; stretched to fit. NORMAL is the way it runs.

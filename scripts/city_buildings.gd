@@ -16,7 +16,7 @@ func build(main: Node, ground: Dictionary, props: Node3D) -> void: # ground: the
 	_props = props
 	_high = Gfx.high()
 	_rng.seed = 23
-	_part = {"Detail": 150.0, "Sign": 150.0, "Car": 150.0}
+	_part = {"Detail": 150.0, "Sign": 150.0}
 	_walls = body("HouseWalls", &"rail") # a car slides along the fronts instead of stopping dead
 	_walls.collision_layer |= LOOSE
 	for b in Plan.blocks():
@@ -43,7 +43,8 @@ func build(main: Node, ground: Dictionary, props: Node3D) -> void: # ground: the
 	letters = signs.material()
 	_mats = [front, letters, Cars.material()]
 	commit(ground.merged({"Front": [front, 2500.0, true], # as far as JUNOON PEAK; from the valley the mountains hide the city
-		"Sign": [_mats[1], 380.0, false], "Detail": [painted(), 330.0, _high], "Car": [_mats[2], 330.0, false]}, true))
+		"Sign": [_mats[1], 380.0, false], "Detail": [painted(), 330.0, _high]}, true))
+	_draw_parked(_mats[2])
 
 # ---------------- Bazaar ----------------
 # Boards and awnings over the shops along one front; the bays are those of the shader.

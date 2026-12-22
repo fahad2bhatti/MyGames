@@ -12,6 +12,7 @@ uniform sampler2D lamps : source_color, filter_linear, repeat_disable;
 uniform vec3 lamps_from; // corner of the map, at the height of the streets
 uniform vec2 lamps_size;
 uniform float lamps_on = 0.0;
+uniform float lamps_gloss = 0.0;
 vec3 lamplight(vec3 p, vec3 n) { // on a place in the world: all of it on the ground, less on a wall, none above the lamps
 	if (lamps_on < 0.5) {
 		return vec3(0.0);
@@ -41,6 +42,7 @@ var _real := OmniLight3D.new()
 var _shiny := {} # paint of the car -> how metallic it is by day; at night there is nothing bright for metal to mirror
 var _out := []  # those of them that lie on the ground
 var _users: Array[ShaderMaterial] = []
+var _shaders := {} # code -> shader. Every different one is a wait of its own when the game is started for the first time
 var _stamps := {}
 var _afar: MeshInstance3D
 var _map: Image
@@ -75,15 +77,20 @@ func _physics_process(_delta: float) -> void:
 	_real.position = _real.position.lerp(p + back + Vector3(from.x * 3.0, 4.0, from.y * 3.0), 0.5)
 	_real.light_color = _real.light_color.lerp(all, 0.2)
 
-# m must have a shader of its own, with fragment() last. gloss: asphalt is so dark that only its shine shows the light.
+# fragment() must come last in the shader of m. gloss: asphalt is so dark that only its shine shows the light.
 # flood: how much it is lit from below, in the language of shaders
 func shine_on(m: ShaderMaterial, gloss := 0.0, flood := "0.0") -> void:
 	if m in _users:
 		return
 	var code := m.shader.code
 	var end := code.rfind("}")
-	m.shader.code = code.substr(0, end).replace("void fragment() {", CODE + "void fragment() {") \
-			+ "\tvec3 facing = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;\n\tEMISSION += (ALBEDO + %.3f) * lamplight((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, facing) + ALBEDO * %s * floodlight(facing);\n}\n" % [gloss, flood]
+	code = code.substr(0, end).replace("void fragment() {", CODE + "void fragment() {") \
+			+ "\tvec3 facing = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;\n\tEMISSION += (ALBEDO + lamps_gloss) * lamplight((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, facing) + ALBEDO * %s * floodlight(facing);\n}\n" % flood
+	if not _shaders.has(code):
+		_shaders[code] = Shader.new()
+		_shaders[code].code = code
+	m.shader = _shaders[code]
+	m.set_shader_parameter("lamps_gloss", gloss)
 	m.set_shader_parameter("lamps_from", position + Vector3(AREA.position.x, 0, AREA.position.y))
 	m.set_shader_parameter("lamps_size", AREA.size)
 	_users.append(m)

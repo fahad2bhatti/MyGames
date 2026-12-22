@@ -5,6 +5,7 @@ extends "res://scripts/city_kit.gd"
 
 const Signs := preload("res://scripts/city_signs.gd")
 const Cars := preload("res://scripts/city_cars.gd")
+const Traffic := preload("res://scripts/city_traffic.gd")
 enum {PLAIN, ROOMS, SHOP, GLASS, ARCH, SHEET} # kinds of wall, in the order of the shader
 const BRICK := 0.25 # finish of a wall, added to the number of the house
 const FLOODLIT := 0.5
@@ -181,7 +182,7 @@ class Frame: # one end of a plot, and the way along its street
 
 var signs := Signs.new()
 var letters: ShaderMaterial # draws them
-var _cars := {} # [kind, paint] -> arrays of the painted model
+var _yards := {} # [kind, part of town] -> [[where a car stands, its paint]]
 var _props: Node3D
 var _walls: StaticBody3D
 var _rng := RandomNumberGenerator.new()
@@ -440,16 +441,31 @@ func _bush(q: Vector2, r: float) -> void:
 	geo("Detail", q).blob(up(q, Plan.KERB + r * 0.6), r, 0.85, GREENS[0], GREENS[1], _rng, 6, 3)
 
 func _parked(kind: String, q: Vector2, d: Vector2, paint: Color) -> void: # ...nor here
-	var key := [kind, paint]
-	if not _cars.has(key):
-		var arr := Cars.model(kind).surface_get_arrays(0)
-		var col: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-		for k in col.size():
-			if col[k].a < 0.5:
-				col[k] = Color(col[k].r * paint.r, col[k].g * paint.g, col[k].b * paint.b)
-		arr[Mesh.ARRAY_COLOR] = col
-		_cars[key] = arr
-	geo("Car", q).add(_cars[key], Transform3D(Basis(Vector3(d.y, 0, -d.x), Vector3.UP, up(d)), up(q, Plan.KERB)))
+	_yards.get_or_add([kind, Vector2i((q / 75.0).floor())], []).append([Transform3D(Basis(Vector3(d.y, 0, -d.x), Vector3.UP, up(d)), up(q, Plan.KERB)), Color(paint, 0.0)])
+
+func _draw_parked(paint: ShaderMaterial) -> void: # the whole model near by, a few boxes farther away
+	light.shine_on(paint)
+	var models := {}
+	for key: Array in _yards:
+		var kind: String = key[0]
+		if not models.has(kind):
+			models[kind] = [Cars.model(kind), Cars.simple(kind, Traffic.TOWN[kind].size, Traffic.TOWN[kind].lamps)]
+		for k in 2:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = models[kind][k]
+			mm.instance_count = _yards[key].size()
+			for i in mm.instance_count:
+				mm.set_instance_transform(i, _yards[key][i][0])
+				mm.set_instance_custom_data(i, _yards[key][i][1])
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			mi.material_override = paint
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_begin = [0.0, 115.0][k]
+			mi.visibility_range_end = [115.0, 380.0][k]
+			add_child(mi)
 
 func _posts(at: Array, r: float, y0: float, y1: float, c: Color) -> void:
 	for q: Vector2 in at:

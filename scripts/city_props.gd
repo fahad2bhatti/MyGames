@@ -56,7 +56,6 @@ var _down: Array[Thing] = []
 var _was := Vector3.INF
 var _night: Array[Node3D] = []
 var _paint := painted(0.7)
-var _leaf := painted(0.7, true)
 var _rng := RandomNumberGenerator.new()
 
 func build(main: Node, letters: Signs) -> void:
@@ -229,7 +228,7 @@ func _crossings() -> void:
 func _model(kind: String) -> Mesh:
 	if not _meshes.has(kind):
 		var m := Things.model(kind, signs)
-		m.surface_set_material(0, _leaf if kind == "palm" else _paint)
+		m.surface_set_material(0, _paint)
 		_meshes[kind] = m
 	return _meshes[kind]
 
@@ -243,8 +242,7 @@ func draw(letters: Material) -> void: # once everything stands; letters: what dr
 	var bulb := QuadMesh.new()
 	bulb.size = Vector2(1.6, 1.6)
 	bulb.material = _glow()
-	light.shine_on(_paint)
-	light.shine_on(_leaf)
+	light.shine_on(_paint, 0.0, "UV2.x")
 	for key: Array in lots:
 		var lot: Array[Thing] = lots[key]
 		var far: float = lot[0].spec.far * (1.0 if _high else 0.6)
