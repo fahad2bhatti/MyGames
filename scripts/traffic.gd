@@ -14,10 +14,10 @@ const CAR_WIDE := 2.2
 const CLOSE := 1.4      # m between the two bodies that counts as a close pass (staying in your own lane never does)
 const CLOSE_KMH := 60.0 # slower than this is no feat
 const LAYER := 2       # the player's car is on 4, so moving traffic touches only it and not the road mesh
-const KINDS := {       # w, h, l in m; speed range in m/s
-	truck = {size = Vector3(2.3, 3.1, 6.6), mass = 5000.0, speed = [11.0, 15.0], paint = [Color(0.75, 0.1, 0.08), Color(0.05, 0.3, 0.55), Color(0.05, 0.42, 0.25)]},
-	rickshaw = {size = Vector3(1.3, 1.75, 2.7), mass = 420.0, speed = [8.0, 11.0], paint = [Color(0.1, 0.5, 0.2), Color(0.1, 0.35, 0.65)]},
-	car = {size = Vector3(1.7, 1.45, 4.1), mass = 1050.0, speed = [15.0, 21.0], paint = [Color(0.85, 0.85, 0.82), Color(0.45, 0.47, 0.5), Color(0.55, 0.08, 0.08), Color(0.12, 0.2, 0.4)]},
+const KINDS := {       # w, h, l in m; speed range in m/s; lamps: x, y, z of the front and the tail lamp, x = 0: a single one
+	truck = {size = Vector3(2.3, 3.1, 6.6), mass = 5000.0, speed = [11.0, 15.0], lamps = [Vector3(0.8, 1.0, 3.34), Vector3(0.95, 0.6, -3.34)], paint = [Color(0.75, 0.1, 0.08), Color(0.05, 0.3, 0.55), Color(0.05, 0.42, 0.25)]},
+	rickshaw = {size = Vector3(1.3, 1.75, 2.7), mass = 420.0, speed = [8.0, 11.0], lamps = [Vector3(0.0, 0.82, 1.24), Vector3(0.52, 0.67, -1.38)], paint = [Color(0.1, 0.5, 0.2), Color(0.1, 0.35, 0.65)]},
+	car = {size = Vector3(1.7, 1.45, 4.1), mass = 1050.0, speed = [15.0, 21.0], lamps = [Vector3(0.62, 0.6, 2.1), Vector3(0.64, 0.61, -2.1)], paint = [Color(0.85, 0.85, 0.82), Color(0.45, 0.47, 0.5), Color(0.55, 0.08, 0.08), Color(0.12, 0.2, 0.4)]},
 }
 const ORDER := ["truck", "car", "rickshaw", "car"]
 const DARK := Color(0.05, 0.05, 0.06)
@@ -71,7 +71,7 @@ func _ready() -> void:
 			meshes[[v.kind, paint]] = _model(v.kind, paint)
 		v.body = _make_body(k, meshes[[v.kind, paint]])
 		if not meshes.has(v.kind):
-			meshes[v.kind] = _glow(v.kind)
+			meshes[v.kind] = _glow(k.lamps)
 		v.glow = MeshInstance3D.new()
 		v.glow.mesh = meshes[v.kind]
 		v.glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -241,12 +241,7 @@ func _block(st: SurfaceTool, at: Vector3, size: Vector3, col: Color, top := Vect
 			st.add_vertex(c[f[i]])
 
 # Soft additive quads just off the lamps; cheaper than real lights and still readable a long way off.
-func _glow(kind: String) -> ArrayMesh:
-	var lamps: Array = { # x, y, z of the front lamp, then of the tail lamp; x = 0: a single one
-		"truck": [Vector3(0.8, 1.0, 3.34), Vector3(0.95, 0.6, -3.34)],
-		"rickshaw": [Vector3(0.0, 0.82, 1.24), Vector3(0.52, 0.67, -1.38)],
-		"car": [Vector3(0.62, 0.6, 2.1), Vector3(0.64, 0.61, -2.1)],
-	}[kind]
+func _glow(lamps: Array) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for p: Vector3 in lamps:

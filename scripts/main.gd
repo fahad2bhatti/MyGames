@@ -149,6 +149,7 @@ func _ready() -> void:
 		menu.setup(self)
 		if open_world:
 			add_child(Traffic.new())
+			city.traffic()
 	else:
 		story = Story.new()
 		add_child(story)

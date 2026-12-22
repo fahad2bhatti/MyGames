@@ -1,0 +1,197 @@
+extends SceneTree
+# Traffic in the city: nobody touches anybody or runs a red light, a car left in a lane is driven round, a crash shares out
+# the speed by weight, a light knock is no reason to stay there, and nobody appears next to a respawned player.
+#   godot --headless --fixed-fps 60 --path . --script res://tests/city_traffic_test.gd [-- flow|crash]
+const Kit := preload("res://scripts/city_kit.gd")
+const Signals := preload("res://scripts/city_signals.gd")
+var main: Node
+var car: RigidBody3D
+var traffic: Node3D
+var ok := true
+
+func _initialize() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("map", "name", "open")
+	cfg.save("user://map.cfg")
+	main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	_run.call_deferred()
+
+func _check(name: String, good: bool, info: String) -> void:
+	print(("  ok   " if good else "  FAIL ") + name + ": " + info)
+	ok = ok and good
+
+func _frames(n: int) -> void:
+	for i in n:
+		main._cp_t = 60.0
+		await physics_frame
+
+func _put(x: float, z: float, way: Vector2, speed := 0.0) -> void:
+	main._set_car(traffic.global_position + Vector3(x, 0, z), way, speed)
+	car.gear = 0
+
+func _run() -> void:
+	await process_frame
+	main.story.queue_free()
+	main.story = null
+	paused = false
+	car = main.car
+	traffic = main.city.traffic()
+	traffic._rng.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 7
+	var parts := OS.get_cmdline_user_args()
+	if parts.is_empty() or "flow" in parts:
+		await _flow("on the avenue by the chowk", 155, -307, Vector2.RIGHT, true) # on the wrong side: they come towards him
+		await _flow("in a street", -218.7, -500, Vector2.UP, false)
+		await _respawn()
+	if parts.is_empty() or "crash" in parts:
+		await _crash()
+		await _queue()
+	print("PASS" if ok else "FAIL")
+	quit()
+
+# The player stands in a lane for 45 s.
+func _flow(name: String, x: float, z: float, way: Vector2, past: bool) -> void:
+	_put(x, z, way)
+	await _frames(2)
+	var from := {}
+	var touching := 0
+	var red := 0
+	var across := 0
+	var gone := 0.0
+	var passed := 0
+	for f in 2700:
+		await _frames(1)
+		for v in traffic.vehicles:
+			if v.lane == null:
+				continue
+			gone += v.speed / 60.0
+			var over: bool = v.lane.lit and v.s + v.half > v.lane.length # its nose is past the stop line
+			if over and from.get(v) != v.lane:
+				across += 1
+				red += int(traffic._signals.state(v.lane.at, absf(v.lane.heading().x) > 0.5) in [Signals.RED, Signals.READY_])
+				from[v] = v.lane
+			elif not over:
+				from.erase(v)
+			var d: Vector3 = v.body.global_position - car.global_position
+			passed += int(absf(d.dot(car.global_basis.z)) < v.speed / 120.0 and absf(d.dot(car.global_basis.x)) < 4.5 and absf(v.body.global_basis.z.dot(car.global_basis.z)) > 0.9 and absf(d.dot(car.global_basis.x)) > 1.5)
+		if f % 5 == 0:
+			for i in traffic.vehicles.size():
+				for j in i:
+					touching += int(_touch(traffic.vehicles[i], traffic.vehicles[j]))
+	var n: int = traffic.vehicles.filter(func(v) -> bool: return v.lane != null).size()
+	var kmh := gone / 45.0 / n * 3.6
+	_check(name, touching == 0 and red == 0 and across > 20 and kmh > 12.0 and n > 40, "%d vehicles, %.0f km/h on average, %d touch; %d crossed at a light, %d of them at red" % [n, kmh, touching, across, red])
+	if past:
+		_check("they drive round the player", passed > 2 and car.linear_velocity.length() < 0.1, "%d passed in the next lane" % passed)
+
+func _touch(v, o) -> bool:
+	if v.lane == null or o.lane == null or absf(v.body.position.y - o.body.position.y) > 2.0:
+		return false
+	var d := Vector2(o.body.position.x - v.body.position.x, o.body.position.z - v.body.position.z)
+	if d.length_squared() > 100.0:
+		return false
+	var z := Vector2(v.body.basis.z.x, v.body.basis.z.z)
+	var p := Vector2(o.body.basis.z.x, o.body.basis.z.z)
+	for n: Vector2 in [z, z.orthogonal(), p, p.orthogonal()]:
+		if absf(d.dot(n)) > v.wide * 0.5 * absf(z.cross(n)) + v.half * absf(z.dot(n)) + o.wide * 0.5 * absf(p.cross(n)) + o.half * absf(p.dot(n)):
+			return false
+	return true
+
+func _respawn() -> void:
+	var least := INF
+	for i in 6:
+		_put(-370.0 + 150.0 * i, -440.0, Vector2.DOWN)
+		await _frames(2)
+		for v in traffic.vehicles:
+			least = minf(least, v.body.global_position.distance_to(car.global_position))
+		await _frames(60)
+	_check("nobody appears next to the player", least > 25.0, "nearest %.0f m" % least)
+	main._put_car(200, -3.0, 0.0, 0.0) # in the valley
+	await _frames(3)
+	_check("asleep while the player is elsewhere", not traffic.visible and not traffic.vehicles[0].body.is_inside_tree() or traffic.vehicles[0].body.process_mode == Node.PROCESS_MODE_DISABLED, "")
+
+# An empty avenue with some vehicles standing one behind the other, the last one `room` m in front of the player.
+func _line(kinds: Array, room: float, speed: float, aside := 0.0) -> Array:
+	_put(255, -293, Vector2.RIGHT)
+	await _frames(3)
+	var lane = null
+	for l in traffic.lanes:
+		if l.kind == "A" and l.off == 7.0 and l.at == Vector2i(6, 3) and l.heading().x > 0.5:
+			lane = l
+	var row := []
+	for v in traffic.vehicles:
+		traffic._leave(v)
+		v.hit = false
+		v.body.position = Vector3(0, -2, 0)
+	var x := 335.0
+	for kind: String in kinds:
+		for v in traffic.vehicles:
+			if v.kind == kind and not v in row:
+				row.append(v)
+				x -= v.half
+				traffic._enter(v, Vector2(9e9, 0), 0.0, false) # a clean start; there is no room so far out
+				v.speed = 0.0
+				v.want = 0.0
+				v.cruise = 0.0
+				traffic._onto(v, lane, x - lane.pts[0].x, 0.0, 0.0)
+				v.over = 0.0
+				traffic._place(v)
+				x -= v.half + 1.8
+				break
+	_put(x + 1.8 - 2.75 - room, -293 + aside, Vector2.RIGHT, speed)
+	traffic._prev_p = car.global_position
+	return row
+
+func _alone(row: Array, n: int) -> void: # nobody else comes by
+	for i in n:
+		await _frames(1)
+		for v in traffic.vehicles:
+			if v.lane and not v in row:
+				traffic._leave(v)
+				v.body.position = Vector3(0, -2, 0)
+
+func _crash() -> void:
+	for c: Array in [["rickshaw", 0.0], ["sedan", 0.0], ["sedan", 1.1], ["bus", 0.0]]:
+		var row: Array = await _line([c[0]], 6.0, 100.0 / 3.6, c[1])
+		var v = row[0]
+		var before := 0.0
+		var top := car.global_position.y
+		for i in 60:
+			before = car.linear_velocity.x
+			await _alone(row, 1)
+			if v.hit:
+				break
+		var after := car.linear_velocity.x
+		var other: float = v.body.linear_velocity.x
+		var spin := absf(v.body.angular_velocity.y)
+		var push := car.mass * before
+		var kept: float = car.mass * after + v.body.mass * other
+		for i in 120:
+			await _alone(row, 1)
+			top = maxf(top, car.global_position.y)
+		_check("100 km/h into a standing %s%s" % [c[0], " off centre" if c[1] else ""], v.hit and absf(kept - push) < push * 0.03 and after < before * 0.85 and other > after * 0.85 and top < traffic.global_position.y + 0.9 \
+				and (spin > 0.5) == (c[1] > 0.0), "%.0f to %.0f km/h, the other to %.0f; momentum %+.1f %%, top %.2f m" % [before * 3.6, after * 3.6, other * 3.6, (kept / push - 1.0) * 100.0, top - traffic.global_position.y])
+	var row: Array = await _line(["van"], 1.0, 4.0) # a light knock
+	row[0].cruise = 0.9
+	row[0].want = 0.0
+	var knocked := false
+	var back := 0
+	for i in 600:
+		await _alone(row, 1)
+		knocked = knocked or row[0].hit
+		if knocked and not row[0].hit:
+			back += 1
+	_check("drives on after a light knock", knocked and back > 100 and row[0].body.global_position.x > car.global_position.x + 10.0, "%.0f m ahead after 10 s" % (row[0].body.global_position.x - car.global_position.x))
+
+func _queue() -> void: # the blow goes through a queue
+	var row: Array = await _line(["car", "van", "sedan", "car"], 6.0, 33.3)
+	await _alone(row, 60)
+	var kmh := row.map(func(v) -> float: return v.body.linear_velocity.x * 3.6)
+	await _alone(row, 300)
+	var low: float = row.map(func(v) -> float: return v.body.position.y).min()
+	_check("120 km/h into a queue of four", row.all(func(v) -> bool: return v.hit or v.held < 3.0) and low > -0.2 and car.linear_velocity.length() < 1.0, "after 1 s they do %s km/h, lowest %.2f m" % [kmh.map(func(k: float) -> int: return roundi(k)), low])
+	for i in row.size():
+		for j in i:
+			var gap: float = row[i].body.position.distance_to(row[j].body.position)
+			if gap < 2.0:
+				_check("no two in the same place", false, "%.1f m" % gap)

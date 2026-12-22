@@ -40,6 +40,9 @@ func state(c: Vector2i, along_x: bool) -> int:
 		return AMBER
 	return READY_ if t >= HALF_TURN * 2.0 - READY else RED
 
+func to_red(c: Vector2i, along_x: bool) -> float: # s of green and yellow left; below 0 it is red
+	return GREEN + YELLOW - fposmod(clock + ahead(c, along_x), HALF_TURN * 2.0)
+
 static func ahead(c: Vector2i, along_x: bool) -> float: # neighbours are out of step, so the whole town is never red at once
 	return fposmod(c.x * 9.0 + c.y * 14.0, HALF_TURN * 2.0) + (HALF_TURN if along_x else 0.0)
 

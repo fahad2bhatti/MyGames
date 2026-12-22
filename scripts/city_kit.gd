@@ -217,3 +217,27 @@ static func circle(at: Vector2, r: float, sides := 24) -> PackedVector2Array:
 
 static func corners(r: Rect2) -> PackedVector2Array:
 	return [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+
+# Will box b run into box a within dt? from: the middle of b seen from a's; go: how fast b moves, seen from a; za, zb: where
+# they point; ha, hb: half width and half length. Returns the direction in which a pushes b away, or zero.
+static func sweep(from: Vector2, go: Vector2, za: Vector2, ha: Vector2, zb: Vector2, hb: Vector2, dt: float) -> Vector2:
+	var best := Vector2.ZERO
+	var last := -INF # of all the directions they have to close in, the last one is where they touch
+	for n: Vector2 in [za, za.orthogonal(), zb, zb.orthogonal()]:
+		var d := from.dot(n)
+		if d < 0.0:
+			d = -d
+			n = -n
+		var reach := ha.x * absf(za.cross(n)) + ha.y * absf(za.dot(n)) + hb.x * absf(zb.cross(n)) + hb.y * absf(zb.dot(n))
+		var closing := -go.dot(n)
+		if closing < 0.01:
+			if d > reach:
+				return Vector2.ZERO
+			continue
+		var t := (d - reach) / closing
+		if t > dt:
+			return Vector2.ZERO
+		if t > last:
+			last = t
+			best = n
+	return best

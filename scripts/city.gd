@@ -7,6 +7,7 @@ extends Node3D
 const Plan := preload("res://scripts/city_plan.gd")
 const Roads := preload("res://scripts/city_roads.gd")
 const Props := preload("res://scripts/city_props.gd")
+const CityTraffic := preload("res://scripts/city_traffic.gd")
 const MID := Plan.MID
 const Y := Plan.Y
 const HALF := 8.0   # centreline to kerb of the outermost streets
@@ -506,6 +507,13 @@ func build(asphalt: Material, gravel: Material, grass: Material) -> void:
 		_link_road(k, asphalt, gravel)
 		_tunnel(k, grass)
 	_forest()
+
+func traffic() -> CityTraffic: # only for drives started from the menu, like the traffic of the valley road
+	var t := CityTraffic.new()
+	t.name = "Traffic"
+	t.position = _roads.position
+	add_child(t)
+	return t
 
 func set_headlights(on: bool) -> void: # called by weather.gd
 	_facade.set_shader_parameter("night", 1.0 if on else 0.0)
