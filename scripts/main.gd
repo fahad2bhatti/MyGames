@@ -61,6 +61,8 @@ var speed_fx: ColorRect
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
+var score := 0            # close passes of the traffic this run
+var _close_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
@@ -619,6 +621,13 @@ func _build_touch_ui() -> void:
 	_off_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_off_label.visible = false
 	ui.add_child(_off_label)
+	_close_label = _hud_label(0.045, HORIZONTAL_ALIGNMENT_RIGHT)
+	_close_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
+	_close_label.size = Vector2(_ui_size.x * 0.3, _ui_size.y * 0.07)
+	_close_label.position = Vector2(_ui_size.x * 0.685, _ui_size.y * 0.25) # right edge, between CHASE and GAS: the road stays clear
+	_close_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_close_label.modulate.a = 0.0
+	ui.add_child(_close_label)
 	var cf := ConfigFile.new()
 	if cf.load(BEST_FILE) == OK:
 		_best_lap = cf.get_value("lap", "best", -1.0)
@@ -840,9 +849,10 @@ func _move_gate() -> void:
 func _race_update(delta: float) -> void:
 	lap_label.visible = true
 	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
+	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
 	if _cp_over > 0.0:
 		_cp_over -= delta
-		lap_label.text = "TIME UP!  %d gates" % (_cp_next - 1)
+		lap_label.text = "TIME UP!  %d gates   SCORE %d" % [_cp_next - 1, score]
 		if _cp_over <= 0.0:
 			_restart()
 		return
@@ -864,7 +874,15 @@ func _race_update(delta: float) -> void:
 		_cp_over = 4.0
 		sfx.one("time_up")
 	_cp_flash = maxf(_cp_flash - delta, 0.0)
-	lap_label.text = ("+%ds  " % int(CP_TIME) if _cp_flash > 0.0 else "") + "GATE %d   TIME %d" % [_cp_next, ceili(_cp_t)]
+	lap_label.text = ("+%ds  " % int(CP_TIME) if _cp_flash > 0.0 else "") + "GATE %d   TIME %d   SCORE %d" % [_cp_next, ceili(_cp_t), score]
+
+func close_pass(points: int) -> void: # called by traffic.gd
+	if _cp_over > 0.0:
+		return
+	score += points
+	_close_label.text = "CLOSE!  +%d" % points
+	_close_label.modulate.a = 1.5 # half a second solid, then fades
+	sfx.one("close", -12.0)
 
 func _respawn() -> void: # back onto the nearest road sample, facing along it
 	sfx.one("respawn", -10.0)
@@ -874,6 +892,7 @@ func _respawn() -> void: # back onto the nearest road sample, facing along it
 	_cam_ready = false
 
 func _restart() -> void:
+	score = 0; _close_label.modulate.a = 0.0
 	_cp_next = 1; _cp_t = 60.0; _cp_run = false; _cp_over = 0.0; _cp_flash = 0.0
 	if open_world:
 		_move_gate()

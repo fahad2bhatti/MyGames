@@ -39,6 +39,7 @@ func _run() -> void:
 	await _flow()
 	await _respawns()
 	await _crashes()
+	await _passes()
 	await _gates()
 	print("PASS" if ok else "FAIL")
 	quit()
@@ -120,6 +121,37 @@ func _crashes() -> void:
 					"hit %s at %d km/h, highest %.1f m, off centre %.1f m, upright %.2f, drove on %.0f m, vehicle at most %.1f m under the road" % [v.hit, before * 3.6, top, off, up, drove, sunk])
 	car.throttle_override = 0.0
 
+# Past one vehicle at a set sideways distance: only close and fast scores, oncoming double, a crash nothing.
+func _passes() -> void:
+	var got := {}
+	for c: Array in [["close", 1.0, 0.7, 120.0], ["oncoming", -1.0, 0.7, 120.0], ["wider", 1.0, 1.3, 120.0], ["own lane", -1.0, 3.0, 120.0], ["slow", -1.0, 0.7, 40.0], ["crash", 1.0, -1.5, 120.0]]:
+		var v = traffic.vehicles.filter(func(x) -> bool: return x.kind == "car" and x.dir == c[1])[0]
+		main._put_car(100, 0.0, 0.0, 0.0)
+		await _frames(1)
+		traffic._respawn(v, 400.0)
+		var lane: float = v.off + ((v.wide + traffic.CAR_WIDE) * 0.5 + c[2]) * c[1] # towards the middle of the road
+		main._put_car(200, lane, 0.0, c[3] / 3.6)
+		await _frames(2)
+		for i in traffic.vehicles.size():
+			traffic.vehicles[i].u = 200.0 - (100.0 + 28.0 * i) / traffic._step
+		v.u = 200.0 + (30.0 if c[1] > 0.0 else 60.0) / traffic._step
+		v.speed = 10.0
+		v.cruise = 10.0
+		main.score = 0
+		for f in 300:
+			var near: Vector2 = main._nearest(car.global_position)
+			_steer(near, v.off + ((v.wide + traffic.CAR_WIDE) * 0.5 + c[2]) * c[1] if not v.hit else lane)
+			car.throttle_override = 1.0 if car.linear_velocity.length() * 3.6 < c[3] else 0.0
+			await _frames(1)
+			if traffic._ahead(near.x, v.u) < -12.0:
+				break
+		got[c[0]] = main.score
+	car.throttle_override = 0.0
+	_check("close passes score", got.close > 0 and got.oncoming > got.close * 1.5 and got.wider < got.close and got["own lane"] == 0 and got.slow == 0 and got.crash == 0, str(got))
+	main.score = 50
+	main._restart()
+	_check("restart clears the score", main.score == 0, str(main.score))
+
 func _steer(near: Vector2, lane: float) -> void:
 	var v := car.linear_velocity.length()
 	var look := clampf(v * 0.5, 9.0, 25.0)
@@ -129,18 +161,23 @@ func _steer(near: Vector2, lane: float) -> void:
 	var turn := car.global_transform.basis.z.signed_angle_to(to, Vector3.UP)
 	car.steer_override = clampf(atan(6.2 * sin(turn) / to.length()) / car.steer_lock, -1.0, 1.0)
 
-# Autopilot that moves to whichever lane is free and brakes when none is.
 func _gates() -> void:
 	main._restart()
+	var r: Array = await _autopilot(func() -> bool: return main._cp_next > 10 or main._cp_over > 0.0, func() -> float: return main._cp_t)
+	_check("%s clears 10 gates through traffic" % car.spec.name, main._cp_next > 10, "%d gates in %.0f s, least time left %.0f s, touched %d vehicles, score %d" % [main._cp_next - 1, r[0], r[1], hits, main.score])
+
+# Drives until done.call(), moving to whichever lane is free and braking when none is. left_m: m to a place to stop at.
+# Returns [seconds driven, least time left].
+func _autopilot(done: Callable, clock_now: Callable, left_m := Callable()) -> Array:
 	hits = 0
 	var n: int = main._trk.size()
 	var lane := -3.0
 	var t := 0
 	var clock := INF
 	var stuck := 0
-	while main._cp_next <= 10 and main._cp_over <= 0.0 and t < 60 * 260:
+	while not done.call() and t < 60 * 260:
 		t += 1
-		clock = minf(clock, main._cp_t)
+		clock = minf(clock, clock_now.call())
 		var near: Vector2 = main._nearest(car.global_position)
 		var v := car.linear_velocity.length()
 		var room := {}
@@ -163,6 +200,8 @@ func _gates() -> void:
 			j += 1
 		if room[lane] < 200.0:
 			vmax = minf(vmax, sqrt(18.0 * room[lane]) + 6.0)
+		if left_m.is_valid():
+			vmax = minf(vmax, sqrt(10.0 * maxf(left_m.call(), 0.0)))
 		car.brake_override = clampf((v - vmax) / 6.0, 0.25, 1.0) if v > vmax + 1.0 else 0.0
 		car.throttle_override = 0.0 if v > vmax + 1.0 else (1.0 if v < vmax - 1.0 else 0.3)
 		stuck = stuck + 1 if v < 1.0 or stuck > 60 else 0 # a second at a standstill: back off for two, as a player would
@@ -173,4 +212,4 @@ func _gates() -> void:
 		elif stuck >= 180:
 			stuck = 0
 		await physics_frame
-	_check("%s clears 10 gates through traffic" % car.spec.name, main._cp_next > 10, "%d gates in %.0f s, least time left %.0f s, touched %d vehicles" % [main._cp_next - 1, t / 60.0, clock, hits])
+	return [t / 60.0, clock]

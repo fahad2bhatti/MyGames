@@ -11,6 +11,8 @@ const LANE := 3.0      # m from the centreline; the player's direction keeps rig
 const CLEAR := 90.0    # m kept empty round the player at the start and after a respawn
 const CAR_HALF := 2.75 # the player's collision hull
 const CAR_WIDE := 2.2
+const CLOSE := 1.4      # m between the two bodies that counts as a close pass (staying in your own lane never does)
+const CLOSE_KMH := 60.0 # slower than this is no feat
 const LAYER := 2       # the player's car is on 4, so moving traffic touches only it and not the road mesh
 const KINDS := {       # w, h, l in m; speed range in m/s
 	truck = {size = Vector3(2.3, 3.1, 6.6), mass = 5000.0, speed = [11.0, 15.0], paint = [Color(0.75, 0.1, 0.08), Color(0.05, 0.3, 0.55), Color(0.05, 0.42, 0.25)]},
@@ -36,6 +38,7 @@ class Vehicle:
 	var speed: float
 	var cruise: float
 	var hit := false
+	var gap := INF        # least room left while the player is alongside
 
 var vehicles: Array[Vehicle] = []
 var _main: Node
@@ -131,6 +134,7 @@ func _physics_process(delta: float) -> void:
 			_respawn(v, -SPAN * signf(rel))
 		if v.hit:
 			continue
+		_score_pass(v, rel, near.y)
 		# About to be run into: share the speed out by weight now. Left to the physics engine, a 300 km/h hit is 1.5 m deep
 		# before it is noticed, and pushing the bodies apart threw the car 10 m high.
 		var side := signf(rel)
@@ -150,6 +154,17 @@ func _physics_process(delta: float) -> void:
 		var room := GIVE_WAY if absf(rel) < 80.0 and absf(near.y) < 2.0 else 0.0
 		v.off = move_toward(v.off, -(LANE + room) * v.dir, 1.5 * delta)
 		_place(v)
+
+# Points once the player is fully clear in front of v: closer and faster is worth more, against the traffic double.
+func _score_pass(v: Vehicle, rel: float, player_off: float) -> void:
+	var beside := v.half + CAR_HALF
+	if absf(rel) < beside:
+		v.gap = minf(v.gap, absf(player_off - v.off) - (v.wide + CAR_WIDE) * 0.5)
+		return
+	var kmh := _car.linear_velocity.length() * 3.6
+	if rel < 0.0 and v.gap < CLOSE and kmh > CLOSE_KMH:
+		_main.close_pass(int((1.5 - maxf(v.gap, 0.0) / CLOSE) * kmh * (0.5 if v.dir > 0.0 else 1.0) / 10.0) * 10)
+	v.gap = INF
 
 # Speed at which v can still stop behind something at road position u, `off` from the centre, going `speed` along the road.
 func _limit(v: Vehicle, want: float, u: float, off: float, half: float, speed: float) -> float:
@@ -189,6 +204,7 @@ func _respawn(v: Vehicle, rel: float) -> void:
 		at -= 10.0
 	v.u = fposmod(me + side * at / _step, _n)
 	v.hit = false
+	v.gap = INF
 	v.off = -LANE * v.dir
 	var k: Dictionary = KINDS[v.kind]
 	v.cruise = _rng.randf_range(k.speed[0], k.speed[1])

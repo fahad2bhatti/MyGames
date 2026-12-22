@@ -126,3 +126,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 - 2026-12-22, phone feedback: MUSCLE GT aur WRC RALLY sab se achi lagin (feel aur awaaz), waise hi rakhin. Baqi: engine ka 2-5 kHz shor 8-13 dB kam (`soft`), steering tez (COUPE/JDM 200 km/h par 24 -> 45 deg/s, F1 50 -> 60); `TURN_MAX` 260+ par mor tootne se rokta hai.
 - 2026-12-22, traffic (user ki farmaish): valley road par 10 gaariyan (truck, rickshaw, cars) dono taraf; lane, faasla aur khari car ka khayal rakhti hain, takkar par asli physics body ban jati hain. `traffic_test`: 18 takkar, respawn, aur traffic mein 10 gates.
 - 2026-12-22, mausam (user ki farmaish): baarish, dhund, raat, headlights; `weather_test`. Bugs: gate aur lap ki ghari ab gas se chalti hai (girne/khisakne se nahi), menu ki top speed asal ke barabar.
+- 2026-12-22, close pass points (user ki farmaish): traffic ke paas se (1.4 m se kam, 60+ km/h) guzarne par points, saamne wali gaari ke double; SCORE HUD aur TIME UP par, restart par zero.

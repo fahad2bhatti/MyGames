@@ -76,6 +76,7 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	_shot("land", _hit(0.22, 340.0, 140.0, 24.0, 0.7, 0.3))
 	_shot("respawn", _whoosh(0.45, 0.3, 0.0))
 	_shot("gate", _notes([784.0, 1175.0], 0.12, 0.45))
+	_shot("close", _notes([988.0, 1319.0], 0.06, 0.16))
 	_shot("time_up", _notes([392.0, 311.0, 233.0], 0.2, 0.6))
 	_shot("click", _notes([620.0], 0.0, 0.07))
 	_shots.click.process_mode = PROCESS_MODE_ALWAYS # menus run while the game is paused
