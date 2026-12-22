@@ -59,6 +59,8 @@ func open(p: String) -> void:
 	_menu.visible = p == "menu"
 	_garage.visible = p == "garage"
 	if p == "":
+		main.roam = mode == "" and main.open_world
+		main._restart()
 		if mode != "":
 			_add_story()
 		return
@@ -89,8 +91,8 @@ func _drive(what: String) -> void:
 	mode = what
 	var reload: bool = main.car.spec.name != Car.CARS[Car.pick()].name
 	var next := _next_chapter()
-	if what == "delivery" or (what == "story" and next < Story.CHAPTERS.size()):
-		var map_name: String = "open" if what == "delivery" else Story.CHAPTERS[next]["map"]
+	if what != "story" or next < Story.CHAPTERS.size():
+		var map_name: String = Story.CHAPTERS[next]["map"] if what == "story" else "open"
 		if (map_name == "open") != main.open_world:
 			var cfg := ConfigFile.new()
 			cfg.set_value("map", "name", map_name)
@@ -104,7 +106,6 @@ func _drive(what: String) -> void:
 	if main.story:
 		main.story.free()
 		main.story = null
-	main._restart()
 	open("")
 
 func _back() -> void:
@@ -353,7 +354,7 @@ func _build_menu() -> Control:
 
 	# left: modes. Settings is plan step 2.3, multiplayer is phase 6.
 	row.add_child(columns[0])
-	var free := _card("SINGLE PLAYER", "Free drive")
+	var free := _card("SINGLE PLAYER", "Free drive · Noorabad city")
 	_free_btn = free[0]
 	_free_btn.pressed.connect(_drive.bind(""))
 	columns[0].add_child(_free_btn)

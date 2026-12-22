@@ -2,6 +2,7 @@ extends Node3D
 
 const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
+const City := preload("res://scripts/city.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
@@ -61,6 +62,8 @@ var speed_fx: ColorRect
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
+var city: Node3D            # valley map only
+var roam := false          # free drive: starts in the city, no gates and no clock (set by menu.gd)
 var score := 0            # close passes of the traffic this run
 var _close_label: Label
 var _rpm := 0.25
@@ -494,6 +497,10 @@ func _update_fx(delta: float) -> void:
 
 # ---------------- Car placement ----------------
 func _place_car_at_road_start() -> void:
+	if roam:
+		var at: Array = city.start()
+		_set_car(at[0], at[1], 0.0)
+		return
 	_put_car(0, -ROAD_HALF * 0.5, 0.0, 0.0)
 
 # ---------------- UI ----------------
@@ -673,10 +680,17 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
+		for l: PackedVector2Array in city.map_lines:
+			for i in range(0, l.size() - 1, 2):
+				var a := (l[i] - me) * kk
+				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
+				if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
+					map_ctl.draw_line(c + a, c + b, Color(1.0, 0.86, 0.6, 0.85), 4.0)
 		var gv := (_trk[_target()] - me) * kk
 		if gv.length() > sz * 0.5 - 8.0:
 			gv = gv.normalized() * (sz * 0.5 - 8.0)
-		map_ctl.draw_circle(c + gv, 6.0, Color(1.0, 0.85, 0.1))
+		if not roam:
+			map_ctl.draw_circle(c + gv, 6.0, Color(1.0, 0.85, 0.1))
 		var fo := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
 		var sd := Vector2(-fo.y, fo.x)
 		map_ctl.draw_colored_polygon(PackedVector2Array([c + fo * 13.0, c - fo * 8.0 + sd * 8.0, c - fo * 4.0, c - fo * 8.0 - sd * 8.0]), Color(0.2, 1.0, 1.0))
@@ -815,6 +829,9 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 					for c in [k, k + 1, k + N, k + N + 1]:
 						hd[c] -= over
 						lowered[c] = 1
+	var before := hd.duplicate()
+	city.shape(hd, lowered)
+	city.clear_props(tm.get_parent(), before, hd)
 	# Draw the same ground the car collides with, or the grass shows through the road.
 	var arr := tm.mesh.surface_get_arrays(0)
 	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -848,6 +865,7 @@ func _target() -> int: # road sample of the next gate, or of the delivery
 func _move_gate() -> void:
 	var i := _target()
 	var t := _tangent(i)
+	_gate.visible = not roam
 	_gate.position = Vector3(_trk[i].x, _trk_y[i], _trk[i].y)
 	_gate.rotation.y = atan2(t.x, t.y)
 
@@ -857,6 +875,9 @@ func _race_update(delta: float) -> void:
 	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
 	if story and story.drop >= 0:
 		story.tick(delta)
+		return
+	if roam:
+		lap_label.text = "SCORE %d" % score
 		return
 	if _cp_over > 0.0:
 		_cp_over -= delta
@@ -895,7 +916,11 @@ func close_pass(points: int) -> void: # called by traffic.gd
 func _respawn() -> void: # back onto the nearest road sample, facing along it
 	sfx.one("respawn", -10.0)
 	_off_t = 0.0
-	_put_car(int(_nearest(car.global_position).x) % _trk.size(), -ROAD_HALF * 0.5, 0.0, 0.0)
+	if city and city.where(car.global_position).x >= 0.0:
+		var to: Array = city.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
+		_set_car(to[0], to[1], 0.0)
+	else:
+		_put_car(int(_nearest(car.global_position).x) % _trk.size(), -ROAD_HALF * 0.5, 0.0, 0.0)
 	car.gear = 0
 	_cam_ready = false
 
@@ -1037,7 +1062,8 @@ func _process(delta: float) -> void:
 			_race_update(delta)
 		else:
 			_lap_update(delta)
-		var o := absf(_radial_off(car.global_position))
+		var w: Vector3 = city.where(car.global_position) if city else Vector3(-1, 0, 0)
+		var o := absf(_radial_off(car.global_position)) if w.x < 0.0 else 0.0
 		if open_world and _cp_over <= 0.0:
 			_off_t = _off_t + delta if o > OFF_ROAD else 0.0
 			if Gfx.under_water(car.global_position):
@@ -1047,7 +1073,7 @@ func _process(delta: float) -> void:
 			if _off_t >= OFF_TIME:
 				_respawn()
 		# Safety net on both maps: whatever threw the car off, it never drops into the void.
-		var road_y := _trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0
+		var road_y: float = city.road_y(w) if w.x >= 0.0 else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
@@ -1106,7 +1132,7 @@ func _nearest(p: Vector3) -> Vector2:
 			var d := q.distance_squared_to(_trk[posmod(j, n)])
 			if d < bd:
 				bd = d; best = posmod(j, n)
-		if bd < 90000.0: # 300 m: only a teleport needs the full scan
+		if bd < 90000.0 or (city and City.RECT.has_point(q)): # 300 m: only a teleport needs the full scan
 			break
 	_hint = best
 	var a := _trk[best]
@@ -1131,16 +1157,23 @@ func _tangent(i: int) -> Vector2:
 func _put_car(i: int, off: float, yaw: float, v: float) -> void:
 	var f2 := _tangent(i)
 	var l2 := Vector2(f2.y, -f2.x)
-	var d2 := f2 * cos(yaw) + l2 * sin(yaw)
-	var d := Vector3(d2.x, 0.0, d2.y)
-	var x := Vector3.UP.cross(d).normalized()
 	var c := _trk[i] + l2 * off
-	car.global_transform = Transform3D(Basis(x, d.cross(x), d), Vector3(c.x, (_trk_y[i] if open_world else 0.0) + 0.75, c.y))
+	_set_car(Vector3(c.x, _trk_y[i] if open_world else 0.0, c.y), f2 * cos(yaw) + l2 * sin(yaw), v, _slope(i) * cos(yaw))
+	_hint = i
+
+func _slope(i: int) -> float: # m up per m along the road
+	return (_trk_y[(i + 1) % _trk.size()] - _trk_y[i]) / _trk[i].distance_to(_trk[(i + 1) % _trk.size()]) if open_world else 0.0
+
+# On the road at `at`, heading d2, tilted with the slope: set down level on a hill at speed, one corner landed first and
+# swung the car round.
+func _set_car(at: Vector3, d2: Vector2, v: float, slope := 0.0) -> void:
+	var d := Vector3(d2.x, slope, d2.y).normalized()
+	var x := Vector3.UP.cross(d).normalized()
+	car.global_transform = Transform3D(Basis(x, d.cross(x), d), at + Vector3.UP * 0.75)
 	car.linear_velocity = d * v
 	car.angular_velocity = Vector3.ZERO
 	car.steer_override = 0.0
 	car.brake_override = 0.0
-	_hint = i
 
 # ---------------- Valley guardrails ----------------
 # Continuous rail on both sides so the car always stays on the road. car.gd slides along the smooth line given by
@@ -1179,31 +1212,12 @@ func _build_guardrails(world: Node) -> void:
 	for side: float in [1.0, -1.0]:
 		for i in n:
 			var j := (i + 1) % n
-			var a := _guard_point(i, face[i] * side)
-			var b := _guard_point(j, face[j] * side)
-			var z := b - a
-			var zn := z.normalized()
-			var x := Vector3.UP.cross(zn).normalized()
-			var up := zn.cross(x)
-			var cs := CollisionShape3D.new()
-			# Faces meet exactly at the joints and widen behind: overlapping box ends stuck out in bends and snagged the car.
-			var pts := PackedVector3Array()
-			for h: float in [-1.0, 5.0]:
-				pts.append(a + Vector3.UP * h + x * GUARD_BACK * side)
-				pts.append(b + Vector3.UP * h + x * GUARD_BACK * side)
-				pts.append(a + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side - zn * 0.6)
-				pts.append(b + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side + zn * 0.6)
-			var hull := ConvexPolygonShape3D.new()
-			hull.points = pts
-			cs.shape = hull
-			body.add_child(cs)
-			if on_bridge[i] and on_bridge[j]:
+			if city.mouth(i + 0.5, side):
 				continue
-			for band: Array in [[0.42, 0.0, 0.6, 0.08], [0.6, 0.08, 0.78, 0.0]]: # two folded faces catch the light like a W-beam
-				_add_mark_quad(st, a + x * band[1] * side + Vector3.UP * band[0], a + x * band[3] * side + Vector3.UP * band[2],
-					b + x * band[3] * side + Vector3.UP * band[2], b + x * band[1] * side + Vector3.UP * band[0])
-			if i % 2 == 0:
-				posts.append(Transform3D(Basis(x, up, zn), a + x * 0.16 * side + Vector3.UP * 0.35))
+			_rail_piece(body, st, posts, _guard_point(i, face[i] * side), _guard_point(j, face[j] * side), side, not (on_bridge[i] and on_bridge[j]), i % 2 == 0)
+	for run: Array in city.rails():
+		for i in run[0].size() - 1:
+			_rail_piece(body, st, posts, run[0][i], run[0][i + 1], run[1], true, i % 2 == 0)
 	st.generate_normals()
 	var steel := StandardMaterial3D.new()
 	steel.albedo_color = Color(0.72, 0.75, 0.78)
@@ -1221,14 +1235,47 @@ func _build_guardrails(world: Node) -> void:
 	post.material = steel
 	_mm(post, posts, false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+# One length of guardrail from a to b: the wall behind it, the beam and a post. side: +1 = the drop is to the left.
+func _rail_piece(body: Node, st: SurfaceTool, posts: Array[Transform3D], a: Vector3, b: Vector3, side: float, beam: bool, post: bool) -> void:
+	var zn := (b - a).normalized()
+	var x := Vector3.UP.cross(zn).normalized()
+	var cs := CollisionShape3D.new()
+	# Faces meet exactly at the joints and widen behind: overlapping box ends stuck out in bends and snagged the car.
+	var pts := PackedVector3Array()
+	for h: float in [-1.0, 5.0]:
+		pts.append(a + Vector3.UP * h + x * GUARD_BACK * side)
+		pts.append(b + Vector3.UP * h + x * GUARD_BACK * side)
+		pts.append(a + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side - zn * 0.6)
+		pts.append(b + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side + zn * 0.6)
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = pts
+	cs.shape = hull
+	body.add_child(cs)
+	if not beam:
+		return
+	for band: Array in [[0.42, 0.0, 0.6, 0.08], [0.6, 0.08, 0.78, 0.0]]: # two folded faces catch the light like a W-beam
+		_add_mark_quad(st, a + x * band[1] * side + Vector3.UP * band[0], a + x * band[3] * side + Vector3.UP * band[2],
+			b + x * band[3] * side + Vector3.UP * band[2], b + x * band[1] * side + Vector3.UP * band[0])
+	if post:
+		posts.append(Transform3D(Basis(x, zn.cross(x), zn), a + x * 0.16 * side + Vector3.UP * 0.35))
+
 # [left direction, signed offset from the centreline (+ = left), rail offset] at a world position, blended between samples.
 func _guard_at(p: Vector3) -> Array:
 	var n := _trk.size()
+	var w: Vector3 = city.where(p)
+	if w.x >= 0.0 and w.x < City.TOWN:
+		_hint = city.links[int(w.x)].ring # where the car will meet the ring
+	if w.x == City.TOWN or w.y > City.MOUTH: # in the mouth itself the ring's rule below decides
+		return city.guard(w)
 	var near := _nearest(p)
 	var i := int(near.x) % n
 	var k := fposmod(near.x, 1.0)
 	var f := _tangent(posmod(i - 1, n)).lerp(_tangent(i), clampf(k + 0.5, 0.0, 1.0)).lerp(_tangent((i + 1) % n), clampf(k - 0.5, 0.0, 1.0)).normalized()
-	return [Vector3(f.y, 0.0, -f.x), near.y, lerpf(_guard_face[i], _guard_face[(i + 1) % n], k)]
+	# A junction is open only to a car that turns into it (over 25 degrees, or slowly). Going straight on, the rail carries
+	# it past: sliding into the gap at 200 km/h it met the far corner head-on.
+	var v := car.linear_velocity
+	var turning := absf(v.x * f.y - v.z * f.x) > 0.42 * v.length() or v.length() < 8.0
+	return [Vector3(f.y, 0.0, -f.x), near.y, INF if city.mouth(near.x, near.y) and turning else lerpf(_guard_face[i], _guard_face[(i + 1) % n], k)]
 
 func _guard_point(i: int, off: float) -> Vector3:
 	var f := (_tangent(i) + _tangent(posmod(i - 1, _trk.size()))).normalized()
@@ -1294,6 +1341,8 @@ func _build_signs() -> void:
 			run_start = -1
 
 func _sign(i: int, off: float, text: String, mat: Material, col: Color, face_back: bool) -> void:
+	if city.mouth(i, off):
+		return
 	var f := _tangent(i)
 	var c: Vector2 = _trk[i] + Vector2(f.y, -f.x) * off
 	var z := Vector3(-f.x, 0, -f.y) # board faces the oncoming driver
@@ -1355,6 +1404,8 @@ func _build_world_details() -> void:
 		var l0 := Vector2(f0.y, -f0.x)
 		var l1 := Vector2(f1.y, -f1.x)
 		for side in [-1.0, 1.0]:
+			if city.mouth(i + 0.5, side):
+				continue
 			var inner0: Vector2 = _trk[i] + l0 * (ROAD_HALF - 0.34) * side
 			var outer0: Vector2 = _trk[i] + l0 * (ROAD_HALF - 0.16) * side
 			var inner1: Vector2 = _trk[j] + l1 * (ROAD_HALF - 0.34) * side
@@ -1403,6 +1454,8 @@ func _build_world_details() -> void:
 		var f := _tangent(i)
 		var lateral := Vector2(f.y, -f.x)
 		for side in [-1.0, 1.0]:
+			if city.mouth(i, side):
+				continue
 			var p: Vector2 = _trk[i] + lateral * (ROAD_HALF + 1.5) * side
 			var y := _trk_y[i]
 			stems.append(Transform3D(Basis.IDENTITY, Vector3(p.x, y + 0.36, p.y)))
@@ -1417,6 +1470,10 @@ func _build_track() -> void:
 		(world.find_child("Road", true, false) as Node3D).position = Vector3.ZERO # shipped shifted 1.65 m sideways, 0.25 m down
 		add_child(world)
 		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
+		city = City.new()
+		city.name = "City"
+		add_child(city)
+		city.plan(self)
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
 		world.find_child("Posts", true, false).free() # white roadside markers: only obstacles to the player
 		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Town", 0, &"solid"], ["Lamps", 0, &"rail"]]:
@@ -1427,6 +1484,7 @@ func _build_track() -> void:
 		_build_world_details()
 		_build_signs()
 		_build_guardrails(world)
+		city.build((world.find_child("Road", true, false) as MeshInstance3D).get_active_material(0), (world.find_child("ShoulderL", true, false) as MeshInstance3D).get_active_material(0))
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

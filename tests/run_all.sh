@@ -31,6 +31,7 @@ run "menu" --script res://tests/menu_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd
+run "city" --script res://tests/city_test.gd
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
 run "guardrails" --script res://tests/barrier_test.gd

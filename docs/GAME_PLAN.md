@@ -128,3 +128,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 - 2026-12-22, mausam (user ki farmaish): baarish, dhund, raat, headlights; `weather_test`. Bugs: gate aur lap ki ghari ab gas se chalti hai (girne/khisakne se nahi), menu ki top speed asal ke barabar.
 - 2026-12-22, close pass points (user ki farmaish): traffic ke paas se (1.4 m se kam, 60+ km/h) guzarne par points, saamne wali gaari ke double; SCORE HUD aur TIME UP par, restart par zero.
 - 2026-12-22, delivery mission (user ki farmaish): menu > DELIVERY, 5 jobs; waqt par peele gate par rukna, har takkar se cargo kam hota hai. Road 5.3 km ki ring hai, is liye job 4.7 km se lamba nahi ho sakta.
+- 2026-12-22, city hissa 1 (user ki farmaish): `city.gd`, 450 x 300 m ka grid, double roads, link roads ring ke sample 280 aur 848 par; `city_test`. Laptop par GPU kharcha ring se ~30% zyada; phone ka FPS abhi naapna hai. Aage: 2) city ka traffic, 3) garage aur missions, 4) purane chapters ko nayi story mein jorna.
