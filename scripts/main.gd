@@ -4,6 +4,7 @@ const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
+const Sound := preload("res://scripts/sound.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -69,10 +70,7 @@ var _lap_prev := 0.0
 var _lap_time := 0.0
 var _lap_n := 1
 var _race_time := 0.0
-var _eng: AudioStreamPlayer
-var _tire: AudioStreamPlayer
-var _scrape: AudioStreamPlayer
-var _thud: AudioStreamPlayer
+var sfx: Node
 var _muted := false
 var _pause_ui: CanvasLayer
 var _mute_btn: Button
@@ -118,7 +116,9 @@ func _ready() -> void:
 	_place_car_at_road_start()
 	_build_contact_shadow()
 	_build_fx()
-	_build_audio()
+	sfx = Sound.new()
+	add_child(sfx)
+	sfx.setup(car, open_world)
 
 	cam.fov = 65.0
 	cam.near = 0.1
@@ -361,9 +361,7 @@ func _build_fx() -> void:
 	spark_burst.explosiveness = 1.0
 	car.rail_hit.connect(func(pos: Vector3, power: float):
 		if power > 3.0:
-			_thud.volume_db = clampf(-14.0 + power * 0.9, -14.0, 0.0)
-			_thud.pitch_scale = randf_range(0.9, 1.1)
-			_thud.play()
+			sfx.rail_hit(power)
 			impact_dust.global_position = pos
 			impact_dust.restart()
 			spark_burst.global_position = pos
@@ -431,7 +429,7 @@ func _spark_emitter(amount: int) -> CPUParticles3D:
 	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_DISABLED
 	return p
 
-func _update_fx() -> void:
+func _update_fx(delta: float) -> void:
 	var b := car.global_transform.basis
 	var v := car.linear_velocity
 	var spd := v.length()
@@ -474,8 +472,7 @@ func _update_fx() -> void:
 	for w in car.rear_wheels:
 		if w.is_in_contact() and absf(_radial_off(w.get_contact_point())) <= SH_IN:
 			screech = maxf(screech, maxf(clampf((lat - 3.0) / 9.0, 0.0, 1.0), 0.8 if hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45 else 0.0))
-	_loop_sfx(_tire, screech, -14.0, 0.9 + 0.3 * screech)
-	_loop_sfx(_scrape, 1.0 if car.rail_contact and spd > 4.0 else 0.0, -8.0, 0.8 + spd / 150.0)
+	sfx.update(delta, _rpm, _gear_n(absf(fwd_v) * 3.6), screech, dirt_n > 0)
 	dust.emitting = dirt_n > 0 and spd > 4.0
 	if dust.emitting:
 		dust.global_position = car.global_transform * Vector3(0, 0.2, -1.9)
@@ -844,16 +841,19 @@ func _race_update(delta: float) -> void:
 		_cp_next += 1
 		_cp_t += CP_TIME
 		_cp_flash = 1.5
+		sfx.one("gate")
 		_move_gate()
 		if story:
 			story.gate_passed(_cp_next - 1)
 	elif _cp_t <= 0.0:
 		_cp_t = 0.0
 		_cp_over = 4.0
+		sfx.one("time_up")
 	_cp_flash = maxf(_cp_flash - delta, 0.0)
 	lap_label.text = ("+%ds  " % int(CP_TIME) if _cp_flash > 0.0 else "") + "GATE %d   TIME %d" % [_cp_next, ceili(_cp_t)]
 
 func _respawn() -> void: # back onto the nearest road sample, facing along it
+	sfx.one("respawn", -10.0)
 	_off_t = 0.0
 	_put_car(int(_nearest(car.global_position).x) % _trk.size(), -ROAD_HALF * 0.5, 0.0, 0.0)
 	car.gear = 0
@@ -875,76 +875,6 @@ func _restart() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and car and _pause_ui:
 		_set_paused(true) # leaving the app pauses the race
-
-# ---------------- Audio (procedural, no asset files) ----------------
-const MIX := 16000
-
-func _wav(samples: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
-	var b := PackedByteArray(); b.resize(samples.size() * 2)
-	for i in samples.size():
-		b.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 30000.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS; w.mix_rate = MIX; w.stereo = false; w.data = b
-	if loop:
-		w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_begin = 0; w.loop_end = samples.size()
-	return w
-
-func _player(stream: AudioStream, db: float, play: bool) -> AudioStreamPlayer:
-	var p := AudioStreamPlayer.new()
-	p.stream = stream; p.volume_db = db
-	add_child(p)
-	if play:
-		p.play()
-	return p
-
-func _build_audio() -> void:
-	var rng := RandomNumberGenerator.new(); rng.seed = 5
-	# Engine: 8 cycles of a 64 Hz harmonic stack, each with a little level jitter for a rough idle; pitch follows RPM.
-	var cyc := MIX / 64
-	var eng := PackedFloat32Array(); eng.resize(cyc * 8)
-	for c in 8:
-		var g := 0.85 + 0.15 * rng.randf()
-		for i in cyc:
-			var ph := TAU * i / cyc
-			var v := 0.0
-			for k in range(1, 8):
-				v += sin(ph * k + k * 0.7) / pow(k, 0.9)
-			eng[c * cyc + i] = v * g * 0.3
-	_eng = _player(_wav(eng, true), -16.0, true)
-	# Tyre screech: hairline noise over a wobbling ~1 kHz tone.
-	var scr := PackedFloat32Array(); scr.resize(MIX)
-	var prev := 0.0
-	for i in MIX:
-		var n := rng.randf() * 2.0 - 1.0
-		var t := float(i) / MIX
-		scr[i] = (n - prev) * 0.25 + 0.3 * sin(TAU * (1000.0 * t + 0.5 * sin(TAU * 7.0 * t)) )
-		prev = n
-	_tire = _player(_wav(scr, true), -80.0, false)
-	# Guardrail scrape: low rattling noise.
-	var sc := PackedFloat32Array(); sc.resize(MIX / 2)
-	var lp := 0.0
-	for i in sc.size():
-		lp += (rng.randf() * 2.0 - 1.0 - lp) * 0.3
-		sc[i] = lp * (0.6 + 0.4 * sin(TAU * 40.0 * i / MIX)) * 0.9
-	_scrape = _player(_wav(sc, true), -80.0, false)
-	# Guardrail thud: a falling 90 -> 45 Hz sine plus a short noise crack.
-	var th := PackedFloat32Array(); th.resize(MIX * 3 / 10)
-	var ph := 0.0
-	for i in th.size():
-		var t := float(i) / MIX
-		ph += TAU * lerpf(90.0, 45.0, minf(t * 4.0, 1.0)) / MIX
-		th[i] = sin(ph) * exp(-t * 14.0) * 0.9 + (rng.randf() * 2.0 - 1.0) * exp(-t * 35.0) * 0.5
-	_thud = _player(_wav(th, false), -6.0, false)
-
-# Looping sfx follows `amount` (0..1): starts/stops itself, volume scales with it.
-func _loop_sfx(p: AudioStreamPlayer, amount: float, db: float, pitch: float) -> void:
-	if amount > 0.03:
-		if not p.playing:
-			p.play()
-		p.volume_db = db + linear_to_db(amount)
-		p.pitch_scale = pitch
-	elif p.playing:
-		p.stop()
 
 func _fmt_time(t: float) -> String:
 	if t < 0.0:
@@ -1064,8 +994,6 @@ func _process(delta: float) -> void:
 			_race_update(delta)
 		else:
 			_lap_update(delta)
-		_eng.pitch_scale = lerpf(0.8, 3.0, clampf(_rpm, 0.0, 1.0))
-		_eng.volume_db = lerpf(-16.0, -6.0, clampf(0.7 * absf(car.throttle_override) + 0.3 * _rpm, 0.0, 1.0))
 		var o := absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
 			_off_t = _off_t + delta if o > OFF_ROAD else 0.0
@@ -1086,7 +1014,7 @@ func _process(delta: float) -> void:
 	if contact_shadow:
 		contact_shadow.global_position = car.global_position + Vector3.UP * 0.4
 		contact_shadow.global_rotation = Vector3(0, car.rotation.y, 0)
-	_update_fx()
+	_update_fx(delta)
 
 	if free_cam:
 		cam.fov = lerp(cam.fov, 60.0, 1.0 - exp(-6.0 * delta))
@@ -1104,7 +1032,7 @@ func _process(delta: float) -> void:
 	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
-		cam.global_position = car.global_transform * Vector3(0, 0.95, -0.3)
+		cam.global_position = car.global_transform * Vector3(0, 0.95 + car.body.position.y, -0.3)
 		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
@@ -1601,7 +1529,7 @@ func _selftest() -> void:
 	car.throttle_override = 0.0
 
 	# 7) audio + pause/restart
-	var snd_ok: bool = (_eng.stream as AudioStreamWAV).data.size() > 1000 and (_thud.stream as AudioStreamWAV).data.size() > 1000 and (_tire.stream as AudioStreamWAV).loop_mode != AudioStreamWAV.LOOP_DISABLED
+	var snd_ok: bool = sfx._loops.engine_on.playing or sfx._loops.engine_off.playing
 	_set_paused(true)
 	var paused_ok := get_tree().paused and _pause_ui.visible
 	_restart()

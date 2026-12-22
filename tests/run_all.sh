@@ -29,6 +29,7 @@ done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"
 run "menu" --script res://tests/menu_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
+run "sounds" --script res://tests/sound_test.gd
 run "guardrails" --script res://tests/barrier_test.gd
 run "ground under road" --script res://tests/ground_test.gd
 run "road clear of grass" --script res://tests/road_clear.gd
