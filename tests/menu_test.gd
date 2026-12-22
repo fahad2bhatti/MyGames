@@ -35,6 +35,11 @@ func _run() -> void:
 			if not screen.encloses(c.get_global_rect()):
 				out += 1
 		_check(out == 0, "menu fits %s" % size)
+	for i in main.Car.CARS.size():
+		main.Car.set_pick(i)
+		menu._refresh()
+		_check(menu._stats[1][0].text.get_slice(" ", 0).to_int() <= 5, "%s: %s, grip %s" % [menu._car_name.text, menu._stats[0][0].text, menu._stats[1][0].text])
+	main.Car.set_pick(0)
 	menu._free_btn.pressed.emit()
 	await _frames(3)
 	_check(menu.page == "" and not paused and main.story == null, "free drive: running, no story")

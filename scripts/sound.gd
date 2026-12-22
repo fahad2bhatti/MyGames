@@ -26,6 +26,7 @@ const ENGINES := {
 }
 
 var car: VehicleBody3D
+var rain := 0.0             # set by weather.gd
 var outdoors := false       # valley: breeze and birds
 var spec: Dictionary
 var _rng := RandomNumberGenerator.new()
@@ -60,6 +61,7 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 		_loop("turbo", _tone_loop([2400.0, 4810.0], [0.7, 0.2], 0.05))
 	_loop("road", _noise(1.0, 0.07, 0.0))
 	_loop("gravel", _crunch())
+	_loop("rain", _noise(1.7, 0.3, 0.08))
 	_loop("wind", _noise(1.5, 0.22, 0.03))
 	_loop("squeal", _tone_loop([930.0, 1410.0, 1870.0], [0.5, 0.25, 0.12], 0.25))
 	_loop("brake", _noise(0.7, 0.55, 0.35))
@@ -146,6 +148,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 	var roll := clampf(kmh / 200.0, 0.0, 1.0) if grounded else 0.0
 	_mix("road", 0.0 if dirt else roll, -13.0, 0.7 + 0.8 * roll, delta)
 	_mix("gravel", clampf(kmh / 90.0, 0.0, 1.0) if dirt and grounded else 0.0, -9.0, 0.75 + 0.5 * roll, delta)
+	_mix("rain", rain, -24.0, 1.0, delta)
 	_mix("wind", maxf(pow(clampf(kmh / 260.0, 0.0, 1.0), 2.0), 0.05 if outdoors else 0.0), -13.0 if spec.soft > 0.0 else -9.0, 0.7 + 0.6 * clampf(kmh / 260.0, 0.0, 1.0), delta)
 	_mix("squeal", squeal, -15.0, 0.9 + 0.25 * squeal, delta)
 	_mix("brake", clampf(kmh / 120.0, 0.0, 1.0) if car.is_braking() and grounded and spd > 1.0 else 0.0, -22.0, 0.8 + 0.3 * roll, delta)
@@ -161,7 +164,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 	_air = 0.0 if grounded else _air + delta
 	_prev_v = v
 	_prev_p = car.global_position
-	if outdoors and kmh < 70.0:
+	if outdoors and kmh < 70.0 and rain == 0.0:
 		_bird -= delta
 		if _bird <= 0.0:
 			_bird = _rng.randf_range(3.0, 9.0)

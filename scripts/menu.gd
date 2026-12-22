@@ -415,8 +415,9 @@ func _refresh() -> void:
 	_car_name.text = spec.name
 	_car_count.text = "%02d / %02d" % [i + 1, Car.CARS.size()]
 	_show_car(_car_holder, i)
-	var grip: float = (spec.grip_front + spec.grip_rear) * 0.5 / 2.3 # 2.3 = the F1 cars, the grippiest
-	var values := [["%d km/h" % spec.top_kmh, spec.top_kmh / 320.0], ["%d / 5" % roundi(grip * 5.0), grip],
+	var grip: float = (spec.grip_front + spec.grip_rear) * 0.5 / 2.725 # 2.725 = the F1 cars, the grippiest
+	# top_kmh is where the drive fades to nothing; air drag settles every car about 6.5 % below it (drive_test measures it).
+	var values := [["%d km/h" % roundi(spec.top_kmh * 0.935), spec.top_kmh / 320.0], ["%d / 5" % roundi(grip * 5.0), grip],
 		["%d%%" % roundi(spec.gravel_grip * 100.0), spec.gravel_grip]]
 	for k in 3:
 		_stats[k][0].text = values[k][0]

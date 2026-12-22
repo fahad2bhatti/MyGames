@@ -8,6 +8,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - `scripts/car.gd`: car physics (VehicleBody3D), `CARS` list, lights. Physics yahin hai.
 - `scripts/main.gd`: track, camera, HUD, touch buttons, pause menu, gates/laps, audio, selftest. `_ready` mein circuit ke points ki bohat lambi line hai: poori file mat padho, `grep -n '^func'` se function dhoondo.
 - `scripts/traffic.gd`: valley road ka traffic (truck, rickshaw, cars; models code se). Sirf menu se shuru hui drive mein banta hai, purane physics tests mein nahi.
+- `scripts/weather.gd`: mausam (CLEAR/RAIN/FOG/NIGHT, pause menu ka button) aur headlights. Sirf nazar aur awaaz; tyre grip nahi badalti.
 - `scripts/story.gd`: 6 chapters, goals, save.
 - `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality.
 - `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).

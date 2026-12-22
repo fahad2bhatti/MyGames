@@ -222,6 +222,8 @@ render_mode unshaded, fog_disabled, cull_disabled;
 uniform vec3 haze : source_color = vec3(0.62, 0.72, 0.84);
 uniform vec3 sun_dir = vec3(0.4, 0.6, 0.5);
 uniform float peak = 700.0;
+uniform float dim = 1.0;
+uniform float mist = 0.0;
 varying vec3 wp;
 varying vec3 wn;
 
@@ -237,7 +239,7 @@ void fragment() {
 	vec3 rock = vec3(0.30, 0.33, 0.37) * lit;
 	vec3 col = mix(rock, vec3(0.93, 0.95, 1.0) * mix(0.75, 1.0, lit), snow);
 	float h = clamp(wp.y / peak, 0.0, 1.0);
-	ALBEDO = mix(haze, col, mix(0.38, 0.62, h)); // lower slopes sink into the haze, peaks stand out
+	ALBEDO = mix(haze, col * dim, mix(0.38, 0.62, h) * (1.0 - mist)); // lower slopes sink into the haze, peaks stand out
 }
 """
 

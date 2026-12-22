@@ -1,0 +1,147 @@
+extends Node3D
+# Weather, chosen with the WEATHER button on the pause screen and remembered: clear (main.gd's own sky and day cycle),
+# rain, fog or night. Rain, fog and night switch on the headlights: a spotlight for the player, glow quads on the
+# traffic (ten more real lights would be too much for a phone). Looks and sound only: the tyres grip as always.
+
+const FILE := "user://weather.cfg"
+const NAMES := ["CLEAR", "RAIN", "FOG", "NIGHT"]
+const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: distant mountains darker / hidden in the haze
+	"RAIN": {top = Color(0.30, 0.34, 0.39), horizon = Color(0.50, 0.54, 0.58), cloud = Color(0.46, 0.49, 0.53), cover = 0.12,
+		sun = 0.45, sun_col = Color(0.80, 0.87, 0.95), haze = Color(0.47, 0.51, 0.55), fog = 0.0035, dim = 0.7, mist = 0.55},
+	"FOG": {top = Color(0.66, 0.70, 0.74), horizon = Color(0.72, 0.75, 0.78), cloud = Color(0.70, 0.73, 0.76), cover = 0.1,
+		sun = 0.4, sun_col = Color(1.0, 0.97, 0.92), haze = Color(0.70, 0.73, 0.76), fog = 0.013, dim = 1.0, mist = 1.0},
+	"NIGHT": {top = Color(0.09, 0.13, 0.25), horizon = Color(0.20, 0.26, 0.38), cloud = Color(0.24, 0.29, 0.40), cover = 0.5,
+		sun = 0.3, sun_col = Color(0.55, 0.68, 1.0), haze = Color(0.14, 0.19, 0.29), fog = 0.002, dim = 0.2, mist = 0.2},
+}
+const RAIN_BOX := Vector3(26, 14, 26)
+const RAIN_FALL := 16.0 # m/s
+# Each drop has a fixed place in a box that repeats through the world, so the car really drives through the rain.
+const RAIN_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never, skip_vertex_transform;
+uniform vec3 box;
+uniform vec3 streak; // m travelled past the camera while the eye sees one drop
+uniform float fallen;
+varying float seen;
+void vertex() {
+	vec3 cam = INV_VIEW_MATRIX[3].xyz;
+	vec3 p = mod(MODEL_MATRIX[3].xyz - vec3(0.0, fallen, 0.0) - cam, box) - box * 0.5;
+	vec3 side = normalize(cross(streak, p)) * 0.008;
+	seen = smoothstep(1.5, 5.0, length(p));
+	VERTEX = (VIEW_MATRIX * vec4(cam + p + streak * VERTEX.y + side * VERTEX.x * 2.0, 1.0)).xyz;
+}
+void fragment() {
+	ALBEDO = vec3(0.75, 0.8, 0.88);
+	ALPHA = 0.3 * seen;
+}
+"""
+
+var mode := "CLEAR"
+var _main: Node
+var _sky: ShaderMaterial
+var _rain: MultiMeshInstance3D
+var _lamp: SpotLight3D
+var _roads := []      # [material, dry values]
+var _clear := {}      # what main.gd built, to go back to
+var _fallen := 0.0
+var _paint: BaseMaterial3D
+
+func _ready() -> void:
+	_main = get_parent()
+	_sky = _main._env.sky.sky_material
+	var sun: DirectionalLight3D = _main._sun
+	_clear = {turn = sun.rotation_degrees, sun = sun.light_energy, col = sun.light_color, haze = _main._env.fog_light_color,
+		fog = _main._env.fog_density, sky_fog = _main._env.fog_sky_affect}
+	for mi: MeshInstance3D in _main.find_children("Road*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(s)
+			if m is ShaderMaterial:
+				_roads.append([m, m.get_shader_parameter("rough_lo"), m.get_shader_parameter("rough_hi")])
+			elif mi.name == "Road paint and lane dashes":
+				_paint = m # unshaded: would glow at night
+			elif m is BaseMaterial3D:
+				_roads.append([m, m.roughness, 0.0])
+	_build_rain()
+	_lamp = SpotLight3D.new()
+	_lamp.position = Vector3(0, 0.8, 2.6)
+	_lamp.rotation = Vector3(deg_to_rad(-1.5), PI, 0)
+	_lamp.light_color = Color(1.0, 0.95, 0.82)
+	_lamp.light_energy = 50.0
+	_lamp.spot_range = 150.0
+	_lamp.spot_angle = 40.0
+	_lamp.spot_attenuation = 0.75
+	_main.car.add_child(_lamp)
+	var cfg := ConfigFile.new()
+	cfg.load(FILE)
+	var saved: String = cfg.get_value("weather", "name", "CLEAR")
+	apply.call_deferred(saved if saved in NAMES else "CLEAR") # after the traffic is on the road
+
+func next() -> void:
+	apply(NAMES[(NAMES.find(mode) + 1) % NAMES.size()])
+	var cfg := ConfigFile.new()
+	cfg.set_value("weather", "name", mode)
+	cfg.save(FILE)
+
+func apply(to: String) -> void:
+	mode = to
+	var look: Dictionary = LOOK.get(mode, {})
+	var wet := mode == "RAIN"
+	for k: Array in [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "horizon"], ["cloud_col", "cloud"], ["cover", "cover"]]:
+		_sky.set_shader_parameter(k[0], look.get(k[1])) # null = the shader's own value
+	var env: Environment = _main._env
+	env.fog_density = look.get("fog", _clear.fog)
+	env.fog_sky_affect = 1.0 if mode == "FOG" else _clear.sky_fog
+	if look.is_empty(): # the valley's day cycle takes over from here
+		_main._sun.rotation_degrees = _clear.turn
+		_main._sun.light_energy = _clear.sun
+		_main._sun.light_color = _clear.col
+		env.fog_light_color = _clear.haze
+	if _main._ring_mat:
+		_main._ring_mat.set_shader_parameter("dim", look.get("dim", 1.0))
+		_main._ring_mat.set_shader_parameter("mist", look.get("mist", 0.0))
+	for r: Array in _roads:
+		if r[0] is ShaderMaterial:
+			r[0].set_shader_parameter("rough_lo", 0.12 if wet else r[1])
+			r[0].set_shader_parameter("rough_hi", 0.5 if wet else r[2])
+		else:
+			r[0].roughness = 0.3 if wet else r[1]
+	if _paint:
+		_paint.albedo_color = Color(0.88, 0.88, 0.78) * (0.3 if mode == "NIGHT" else 1.0)
+	_rain.visible = wet
+	_main.sfx.rain = 1.0 if wet else 0.0
+	_lamp.visible = mode != "CLEAR"
+	get_tree().call_group(&"headlights", &"set_headlights", _lamp.visible)
+
+func _process(delta: float) -> void: # runs after main.gd's, which sets the clear-day sun every frame
+	if mode == "CLEAR":
+		return
+	var look: Dictionary = LOOK[mode]
+	_main._sun.rotation_degrees.x = -42.0
+	_main._sun.light_energy = look.sun
+	_main._sun.light_color = look.sun_col
+	_main._env.fog_light_color = look.haze
+	if _main._ring_mat:
+		_main._ring_mat.set_shader_parameter("haze", look.haze)
+	if _rain.visible:
+		_fallen = fmod(_fallen + RAIN_FALL * delta, RAIN_BOX.y)
+		var m: ShaderMaterial = _rain.multimesh.mesh.material
+		m.set_shader_parameter("fallen", _fallen)
+		m.set_shader_parameter("streak", (Vector3.DOWN * RAIN_FALL - _main.car.linear_velocity) * 0.03)
+
+func _build_rain() -> void:
+	var sh := Shader.new()
+	sh.code = RAIN_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("box", RAIN_BOX)
+	var q := QuadMesh.new()
+	q.material = m
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	var drops: Array[Transform3D] = []
+	for i in 700:
+		drops.append(Transform3D(Basis.IDENTITY, Vector3(rng.randf(), rng.randf(), rng.randf()) * RAIN_BOX))
+	_rain = _main._mm(q, drops, false)
+	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rain.custom_aabb = AABB(Vector3.ONE * -5000.0, Vector3.ONE * 10000.0) # the shader moves it to the camera
+	_rain.visible = false

@@ -26,6 +26,7 @@ const STEEL := Color(0.6, 0.62, 0.65)
 
 class Vehicle:
 	var body: RigidBody3D
+	var glow: MeshInstance3D # lit lamps, front and back
 	var kind: String
 	var dir: float        # +1 with the player, -1 oncoming
 	var half: float       # half length
@@ -52,6 +53,7 @@ func _ready() -> void:
 	_car.collision_layer |= 4
 	_car.collision_mask |= LAYER
 	_car.body_entered.connect(_on_hit)
+	add_to_group(&"headlights")
 	var meshes := {}
 	for i in COUNT:
 		var v := Vehicle.new()
@@ -65,6 +67,13 @@ func _ready() -> void:
 		if not meshes.has([v.kind, paint]):
 			meshes[[v.kind, paint]] = _model(v.kind, paint)
 		v.body = _make_body(k, meshes[[v.kind, paint]])
+		if not meshes.has(v.kind):
+			meshes[v.kind] = _glow(v.kind)
+		v.glow = MeshInstance3D.new()
+		v.glow.mesh = meshes[v.kind]
+		v.glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		v.glow.visible = false
+		v.body.add_child(v.glow)
 		vehicles.append(v)
 		_respawn(v, -SPAN + (i + 0.5) * 2.0 * SPAN / COUNT)
 
@@ -89,6 +98,10 @@ func _make_body(k: Dictionary, mesh: Mesh) -> RigidBody3D:
 	b.add_child(mi)
 	add_child(b)
 	return b
+
+func set_headlights(on: bool) -> void: # called by weather.gd
+	for v in vehicles:
+		v.glow.visible = on
 
 func _physics_process(delta: float) -> void:
 	var p := _car.global_position
@@ -205,6 +218,33 @@ func _block(st: SurfaceTool, at: Vector3, size: Vector3, col: Color, top := Vect
 		for i in [0, 1, 2, 0, 2, 3]:
 			st.set_normal(normal)
 			st.add_vertex(c[f[i]])
+
+# Soft additive quads just off the lamps; cheaper than real lights and still readable a long way off.
+func _glow(kind: String) -> ArrayMesh:
+	var lamps: Array = { # x, y, z of the front lamp, then of the tail lamp; x = 0: a single one
+		"truck": [Vector3(0.8, 1.0, 3.34), Vector3(0.95, 0.6, -3.34)],
+		"rickshaw": [Vector3(0.0, 0.82, 1.24), Vector3(0.52, 0.67, -1.38)],
+		"car": [Vector3(0.62, 0.6, 2.1), Vector3(0.64, 0.61, -2.1)],
+	}[kind]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p: Vector3 in lamps:
+		var front := p.z > 0.0
+		st.set_color(Color(1.0, 0.93, 0.75) if front else Color(0.9, 0.02, 0.02))
+		var r := 0.5 if front else 0.32
+		for s: float in [0.0] if p.x == 0.0 else [-1.0, 1.0]:
+			for q: Vector2 in [Vector2(-1, -1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				st.set_uv(q * 0.5 + Vector2(0.5, 0.5))
+				st.add_vertex(Vector3(p.x * s + q.x * r * signf(p.z), p.y + q.y * r, p.z))
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = _main._soft_tex(1.2)
+	m.disable_fog = true
+	st.set_material(m)
+	return st.commit()
 
 func _wheel(st: SurfaceTool, x: float, z: float, r: float, wide: float) -> void:
 	var m := CylinderMesh.new()

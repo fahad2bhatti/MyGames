@@ -6,6 +6,7 @@ const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
+const Weather := preload("res://scripts/weather.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -72,10 +73,11 @@ var _lap_time := 0.0
 var _lap_n := 1
 var _race_time := 0.0
 var sfx: Node
+var weather: Node3D
 var _muted := false
 var _pause_ui: CanvasLayer
 var _mute_btn: Button
-var _lap_run := false  # timer starts when the car first moves
+var _lap_run := false  # timer starts with the first gas
 var _best_lap := -1.0
 var _lap_flash := ""
 var _lap_flash_t := 0.0
@@ -120,6 +122,8 @@ func _ready() -> void:
 	sfx = Sound.new()
 	add_child(sfx)
 	sfx.setup(car, open_world)
+	weather = Weather.new()
+	add_child(weather)
 
 	cam.fov = 65.0
 	cam.near = 0.1
@@ -237,6 +241,7 @@ uniform vec3 hor_col : source_color = vec3(0.72, 0.81, 0.90);
 uniform vec3 gnd_col : source_color = vec3(0.45, 0.49, 0.50);
 uniform sampler2D clouds : filter_linear_mipmap, repeat_enable;
 uniform float cover = 0.5;
+uniform vec3 cloud_col : source_color = vec3(0.987, 0.991, 1.0);
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
@@ -253,7 +258,7 @@ void sky() {
 		vec2 uv = d.xz / (h + 0.12) * 0.18;
 		float n = texture(clouds, uv).r * 0.7 + texture(clouds, uv * 2.3 + vec2(0.37, 0.11)).r * 0.3;
 		float c = smoothstep(cover, cover + 0.22, n) * smoothstep(0.0, 0.2, h);
-		vec3 ccol = vec3(0.97, 0.98, 1.0) * mix(0.82, 1.0, smoothstep(cover, cover + 0.4, n));
+		vec3 ccol = cloud_col * mix(0.82, 1.0, smoothstep(cover, cover + 0.4, n));
 		ccol += LIGHT0_COLOR * pow(sd, 8.0) * 0.35;
 		col = mix(col, ccol, c * 0.9);
 	}
@@ -739,6 +744,12 @@ func _build_pause_ui() -> void:
 	var home := _mk_btn("MAIN MENU", Color(1.0, 1.0, 1.0), Vector2(0.7, 0.83), Vector2(0.26, 0.12), 0.05)
 	home.pressed.connect(func(): if menu: menu.open("menu"))
 	_pause_ui.add_child(home)
+	var skyb := _mk_btn("WEATHER", Color(0.55, 0.75, 1.0), Vector2(0.04, 0.29), bs, 0.05)
+	skyb.pressed.connect(func():
+		weather.next()
+		skyb.text = "WEATHER: " + weather.mode)
+	_pause_ui.visibility_changed.connect(func(): skyb.text = "WEATHER: " + weather.mode)
+	_pause_ui.add_child(skyb)
 	for b in [resume, restart, _mute_btn]:
 		_pause_ui.add_child(b)
 
@@ -835,7 +846,7 @@ func _race_update(delta: float) -> void:
 		if _cp_over <= 0.0:
 			_restart()
 		return
-	if car.linear_velocity.length() > 1.0:
+	if car.gear != 0: # first gas or reverse; speed alone also came from the drop onto the sloping road at the start
 		_cp_run = true
 	if _cp_run:
 		_cp_t -= delta
@@ -895,7 +906,7 @@ func _lap_advance(f: float) -> bool:
 
 func _lap_update(delta: float) -> void:
 	var v := car.linear_velocity.length()
-	if not _lap_run and v > 1.0:
+	if not _lap_run and car.gear != 0:
 		_lap_run = true
 	if _lap_run:
 		_lap_time += delta
