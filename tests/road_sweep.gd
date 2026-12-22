@@ -53,7 +53,7 @@ func _run() -> void:
 				var nv := car.linear_velocity
 				top = maxf(top, nv.length()*3.6)
 				var dh := Vector2(nv.x-pv.x, nv.z-pv.z).length()
-				var wallhit := false
+				var wallhit: bool = car.rail_contact
 				for b in car.get_colliding_bodies():
 					if b.is_in_group("rail") or b.is_in_group("solid"): wallhit = true
 				if wallhit or absf(main._radial_off(car.global_position)) > 7.0: break

@@ -35,6 +35,10 @@ const CP_TIME := 18.0
 const GATE_HALF := 6.0     # trigger radius: the asphalt, not the dirt shoulder
 const OFF_ROAD := 16.0     # lateral distance that counts as lost
 const OFF_TIME := 3.0
+const GUARD_OFF := 8.0     # valley road: guardrail face, just inside the roadside poles
+const GUARD_BRIDGE := 6.0  # ...narrowing to the bridge's own railing
+const GUARD_BACK := 0.6
+const FALL_DEPTH := 5.0    # this far below the road = fell off: put straight back on it
 var _cp_next := 1
 var _cp_t := 60.0
 var _cp_run := false
@@ -52,6 +56,7 @@ var rpm_bar: Control
 var map_ctl: Control
 var speed_fx: ColorRect
 var _off_t := 0.0
+var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
@@ -108,6 +113,8 @@ func _ready() -> void:
 
 	car = load("res://scripts/car.gd").new()
 	add_child(car)
+	if open_world:
+		car.guard = _guard_at
 	_place_car_at_road_start()
 	_build_contact_shadow()
 	_build_fx()
@@ -1068,6 +1075,10 @@ func _process(delta: float) -> void:
 			_off_label.text = "OFF TRACK  %d" % ceili(OFF_TIME - _off_t)
 			if _off_t >= OFF_TIME:
 				_respawn()
+		# Safety net on both maps: whatever threw the car off, it never drops into the void.
+		var road_y := _trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0
+		if car.global_position.y < road_y - FALL_DEPTH:
+			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
 		speed_fx.visible = si > 0.01
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
@@ -1159,6 +1170,99 @@ func _put_car(i: int, off: float, yaw: float, v: float) -> void:
 	car.steer_override = 0.0
 	car.brake_override = 0.0
 	_hint = i
+
+# ---------------- Valley guardrails ----------------
+# Continuous rail on both sides so the car always stays on the road. car.gd slides along the smooth line given by
+# _guard_at(); the visible part is a 0.8 m steel beam (on the bridge, the modelled railing). The collision walls stand
+# GUARD_BACK behind it, only as a backup.
+func _build_guardrails(world: Node) -> void:
+	var n := _trk.size()
+	var on_bridge := PackedByteArray(); on_bridge.resize(n)
+	var br := world.find_child("BridgeRail", true, false) as MeshInstance3D
+	if br:
+		var box := (br.global_transform * br.get_aabb()).grow(3.0)
+		for i in n:
+			on_bridge[i] = int(box.has_point(Vector3(_trk[i].x, _trk_y[i] + 1.0, _trk[i].y)))
+	# The walls below replace the railing's own collider, whose joints snagged the car.
+	for c in br.find_children("*", "StaticBody3D", true, false) if br else []:
+		c.free()
+	var face := PackedFloat32Array(); face.resize(n)
+	for i in n:
+		var near := 16 # samples to the bridge; the rail funnels in over ~90 m
+		for k in range(-15, 16):
+			if on_bridge[posmod(i + k, n)]:
+				near = mini(near, absi(k))
+		face[i] = lerpf(GUARD_BRIDGE, GUARD_OFF, clampf((near - 1) / 15.0, 0.0, 1.0))
+	_guard_face = face
+	var body := StaticBody3D.new()
+	body.name = "Guardrails"
+	body.add_to_group(&"rail")
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.05
+	pm.bounce = 0.05
+	body.physics_material_override = pm
+	add_child(body)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var posts: Array[Transform3D] = []
+	for side: float in [1.0, -1.0]:
+		for i in n:
+			var j := (i + 1) % n
+			var a := _guard_point(i, face[i] * side)
+			var b := _guard_point(j, face[j] * side)
+			var z := b - a
+			var zn := z.normalized()
+			var x := Vector3.UP.cross(zn).normalized()
+			var up := zn.cross(x)
+			var cs := CollisionShape3D.new()
+			# Faces meet exactly at the joints and widen behind: overlapping box ends stuck out in bends and snagged the car.
+			var pts := PackedVector3Array()
+			for h: float in [-1.0, 5.0]:
+				pts.append(a + Vector3.UP * h + x * GUARD_BACK * side)
+				pts.append(b + Vector3.UP * h + x * GUARD_BACK * side)
+				pts.append(a + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side - zn * 0.6)
+				pts.append(b + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side + zn * 0.6)
+			var hull := ConvexPolygonShape3D.new()
+			hull.points = pts
+			cs.shape = hull
+			body.add_child(cs)
+			if on_bridge[i] and on_bridge[j]:
+				continue
+			for band: Array in [[0.42, 0.0, 0.6, 0.08], [0.6, 0.08, 0.78, 0.0]]: # two folded faces catch the light like a W-beam
+				_add_mark_quad(st, a + x * band[1] * side + Vector3.UP * band[0], a + x * band[3] * side + Vector3.UP * band[2],
+					b + x * band[3] * side + Vector3.UP * band[2], b + x * band[1] * side + Vector3.UP * band[0])
+			if i % 2 == 0:
+				posts.append(Transform3D(Basis(x, up, zn), a + x * 0.16 * side + Vector3.UP * 0.35))
+	st.generate_normals()
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.72, 0.75, 0.78)
+	steel.metallic = 0.5
+	steel.roughness = 0.45
+	steel.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var beam := MeshInstance3D.new()
+	beam.name = "Guardrail beam"
+	beam.mesh = st.commit()
+	beam.material_override = steel
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(beam)
+	var post := BoxMesh.new()
+	post.size = Vector3(0.1, 0.9, 0.14)
+	post.material = steel
+	_mm(post, posts, false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+# [left direction, signed offset from the centreline (+ = left), rail offset] at a world position, blended between samples.
+func _guard_at(p: Vector3) -> Array:
+	var n := _trk.size()
+	var near := _nearest(p)
+	var i := int(near.x) % n
+	var k := fposmod(near.x, 1.0)
+	var f := _tangent(posmod(i - 1, n)).lerp(_tangent(i), clampf(k + 0.5, 0.0, 1.0)).lerp(_tangent((i + 1) % n), clampf(k - 0.5, 0.0, 1.0)).normalized()
+	return [Vector3(f.y, 0.0, -f.x), near.y, lerpf(_guard_face[i], _guard_face[(i + 1) % n], k)]
+
+func _guard_point(i: int, off: float) -> Vector3:
+	var f := (_tangent(i) + _tangent(posmod(i - 1, _trk.size()))).normalized()
+	var c := _trk[i] + Vector2(f.y, -f.x) * off
+	return Vector3(c.x, _trk_y[i], c.y)
 
 # ---------------- Track (modelled in Blender: assets/race_track.glb) ----------------
 # Trunks, boulders, house walls and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
@@ -1351,6 +1455,7 @@ func _build_track() -> void:
 		_ring_mat = Gfx.build_backdrop(self)
 		_build_world_details()
 		_build_signs()
+		_build_guardrails(world)
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

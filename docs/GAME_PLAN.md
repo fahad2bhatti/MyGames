@@ -121,3 +121,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 - 2026-12-22, 1.3 (jaari): WRC RALLY tayyar. Bajri par road ki 95% aur ghaas par 80% grip, doosri cars se 20%+ behtar (test: "best car on gravel"). Baqi: SAPPHIRE, F1.
 - 2026-12-22, 1.3 (jaari): SAPPHIRE tayyar: 0-100 2.80 s, top 271 km/h, grip pehle jaisi. Baqi: F1 x3.
 - 2026-12-22, 1.3 mukammal (code): F1 x3 top 290 ke target par. Asal gate race autopilot se: sab 8 cars 10 gates 133-145 s mein (had 222 s), ghari kabhi 41 s se neeche nahi gayi. Feel phone par user check karega (1.5).
+- 2026-12-22, road_fix.patch milaya: valley road par guardrail (centreline se 8 m, bridge par 6 m), 5 m neeche girne par respawn, `barrier_test` aur `ground_test`. Purana tanh yaw limiter aur bridge neeche karna nahi liya. run_all 19/19 PASS. Khambe ab railing ke peeche hain: 1.4 ki zaroorat dobara dekhni hai.

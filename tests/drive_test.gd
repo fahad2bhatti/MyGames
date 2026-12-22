@@ -67,6 +67,8 @@ const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); with
 func _target_test() -> void:
 	if not TARGETS.has(car.spec.name):
 		return
+	var guard: Callable = car.guard
+	car.guard = Callable() # the pad is nowhere near the road
 	var road := Node3D.new()
 	road.name = "Road" # car.gd reads the surface from the parent's name
 	main.add_child(road)
@@ -93,6 +95,7 @@ func _target_test() -> void:
 	if car.spec.drift > 0.0:
 		await _drift_test()
 	road.queue_free()
+	car.guard = guard
 	var want: Array = TARGETS[car.spec.name]
 	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
 	if car.spec.name == "WRC RALLY":
@@ -200,6 +203,7 @@ func _touch_swerve() -> void:
 	car.throttle_override = 0.5
 	var max_yaw := 0.0
 	var max_slip := 0.0
+	var slip := 0.0
 	var max_off := 0.0
 	for phase in [[1.0, 15], [-1.0, 30], [1.0, 15], [0.0, 120]]:
 		car.steer_override = phase[0]
@@ -211,10 +215,11 @@ func _touch_swerve() -> void:
 			max_yaw = maxf(max_yaw, absf(car.angular_velocity.y))
 			var v := car.linear_velocity
 			if v.length() > 5.0:
-				max_slip = maxf(max_slip, rad_to_deg(absf(asin(clampf(v.normalized().dot(car.global_transform.basis.x), -1.0, 1.0)))))
+				slip = rad_to_deg(absf(asin(clampf(v.normalized().dot(car.global_transform.basis.x), -1.0, 1.0))))
+				max_slip = maxf(max_slip, slip)
 	car.throttle_override = 0.0
 	var kmh := car.linear_velocity.length() * 3.6
-	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and car.global_transform.basis.y.y > 0.9 and kmh > 80.0 and max_off < 7.0, "max body slide %.1f deg, max yaw rate %.2f rad/s, max offset %.1f m, still %.0f km/h" % [max_slip, max_yaw, max_off, kmh])
+	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and slip < 5.0 and car.global_transform.basis.y.y > 0.9 and kmh > 80.0 and max_off < 7.0, "max body slide %.1f deg, max yaw rate %.2f rad/s, max offset %.1f m, still %.0f km/h" % [max_slip, max_yaw, max_off, kmh])
 
 # Steer at a point down the middle of the road.
 func _steer_to_road() -> void:

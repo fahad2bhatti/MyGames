@@ -90,6 +90,7 @@ static func set_pick(i: int) -> void:
 	c.save(CAR_FILE)
 var _held := 0.0            # s the steering has been held one way (signed)
 var _loose := 0.0           # 0..1: how far a drift car's rear tyres have let go
+var guard := Callable()     # set by main on the valley road: position -> [left direction, offset from centre, rail offset]
 var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
@@ -431,6 +432,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if up_v > 0.0:
 				v -= _ground_n * up_v  # no launch off the rail (relative to the road, so uphill sections still climb)
 			state.linear_velocity = v
+	var align := 0.0
+	if guard.is_valid():
+		align = _guard_slide(state)
+		scraping = scraping or align != 0.0
 	rail_contact = scraping
 	_rail_cool -= state.step
 	if scraping: # a rail hit adds no pitch spin either: settle back toward the ground plane
@@ -444,10 +449,45 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var spd := state.linear_velocity.length()
 	var w_max := clampf(60.0 / maxf(spd, 1.0), 0.9, 3.0)
 	yaw_rate = clampf(yaw_rate, -w_max, w_max)
+	if align != 0.0:
+		yaw_rate = lerpf(yaw_rate, align, 0.3)
 	yaw_rate *= exp(-3.0 * (1.0 - _grip) * state.step)
 	state.angular_velocity = b.y * yaw_rate + fwd * roll_rate - left * pitch_rate
 	_prev_h = Vector3(state.linear_velocity.x, 0.0, state.linear_velocity.z)
 	_prev_p = state.transform.origin
+
+# Guardrail worked out from the road's centreline instead of from collision contacts: a wall built of segments gave
+# sideways normals at its joints and stopped the car dead. Clamps the speed towards the rail so no corner passes it, and
+# returns the yaw rate that turns the car along the rail (0 = not touching).
+func _guard_slide(state: PhysicsDirectBodyState3D) -> float:
+	var g: Array = guard.call(state.transform.origin)
+	var left: Vector3 = g[0]
+	var b := state.transform.basis
+	var reach := absf(b.x.dot(left)) * 1.1 + absf(b.z.dot(left)) * 2.75 # body half extents towards the rail
+	var side := signf(g[1])
+	var out := left * side
+	var gap: float = g[2] - absf(g[1]) - reach
+	var v := state.linear_velocity
+	var into := v.dot(out)
+	var limit := gap / state.step if gap > 0.0 else maxf(gap * 8.0, -3.0) # may just reach the face; if past it, ease back
+	if into <= limit:
+		return 0.0
+	v -= out * (into - limit)
+	rail_pos = state.transform.origin + out * reach
+	if into > 2.0:
+		v -= out * minf(into * 0.15, 1.5) # small rebound
+		if _rail_cool <= 0.0:
+			rail_hit.emit(rail_pos, into)
+		_rail_cool = 0.3
+	state.linear_velocity = v
+	var along := left.cross(Vector3.UP) # road direction
+	var fwd := b.z
+	if fwd.dot(along) < 0.0:
+		along = -along
+	var turn := fwd.signed_angle_to(along, Vector3.UP)
+	if absf(turn) > 1.2 or v.dot(fwd) < 1.0: # nearly square on, or reversing: leave the heading to the driver
+		return 0.001
+	return clampf(turn * 4.0, -2.0, 2.0) + 0.001
 
 # Rate limit for one tilt axis: inside the cap anything goes; at the cap, only motion back toward level.
 func _cap(angle: float, rate: float) -> float:

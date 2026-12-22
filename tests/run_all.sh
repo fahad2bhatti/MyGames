@@ -29,6 +29,8 @@ done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"
 run "menu" --script res://tests/menu_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
+run "guardrails" --script res://tests/barrier_test.gd
+run "ground under road" --script res://tests/ground_test.gd
 run "road clear of grass" --script res://tests/road_clear.gd
 for m in circuit open; do
 	printf '[map]\n\nname="%s"\n' "$m" > "$UD/map.cfg"
