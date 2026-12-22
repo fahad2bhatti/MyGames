@@ -9,6 +9,7 @@ const TAIL_BRAKE := 5.5  # brake-light emission
 const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
+const HOLD_BRAKE := 40.0 # no input and nearly stopped: strong enough to stop the car on the valley road's 27 % grade
 const SPRING := 60.0
 const REST_LEN := 0.15
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
@@ -37,6 +38,7 @@ var _rail_cool := 0.0
 const AIR_GLUE := 3.0 # x g pulling a car down while the road is within 3.5 m below it
 var downforce := 6.0       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
 const GROUND_DECEL := 30.0 # m/s^2: most speed a landing/terrain-facet bump may take off in one second (3 g)
+const KICK_MAX := 1.5        # m/s: no tyre can change the horizontal velocity by more than this in one step (9 g)
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
@@ -60,6 +62,7 @@ static func set_pick(i: int) -> void:
 	var c := ConfigFile.new()
 	c.set_value("car", "i", i % CARS.size())
 	c.save(CAR_FILE)
+var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
 func _ready() -> void:
@@ -78,12 +81,19 @@ func _ready() -> void:
 	pm.bounce = 0.05
 	physics_material_override = pm
 	var box := CollisionShape3D.new()
-	box.shape = BoxShape3D.new()
 	# As wide as the visible body (~2.19 m): the box must hit a wall well before the wheel-ray origins
 	# (~0.9 m out) can enter it, or the suspension reads "fully compressed" and launches the car up the wall.
 	# Whole oriented body: the model spans z +-2.4 (bumper/wing tip) and up to y 1.28 (rear wing), so the rail can't poke through them.
-	box.shape.size = Vector3(2.2, 0.75, 5.5) # underside 0.3 m up: a 10 cm floor clearance bottomed out on every dip and slammed the road
-	box.position = Vector3(0, 0.675, 0)
+	# Underside 0.3 m up: a 10 cm floor clearance bottomed out on every dip and slammed the road. Nose and tail slope up
+	# like a sled: a square lower edge caught road-mesh seams and the end face of the bridge slab at speed.
+	var hull := PackedVector3Array()
+	for c: Vector3 in [Vector3(1.0, 0.3, 1.75), Vector3(1.1, 0.62, 2.7), Vector3(1.08, 1.05, 2.75)]: # half width, height, half length
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				hull.append(Vector3(c.x * sx, c.y, c.z * sz))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = hull # before assigning: an empty hull logs an error
+	box.shape = shape
 	add_child(box)
 
 	var model: Node3D = load(CARS[pick()][1]).instantiate()
@@ -264,7 +274,11 @@ func _physics_process(delta: float) -> void:
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
 	engine_force = t * MAX_FORCE if t >= 0.0 else t * MAX_FORCE * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
-	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else (12.0 if linear_velocity.length() < 2.0 else 1.5))))
+	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 2.0, 0.0, 1.0)))))
+	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
+	_parked = t == 0.0 and linear_velocity.length() < (0.6 if _parked else 0.3)
+	if _parked:
+		brake = 12.0
 	# Steering tightens with speed so full lock at 150+ km/h can't trip the car over.
 	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.04), delta * (4.5 if s != 0.0 else 7.0))
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
@@ -286,11 +300,15 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var left := b.x
 	var av := state.angular_velocity
 	var v2 := state.linear_velocity.length_squared()
-	state.apply_central_force(-_ground_n * downforce * v2)
 	var airborne := true
 	for w in _hub_y:
 		if w.is_in_contact():
 			airborne = false
+	# In the air the last ground normal is stale: pushing along it (growing with v^2) ran away to 800+ km/h in a long fall.
+	if not airborne:
+		state.apply_central_force(-_ground_n * downforce * v2)
+	else:
+		state.apply_central_force(Vector3.DOWN * downforce * minf(Vector2(state.linear_velocity.x, state.linear_velocity.z).length_squared(), 5000.0))
 	if airborne: # crest launches: pull the car back down faster so jumps stay short
 		var pull := 0.8
 		var q := PhysicsRayQueryParameters3D.create(state.transform.origin, state.transform.origin + Vector3.DOWN * 3.5)
@@ -298,6 +316,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if not state.get_space_state().intersect_ray(q).is_empty():
 			pull = AIR_GLUE # ground is just below: a crest launch, so hug the road instead of flying
 		state.apply_central_force(Vector3.DOWN * mass * 9.8 * pull)
+
+	if _parked and not airborne: # hold position: cancel the downhill part of gravity and any leftover creep
+		state.apply_central_force(-state.total_gravity.slide(_ground_n) * mass)
+		state.linear_velocity = state.linear_velocity.project(_ground_n)
 
 	# Roll/pitch measured against the ground. roll>0 = left side up; d(roll)/dt = roll rate about fwd.
 	var roll := asin(clampf(left.dot(_ground_n), -1.0, 1.0))
@@ -327,9 +349,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if state.transform.origin.distance_to(_prev_p) > 4.0 or wall or _wall_last: # teleport, respawn or wall hit: no cap
 		_prev_h = hv
 	var allow := GROUND_DECEL * state.step
-	if _prev_h.length() - hv.length() > allow:
-		var dir := hv.normalized() if hv.length() > 0.5 else _prev_h.normalized()
-		hv = dir * (_prev_h.length() - allow)
+	if _prev_h.length() - hv.length() > allow or (not wall and not _wall_last and hv.distance_to(_prev_h) > KICK_MAX):
+		# Keep the old heading: following the direction after the hit turned a snagged seam into a full-speed sideways launch.
+		hv = _prev_h.normalized() * maxf(_prev_h.length() - allow, 0.0)
 		state.linear_velocity = Vector3(hv.x, state.linear_velocity.y, hv.z)
 	_wall_last = wall
 

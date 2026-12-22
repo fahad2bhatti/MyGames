@@ -925,7 +925,7 @@ func _lap_update(delta: float) -> void:
 		if _lap_n >= LAPS:
 			if story:
 				story.race_finished()
-			_lap_flash = "FINISH!  %s  (best %s)" % [_fmt_time(_race_time), _fmt_time(_best_lap)]
+			_lap_flash = "FINISH!  %s  (best %s)" % [_fmt_time(_race_time), _fmt_time(_lap_time if best else _best_lap)]
 			_lap_n = 0
 			_race_time = 0.0
 		_lap_flash_t = 4.0
