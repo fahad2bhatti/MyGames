@@ -28,6 +28,7 @@ for c in $CARS; do
 done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"
 run "road sweep" --script res://tests/road_sweep.gd
+run "road clear of grass" --script res://tests/road_clear.gd
 for m in circuit open; do
 	printf '[map]\n\nname="%s"\n' "$m" > "$UD/map.cfg"
 	run "selftest $m" -- --selftest

@@ -759,6 +759,37 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 					if lowered[k] == 0 or hd[k] > cap:
 						hd[k] = minf(hd[k], cap)
 						lowered[k] = 1
+	# A cell whose far corner is still high can poke through a shoulder: lower just those cells by the overshoot.
+	for i in _trk.size():
+		var side := Vector2(_tangent(i).y, -_tangent(i).x)
+		for along in [0.0, 3.0]:
+			for off in [-9.0, -7.0, 7.0, 9.0]:
+				var g: Vector2 = (_trk[i] + _tangent(i) * along + side * off + Vector2(1500, 1500)) / 20.0
+				var k := int(g.y) * N + int(g.x)
+				var f := g - g.floor()
+				var near := hd[k] + (hd[k + 1] - hd[k]) * f.x + (hd[k + N] - hd[k]) * f.y # plane of each half cell
+				var far := hd[k + N + 1] + (hd[k + N] - hd[k + N + 1]) * (1.0 - f.x) + (hd[k + 1] - hd[k + N + 1]) * (1.0 - f.y)
+				var over := (near if f.x + f.y < 1.0 else far) - (_trk_y[i] - 0.25)
+				if over > 0.0:
+					for c in [k, k + 1, k + N, k + N + 1]:
+						hd[c] -= over
+						lowered[c] = 1
+	# Draw the same ground the car collides with, or the grass shows through the road.
+	var arr := tm.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	for i in vs.size():
+		var c := roundi((vs[i].x + 1500.0) / 20.0)
+		var r := roundi((vs[i].z + 1500.0) / 20.0)
+		if lowered[r * N + c] == 1 and c > 0 and r > 0 and c < N - 1 and r < N - 1:
+			vs[i].y = hd[r * N + c]
+			ns[i] = Vector3(hd[r * N + c - 1] - hd[r * N + c + 1], 40.0, hd[(r - 1) * N + c] - hd[(r + 1) * N + c]).normalized()
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.surface_set_material(0, tm.mesh.surface_get_material(0))
+	tm.mesh = mesh
 	var hs := HeightMapShape3D.new()
 	hs.map_width = N
 	hs.map_depth = N
@@ -1292,6 +1323,7 @@ func _build_world_details() -> void:
 func _build_track() -> void:
 	if open_world:
 		var world := (load("res://assets/open_world.glb") as PackedScene).instantiate()
+		(world.find_child("Road", true, false) as Node3D).position = Vector3.ZERO # shipped shifted 1.65 m sideways, 0.25 m down
 		add_child(world)
 		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
