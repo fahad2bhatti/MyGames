@@ -57,6 +57,7 @@ const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); with
 	"STREET COUPE": [4.0, 220.0],
 	"JDM DRIFT": [3.6, 230.0],
 	"MUSCLE GT": [3.2, 250.0],
+	"WRC RALLY": [3.4, 210.0],
 }
 
 # Measured on a flat asphalt pad high above the map, so hills and bends don't matter.
@@ -91,6 +92,14 @@ func _target_test() -> void:
 	road.queue_free()
 	var want: Array = TARGETS[car.spec.name]
 	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
+	if car.spec.name == "WRC RALLY":
+		var other := 0.0 # best cornering grip on gravel among the other cars
+		for i in car.CARS.size():
+			var o: Dictionary = car.spec_of(i)
+			if o.name != car.spec.name:
+				other = maxf(other, o.grip_front * o.gravel_grip)
+		var mine: float = car.spec.grip_front * car.spec.gravel_grip
+		_check("best car on gravel", mine > other * 1.2, "grip %.2f, next best %.2f" % [mine, other])
 	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
 
 # A drift car must slide while the button is held, hold that angle instead of spinning, and straighten on release.

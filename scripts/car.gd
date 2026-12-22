@@ -74,9 +74,12 @@ const CARS := [
 		mass = 1250.0, force = 5900.0, top_kmh = 250.0, grip_front = 1.7, grip_rear = 1.9, downforce = 2.0, spring = 45.0, drift = 18.0},
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
 		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 50.0},
-	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342},
+	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
+		mass = 1300.0, force = 6300.0, top_kmh = 226.0, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0},
 ]
-var spec: Dictionary = BASE.merged({} if CARS[pick()].has("model") else F1, true).merged(CARS[pick()], true)
+var spec := spec_of(pick())
+static func spec_of(i: int) -> Dictionary:
+	return BASE.merged({} if CARS[i].has("model") else F1, true).merged(CARS[i], true)
 const CAR_FILE := "user://car.cfg"
 static func pick() -> int:
 	var c := ConfigFile.new()
