@@ -38,7 +38,7 @@ const KICK_MAX := 1.5        # m/s: no tyre can change the horizontal velocity b
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
-const STEER_TIME := 0.25     # s from straight to full lock: the touch buttons are on/off
+const STEER_TIME := 0.12     # s from straight to full lock: quick, for the sharp bends (the buttons are on/off)
 var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
 var _grip := 1.0            # average of the four
 var _wheelbase := 3.0
@@ -50,8 +50,8 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	mass = 1300.0,         # kg
 	force = 9000.0,        # N at each of the two driven (rear) wheels
 	top_kmh = 400.0,       # drive fades out over the last 10 % before this
-	grip_front = 1.5,      # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
-	grip_rear = 1.5,
+	grip_front = 1.8,      # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
+	grip_rear = 1.9,
 	gravel_grip = 0.7,     # share of the grip left on the shoulders...
 	grass_grip = 0.55,     # ...and on open ground
 	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
@@ -59,18 +59,19 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	steer = 0.45,          # rad, full lock when slow
 	brake = 40.0,
 }
+const F1 := {model = "res://assets/f1_car.glb", grip_front = 2.2, grip_rear = 2.4, gravel_grip = 0.5, grass_grip = 0.4} # most grip on asphalt, worst off it
 const CARS := [
-	{name = "RED ARROW", model = "res://assets/f1_car.glb"},
-	{name = "BLUE BOLT", model = "res://assets/f1_car.glb", paint = Color(0.05, 0.25, 0.85)},
-	{name = "SOLAR", model = "res://assets/f1_car.glb", paint = Color(0.95, 0.72, 0.05)},
+	{name = "RED ARROW"},
+	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
+	{name = "SOLAR", paint = Color(0.95, 0.72, 0.05)},
 	{name = "SAPPHIRE", model = "res://assets/car.glb"},
 	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
-		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.2, grip_rear = 1.4, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
+		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.6, grip_rear = 1.8, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325},
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342},
 ]
-var spec: Dictionary = BASE.merged(CARS[pick()], true)
+var spec: Dictionary = BASE.merged({} if CARS[pick()].has("model") else F1, true).merged(CARS[pick()], true)
 const CAR_FILE := "user://car.cfg"
 static func pick() -> int:
 	var c := ConfigFile.new()
@@ -84,6 +85,8 @@ var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set b
 
 func _ready() -> void:
 	mass = spec.mass
+	# A solid box this size turns like a truck; real cars carry their weight near the middle, so about half the yaw inertia.
+	inertia = mass * Vector3(2.5, 1.4, 0.45)
 	# Centre of mass at chassis-floor height: below the axles (0.34 m) but ABOVE the tyre contact patch.
 	# It used to sit 0.45 m under the road, which made tyre side-forces lean the body INTO turns like a motorbike.
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -420,11 +423,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	_roll_set = roll_rate
 	var yaw_rate := av.dot(b.y)
-	# Soft yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~35 m/s^2) plus extra damping off the asphalt,
+	# Yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~60 m/s^2; a clamp, because easing towards it
+	# damped every normal turn too and made the steering feel slow) plus extra damping off the asphalt,
 	# so touching the curb or gravel bleeds off rotation instead of snapping the car round.
 	var spd := state.linear_velocity.length()
-	var w_max := clampf(40.0 / maxf(spd, 1.0), 0.9, 3.0)
-	yaw_rate = w_max * tanh(yaw_rate / w_max)
+	var w_max := clampf(60.0 / maxf(spd, 1.0), 0.9, 3.0)
+	yaw_rate = clampf(yaw_rate, -w_max, w_max)
 	yaw_rate *= exp(-3.0 * (1.0 - _grip) * state.step)
 	state.angular_velocity = b.y * yaw_rate + fwd * roll_rate - left * pitch_rate
 	_prev_h = Vector3(state.linear_velocity.x, 0.0, state.linear_velocity.z)

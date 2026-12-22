@@ -1052,6 +1052,8 @@ func _process(delta: float) -> void:
 		var o := absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
 			_off_t = _off_t + delta if o > OFF_ROAD else 0.0
+			if Gfx.under_water(car.global_position):
+				_off_t = OFF_TIME
 			_off_label.visible = _off_t > 0.0
 			_off_label.text = "OFF TRACK  %d" % ceili(OFF_TIME - _off_t)
 			if _off_t >= OFF_TIME:
@@ -1088,7 +1090,7 @@ func _process(delta: float) -> void:
 	var high: bool = CAM_MODES[cam_mode] == "HIGH"
 	# Only the heading is smoothed. Lerping the position itself trailed the car by speed/7 m (~10 m at 240 km/h),
 	# which is what shrank it to a speck; now the distance is fixed with a <=12 % pullback at top speed.
-	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-6.0 * delta)).normalized()
+	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-10.0 * delta)).normalized()
 	var dist := (9.5 if high else 7.0) * (1.0 + 0.12 * sp)
 	var target := car.global_position - _cam_dir * dist + Vector3.UP * (4.4 if high else 2.6)
 	if not _cam_ready:
@@ -1331,7 +1333,7 @@ func _build_track() -> void:
 		add_child(world)
 		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
-		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Posts", 0, &"rail"], ["Lamps", 0, &"rail"]]:
+		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Town", 0, &"solid"], ["Posts", 0, &"rail"], ["Lamps", 0, &"rail"]]:
 			_prop_collider(world, pr[0], pr[1], pr[2]) # thin poles slide the car (rail) instead of stopping it dead
 		_style_world(world)
 		Gfx.style(world, true)

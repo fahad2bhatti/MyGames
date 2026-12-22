@@ -324,6 +324,11 @@ static func _material_for(key: String, src: BaseMaterial3D, open_world: bool, as
 			return _water_mat()
 	return null
 
+# True once a car has sunk into the lake (the sheet itself is not solid).
+static func under_water(p: Vector3) -> bool:
+	var q := Vector2(p.x, p.z)
+	return p.y < WATER_Y - 0.8 and LAKE.grow(LAKE_GROW).has_point(q) and not ROAD_GAP.has_point(q)
+
 # The Blender water sheet sits at y 40.4, but the ground just past its north edge dips to ~23 m, so the
 # sheet's edge floated in the air and threw a shadow: the dark strip by the lake. Raise that bank under the
 # water's edge (falling away at 1:4), grow the sheet a little so its edge lies on the bank, and stop it casting

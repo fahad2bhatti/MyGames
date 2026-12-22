@@ -48,6 +48,8 @@ func _run() -> void:
 	await _touch_swerve()
 	await _autopilot(75.0 if main.open_world else 60.0)
 	await _rest_test()
+	if main.open_world:
+		await _world_edges_test()
 	print("PASS" if ok else "FAIL")
 	quit()
 
@@ -257,3 +259,24 @@ func _rest_test() -> void:
 	await _frames(180)
 	var creep := car.global_position.distance_to(p0)
 	_check("parked car stays still", creep < 0.05 and car.linear_velocity.length() < 0.05, "moved %.3f m in 3 s (%s)" % [creep, str(car.global_position - p0)])
+
+# Houses must stop the car, and a car that sinks into the lake must be put back on the road.
+func _world_edges_test() -> void:
+	var town := main.find_child("Town", true, false) as MeshInstance3D
+	var arr := town.mesh.surface_get_arrays(0) # surface 0 = walls
+	var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var tried := 0
+	var through := 0
+	for t in range(0, ix.size(), 3):
+		var n: Vector3 = arr[Mesh.ARRAY_NORMAL][ix[t]]
+		if absf(n.y) > 0.1:
+			continue
+		var mid: Vector3 = (arr[Mesh.ARRAY_VERTEX][ix[t]] + arr[Mesh.ARRAY_VERTEX][ix[t + 1]] + arr[Mesh.ARRAY_VERTEX][ix[t + 2]]) / 3.0
+		var q := PhysicsRayQueryParameters3D.create(mid + n * 0.5, mid - n * 0.5)
+		tried += 1
+		through += int(car.get_world_3d().direct_space_state.intersect_ray(q).is_empty())
+	_check("houses are solid", tried > 100 and through == 0, "%d of %d wall faces let a ray through" % [through, tried])
+	car.global_position = Vector3(-900, 39.0, 190)
+	car.linear_velocity = Vector3.ZERO
+	await _frames(90)
+	_check("lake puts the car back on the road", absf(main._radial_off(car.global_position)) < 6.0, "offset %.1f m" % absf(main._radial_off(car.global_position)))
