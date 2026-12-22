@@ -9,6 +9,7 @@ const DARK := Color(0.13, 0.14, 0.15)
 const WOOD := Color(0.46, 0.31, 0.18)
 const CREAM := Color(0.86, 0.82, 0.70)
 const FRUIT := [Color(0.80, 0.36, 0.05), Color(0.55, 0.08, 0.06), Color(0.80, 0.62, 0.14), Color(0.42, 0.52, 0.18)]
+const MAST := 8.2 # height of the street lamp on a traffic light
 const ARM := 8.45      # height of the wires on a power pole...
 const WIRES := [-0.8, -0.35, 0.35, 0.8] # ...and where they hang on its arm
 const COLUMNS := ["KOHSAR ROAD", "BAZAAR STREET", "MASJID ROAD", "CIRCULAR ROAD", "SHAHRAH-E-NOOR", "GARDEN ROAD", "LAKE ROAD", "MILL ROAD"] # names of the streets...
@@ -99,18 +100,21 @@ static func _lamp(g: Kit.Geo, h: float, arms: Array) -> void:
 	g.paint(STEEL)
 	g.tube(Vector3(0, 1.3, 0), 0.095, Vector3(0, h - 0.4, 0), 0.055, 8)
 	for d: Vector3 in arms:
-		g.paint(STEEL)
-		g.tube(Vector3(0, h - 0.55, 0), 0.05, d * 0.8 + Vector3(0, h - 0.12, 0), 0.045)
-		g.tube(d * 0.8 + Vector3(0, h - 0.12, 0), 0.045, d * 1.9 + Vector3(0, h, 0), 0.04)
-		var s := d.cross(Vector3.UP).abs() * 0.17
-		var lo := d * 1.75 + Vector3(0, h - 0.05, 0) - s
-		var hi := d * 2.5 + Vector3(0, h + 0.09, 0) + s
-		g.paint(STEEL * 0.8)
-		g.cube(lo.min(hi), lo.max(hi))
-		g.paint(Color(0.93, 0.92, 0.85))
-		var a := (lo.min(hi)) + Vector3(0.05, -0.01, 0.05)
-		var b := (lo.max(hi)) - Vector3(0.05, 0, 0.05)
-		g.flat(Rect2(a.x, a.z, b.x - a.x, b.z - a.z), a.y, Vector3.DOWN)
+		_arm(g, h, d)
+
+static func _arm(g: Kit.Geo, h: float, d: Vector3) -> void: # with the lamp at its end
+	g.paint(STEEL)
+	g.tube(Vector3(0, h - 0.55, 0), 0.05, d * 0.8 + Vector3(0, h - 0.12, 0), 0.045)
+	g.tube(d * 0.8 + Vector3(0, h - 0.12, 0), 0.045, d * 1.9 + Vector3(0, h, 0), 0.04)
+	var s := d.cross(Vector3.UP).abs() * 0.17
+	var lo := d * 1.75 + Vector3(0, h - 0.05, 0) - s
+	var hi := d * 2.5 + Vector3(0, h + 0.09, 0) + s
+	g.paint(STEEL * 0.8)
+	g.cube(lo.min(hi), lo.max(hi))
+	g.paint(Color(0.93, 0.92, 0.85))
+	var a := (lo.min(hi)) + Vector3(0.05, -0.01, 0.05)
+	var b := (lo.max(hi)) - Vector3(0.05, 0, 0.05)
+	g.flat(Rect2(a.x, a.z, b.x - a.x, b.z - a.z), a.y, Vector3.DOWN)
 
 static func _mast(g: Kit.Geo, reach: float) -> void:
 	g.paint(Kit.CONCRETE, 0.8)
@@ -119,7 +123,8 @@ static func _mast(g: Kit.Geo, reach: float) -> void:
 		g.paint(Color(0.85, 0.68, 0.10) if band % 2 else DARK)
 		g.tube(Vector3(0, 0.1 + band * 0.3, 0), 0.115, Vector3(0, 0.4 + band * 0.3, 0), 0.115)
 	g.paint(STEEL)
-	g.tube(Vector3(0, 1.9, 0), 0.11, Vector3(0, 6.4, 0), 0.08, 8)
+	g.tube(Vector3(0, 1.9, 0), 0.11, Vector3(0, MAST - 0.5, 0), 0.06, 8)
+	_arm(g, MAST, Vector3.LEFT) # a crossing is where light is needed most
 	g.tube(Vector3(0, 5.75, 0), 0.075, Vector3(-reach - 0.35, 5.95, 0), 0.045)
 	g.tube(Vector3(0, 4.6, 0), 0.04, Vector3(-1.5, 5.78, 0), 0.035)
 	_head(g, Vector3(-reach, 5.75, 0))

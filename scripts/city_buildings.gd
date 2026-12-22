@@ -55,6 +55,7 @@ func _shops(a: Vector2, b: Vector2, names := SHOPS) -> void:
 		_sign(p, q, Plan.KERB + 3.02, Plan.KERB + 3.78, _name(names), _pick(BOARDS), 0.2, _rng.randf_range(0.5, 1.1))
 		if _rng.randf() < 0.5:
 			_awning(p, q, Plan.KERB + 2.98, _pick(CLOTHS))
+		shine((p + q) * 0.5 + (b - a).normalized().orthogonal() * 2.0, 7.0, Color(1.0, 0.80, 0.55, 0.5))
 
 func _bazaar(b: Plan.Block) -> void:
 	_plots(b, 13.0, Vector2(6.8, 10.5), _shophouse)
@@ -309,6 +310,7 @@ func _mosque(b: Plan.Block) -> void:
 	_new(MARBLE)
 	_no = 7.0
 	_yard(b, 1.1, [0, 1, 2], Color(0.13, 0.32, 0.27))
+	_no += FLOODLIT
 	var m := b.lot().get_center()
 	var teal := Color(0.13, 0.38, 0.33)
 	var hall := Rect2(m.x - 42, m.y - 27, 34, 54)
@@ -338,6 +340,8 @@ func _mosque(b: Plan.Block) -> void:
 		for k in 4:
 			_beam(q[k], q[(k + 1) % 4], 0.35, y, y + 0.35, TRIM, "Front")
 	_dome(hall.get_center(), 10.6, 10.0, teal)
+	for q in Plan.round_rect(all.grow(3.0), [6.0, 6.0, 6.0, 6.0]) + PackedVector2Array([Vector2(m.x - 20, all.position.y - 3), Vector2(m.x + 12, all.position.y - 3), Vector2(m.x - 20, all.end.y + 3), Vector2(m.x + 12, all.end.y + 3)]):
+		shine(q, 13.0, Color(Light.LAMP, 0.55))
 	for z: float in [-18.0, 18.0]:
 		_dome(hall.get_center() + Vector2(0, z), 10.6, 5.4, teal)
 	for q in [hall.position, Vector2(hall.position.x, hall.end.y), Vector2(court.end.x, court.position.y), court.end]:
@@ -385,6 +389,32 @@ func _school(b: Plan.Block) -> void:
 		if absf(u - w * 0.5) > 9.0:
 			_tree(f.at(u, 4.0), 0.9)
 	_lawn(f.rect(37, 50, w - 37, 90))
+	# round it: a basketball court, a playing field with goals, and the school's buses
+	var u0 := w - 18.0
+	_asphalt(f.rect(u0, 34, u0 + 15.0, 62))
+	var g := geo("Detail", f.at(u0, 48))
+	g.paint(Color(0.80, 0.80, 0.76))
+	for e: Array in [[0, 0, 0.1, 28], [14.9, 0, 15, 28], [0, 0, 15, 0.1], [0, 27.9, 15, 28], [0, 13.95, 15, 14.05],
+			[5.1, 0, 5.2, 5.8], [9.8, 0, 9.9, 5.8], [5.1, 5.7, 9.9, 5.8], [5.1, 22.2, 5.2, 28], [9.8, 22.2, 9.9, 28], [5.1, 22.2, 9.9, 22.3]]:
+		g.poly(f.rect(u0 + e[0], 34.0 + e[1], u0 + e[2], 34.0 + e[3]), Plan.KERB + 0.06)
+	for s: float in [-1.0, 1.0]:
+		var q := f.at(u0 + 7.5, 48.0 + s * 15.0)
+		var in_ := f.at(u0 + 7.5, 48.0) - q
+		g.paint(maroon)
+		g.tube(up(q, Plan.KERB), 0.09, up(q, 3.6), 0.09)
+		g.tube(up(q, 3.5), 0.06, up(q + in_.normalized() * 1.9, 3.5), 0.06, 4)
+		_sign(q + in_.normalized() * 1.9 - f.d * s * 0.9, q + in_.normalized() * 1.9 + f.d * s * 0.9, 3.0, 4.1, "", [Color(0.82, 0.82, 0.78), 0], 0.05, 0.3)
+	_lawn(f.rect(22, 96, w - 22, 116))
+	g = geo("Detail", f.at(w * 0.5, 106))
+	g.paint(Color(0.80, 0.80, 0.76))
+	for u: float in [26.0, w - 26.0]:
+		for v: float in [102.4, 109.6]:
+			g.tube(up(f.at(u, v), Plan.KERB), 0.06, up(f.at(u, v), 2.6), 0.06, 4)
+		g.tube(up(f.at(u, 102.4), 2.55), 0.06, up(f.at(u, 109.6), 2.55), 0.06, 4)
+	for k in 3:
+		_parked("bus", f.at(10.0, 44.0 + k * 13.0), f.d.orthogonal(), Color(0.82, 0.58, 0.10))
+	for q: Vector2 in [Vector2(w - 4, 70), Vector2(w - 14, 78), Vector2(w - 5, 88), Vector2(w - 12, 100), Vector2(w - 6, 112), Vector2(8, 92), Vector2(14, 104), Vector2(6, 113)]:
+		_tree(f.at(q.x, q.y), 0.95)
 
 # ---------------- Hospital ----------------
 func _hospital(b: Plan.Block) -> void:
@@ -482,6 +512,8 @@ func _stadium(b: Plan.Block) -> void:
 		var q := m + Vector2(0, k * (o.y + 1.3))
 		_sign(q + Vector2(-14 * k, 0) * -1.0, q + Vector2(14 * k, 0) * -1.0, 7.4, 10.4, "NOORABAD CRICKET STADIUM", [Color(0.12, 0.26, 0.19), Signs.WHITE], 0.4, 1.2)
 
+	for k in 14:
+		shine(m + Vector2.from_angle(TAU * k / 14.0) * (o + Vector2(6.0, 6.0)), 14.0, Color(Light.LAMP, 0.6))
 	_parking(Rect2(m.x + o.x + 6.0, lot.position.y, lot.end.x - m.x - o.x - 6.0, lot.size.y))
 
 # The car park of the stadium is open: room to slide a car about, with cones to go round. Hedges with gaps along the streets.
@@ -505,6 +537,7 @@ func _parking(r: Rect2) -> void:
 			if _rng.randf() < 0.35:
 				_props.parked.append([Vector2(r.position.x + 6.46 + k * 2.8, z + 2.5), Vector2(0, 1 if _rng.randf() < 0.5 else -1), _pick(["car", "sedan", "van"]), Plan.KERB + 0.03])
 	var m := r.get_center()
+	shine(m, 60.0, Color(Light.LAMP, 0.5))
 	for q: Vector2 in [Vector2(-26, -26), Vector2(26, -26), Vector2(26, 26), Vector2(-26, 26)]:
 		_props.put("lamp2", m + q, Vector2.RIGHT)
 	for k in 9: # a slalom
@@ -538,6 +571,8 @@ func _lake(b: Plan.Block) -> void:
 	var walk := geo("Paving", m)
 	walk.paint(Color(0.72, 0.60, 0.46))
 	walk.band(_oval(m, Vector2(112, 48), 48), Plan.KERB + 0.09, _oval(m, Vector2(107.5, 43.5), 48), Plan.KERB + 0.0901)
+	for q in _oval(m, Vector2(113.5, 49.5), 14):
+		_props.put("lamp", q, (m - q).normalized(), Plan.KERB, false)
 	var shore := Vector2(94, 32)
 	_ring(_oval(m, shore + Vector2(0.7, 0.7), 40), Plan.KERB, _oval(m, shore + Vector2(0.7, 0.7), 40), 0.55, CONCRETE * 1.2)
 	_ring(_oval(m, shore + Vector2(0.7, 0.7), 40), 0.55, _oval(m, shore, 40), 0.5501, CONCRETE * 1.35)
@@ -555,7 +590,9 @@ func _lake(b: Plan.Block) -> void:
 	_ring(circle(m, 7.0, 8), 5.0, circle(m, 7.0, 8), 5.9, MARBLE)
 	_ring(circle(m, 7.0, 8), 5.0, circle(m, 5.0, 8), 5.0001, MARBLE * 0.6, true)
 	_lid(circle(m, 7.0, 8), 5.9, MARBLE)
+	_no += FLOODLIT
 	_dome(m, 5.9, 4.4, Color(0.13, 0.38, 0.33))
+	_no -= FLOODLIT
 	for k in 4: # boats
 		var q := m + Vector2([-62, -44, 40, 66][k], [6, -14, 13, -8][k])
 		var d := Vector2.from_angle(k * 1.9)
@@ -616,6 +653,7 @@ func _fuel(b: Plan.Block) -> void:
 	for u: float in [-9.0, 0.0, 9.0]:
 		for v: float in [-5.5, 5.5]: # lamps under it
 			var q := roof.get_center() + Vector2(v, u)
+			shine(q, 15.0, Color(0.92, 0.95, 1.0, 0.75))
 			var s := geo("Sign", q)
 			s.paint(Color(0.92, 0.92, 0.86))
 			s.tag = Vector2(0, 2.5)
@@ -683,6 +721,7 @@ func _garage(b: Plan.Block) -> void:
 		g.quad(up(f.at(u0, 0), 4.6), up(f.at(u1, 0), 4.6), up(f.at(u1, 11), 4.6), up(f.at(u0, 11), 4.6), Vector3.DOWN)
 		for k in 3: # tubes on the ceiling
 			var q := f.at(lerpf(u0, u1, (k + 0.5) / 3.0), 4.0)
+			shine(q, 10.0, Color(0.92, 0.95, 1.0, 0.7))
 			var s := geo("Sign", q)
 			s.paint(Color(0.95, 0.95, 0.90))
 			s.tag = Vector2(0, 2.4)
@@ -741,6 +780,8 @@ func _buses(b: Plan.Block) -> void:
 			var o := up(m + out * 0.09, 15.6)
 			g.quad(o - side, o + side, o + side + go * hand[1], o - side + go * hand[1], up(out))
 		_beam(a, e, 0.4, 18.6, 19.3, TRIM, "Front")
+	for q: Vector2 in [Vector2(0.04, 20), Vector2(0.35, 12), Vector2(0.65, 12), Vector2(0.96, 20), Vector2(0.04, 60), Vector2(0.96, 60), Vector2(0.35, 60), Vector2(0.65, 60)]:
+		_props.put("lamp", f.at(w * q.x, q.y), -f.d.orthogonal() if q.x > 0.1 and q.x < 0.9 else f.d * signf(0.5 - q.x), Plan.KERB, false)
 	for k in 3: # platforms with a roof, buses on both sides
 		var u := w * (0.2 + 0.3 * k)
 		var g := geo("Front", f.at(u, 60))
@@ -751,6 +792,7 @@ func _buses(b: Plan.Block) -> void:
 		for v in [30.0, 42.0, 54.0, 66.0, 78.0]:
 			_posts([f.at(u, v)], 0.16, 0.4, 4.5, green)
 			_bench(f.at(u + 1.2, v + 4.0), f.d)
+			shine(f.at(u, v), 11.0, Color(0.92, 0.95, 1.0, 0.6))
 		for v in 4:
 			for s: float in [-1.0, 1.0]:
 				if _rng.randf() < 0.72:
@@ -838,3 +880,6 @@ func _outside() -> void: # one row of houses, open where the highway comes in
 		_row(e[0], e[1], 14.0, Vector2(8, 13), _shophouse)
 		var out: Vector2 = -(e[1] - e[0]).normalized().orthogonal() * 14.0
 		_solid([e[0], e[1], e[1] + out, e[0] + out])
+	# painted on the bare walls beside the highway
+	_sign(Vector2(gate - 11.3, r.end.y + 2.0), Vector2(gate - 11.3, r.end.y + 12.5), 2.6, 5.6, "KHUSH AMDEED", [Color(0.10, 0.34, 0.22), Signs.CREAM], 0.04, 0.4)
+	_sign(Vector2(gate + 11.3, r.end.y + 12.5), Vector2(gate + 11.3, r.end.y + 2.0), 2.6, 5.6, "NOOR CHAI", [Color(0.86, 0.80, 0.64), Signs.RED], 0.04, 0.4)

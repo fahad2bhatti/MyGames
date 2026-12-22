@@ -4,9 +4,22 @@ extends Node3D
 
 const Plan := preload("res://scripts/city_plan.gd")
 const Gfx := preload("res://scripts/gfx.gd")
+const Light := preload("res://scripts/city_light.gd")
 const CHUNK := 300.0
 const CONCRETE := Color(0.52, 0.51, 0.48)
 const HEDGE := Color(0.17, 0.33, 0.10)
+const PAINTED := """
+shader_type spatial;
+uniform float rough = 0.9;
+uniform sampler2D stripes : source_color, filter_nearest_mipmap, repeat_enable, hint_default_white;
+void vertex() {
+	COLOR.rgb = pow(COLOR.rgb, vec3(2.2));
+}
+void fragment() {
+	ALBEDO = COLOR.rgb * texture(stripes, UV).rgb;
+	ROUGHNESS = rough;
+}
+"""
 const LOOSE := 8 # layer of what a loose thing falls on: ground and houses, but not the unseen walls that only hold cars
 
 class Geo: # triangles of one material
@@ -170,6 +183,7 @@ class Geo: # triangles of one material
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		return m
 
+var light: Light
 var _main: Node
 var _high := true
 var _geo := {} # [material, part of town] -> Geo
@@ -183,6 +197,9 @@ func geo(mat: String, q: Vector2) -> Geo:
 
 # mats: name -> [material, how far it is drawn (0 = always), casts a shadow]
 func commit(mats: Dictionary) -> void:
+	for nm: String in mats:
+		if not nm in ["Water", "Sign"]:
+			light.shine_on(mats[nm][0], 0.04 if nm in ["Road", "Lot"] else 0.0, {"Front": "0.5 * step(0.45, fract(UV2.y))", "Detail": "UV2.x"}.get(nm, "0.0"))
 	for key: Array in _geo:
 		var mi := MeshInstance3D.new()
 		var m: Array = mats[key[0]]
@@ -194,16 +211,20 @@ func commit(mats: Dictionary) -> void:
 		add_child(mi)
 	_geo.clear()
 
+func shine(q: Vector2, reach: float, c: Color) -> void: # light on the ground at night; c.a: how strong
+	light.add("town", q, reach, c)
+
 func plain(c: Color, rough := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = rough
 	return m
 
-func painted(rough := 0.9) -> StandardMaterial3D: # takes the colour of the pieces
-	var m := plain(Color.WHITE, rough)
-	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
+func painted(rough := 0.9, thin := false) -> ShaderMaterial: # takes the colour of the pieces. thin: seen from both sides
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = PAINTED.replace("spatial;", "spatial;\nrender_mode cull_disabled;") if thin else PAINTED
+	m.set_shader_parameter("rough", rough)
 	return m
 
 # For ground that lies on other ground: from far away the depth buffer cannot tell the two apart, so it rises a little there.

@@ -141,9 +141,8 @@ func build(main: Node, asphalt: Material) -> void:
 	stripes.set_pixel(0, 0, Color(0.85, 0.68, 0.10))
 	stripes.set_pixel(1, 0, Color(0.08, 0.08, 0.08))
 	stripes.generate_mipmaps()
-	var kerb := plain(Color.WHITE)
-	kerb.albedo_texture = ImageTexture.create_from_image(stripes)
-	kerb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	var kerb := painted()
+	kerb.set_shader_parameter("stripes", ImageTexture.create_from_image(stripes))
 	mats = {"Road": [_road, 0.0, false], "Lot": [lifted(_road), 0.0, false], "Paving": [_paving_material(), 0.0, false], "Kerb": [kerb, 520.0, false],
 		"Detail": [painted(), 900.0, true], "Grass": [_grass(), 0.0, false], "Water": [Gfx._water_mat() if _high else plain(Color(0.06, 0.20, 0.24), 0.1), 700.0, false]}
 	commit(mats)
@@ -499,7 +498,11 @@ func _chowk() -> void:
 	g.paint(STONE * 1.15)
 	g.band(circle(c, 8.0), 0.95, circle(c, 7.5), 0.9501)
 	geo("Water", c).poly(circle(c, 7.55), 0.7)
+	g.tag.x = 0.6 # floodlit, see commit()
 	_clock_tower(g, c)
+	g.tag.x = 0.0
+	for i in 6:
+		shine(c + Vector2.from_angle(TAU * i / 6.0) * 13.0, 15.0, Color(Light.LAMP, 0.6))
 
 func _clock_tower(g: Geo, c: Vector2) -> void:
 	var sq := func(r: float) -> PackedVector2Array: return corners(Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0))

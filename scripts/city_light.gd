@@ -1,0 +1,137 @@
+extends Node3D
+# The light of the town at night. A real light for each of its 600 lamps is far too much for a phone: their light is painted
+# on a map of the town instead, and every material of the city looks up how much of it falls on the place it draws. Only the
+# player's car, which has materials of its own, gets a real light, as strong as the map says and from where it is brightest.
+
+const STEP := 2.0 # m to a point of the map
+const AREA := Rect2(-570, -800, 1140, 1020) # of the plan: the town, with a dark edge
+const LAMP := Color(1.0, 0.77, 0.48, 0.84)
+const CAR := 512 # layer of what the real light shines on
+const CODE := """
+uniform sampler2D lamps : source_color, filter_linear, repeat_disable;
+uniform vec3 lamps_from; // corner of the map, at the height of the streets
+uniform vec2 lamps_size;
+uniform float lamps_on = 0.0;
+vec3 lamplight(vec3 p, vec3 n) { // on a place in the world: all of it on the ground, less on a wall, none above the lamps
+	if (lamps_on < 0.5) {
+		return vec3(0.0);
+	}
+	vec3 l = textureLod(lamps, (p.xz + n.xz * 1.5 - lamps_from.xz) / lamps_size, 0.0).rgb;
+	return l * (0.55 + 0.45 * n.y) * (1.0 - smoothstep(4.0, 13.0, p.y - lamps_from.y));
+}
+vec3 floodlight(vec3 n) { // on buildings that are lit from below
+	return lamps_on * vec3(1.0, 0.82, 0.56) * (0.6 + 0.4 * dot(n, vec3(0.53, -0.53, 0.66)));
+}
+"""
+
+var _spots := {} # what gives light -> [[picture of its light, place of that on the map], ...]
+var _main: Node
+var _real := OmniLight3D.new()
+var _shiny := {} # paint of the car -> how metallic it is by day; at night there is nothing bright for metal to mirror
+var _out := []  # those of them that lie on the ground
+var _users: Array[ShaderMaterial] = []
+var _stamps := {}
+var _map: Image
+var _seen: ImageTexture
+var _on := false
+
+func _init(main: Node) -> void:
+	_main = main
+	_real.light_cull_mask = CAR
+	_real.omni_range = 25.0
+	_real.omni_attenuation = 0.0
+	_real.light_energy = 5.0
+	_real.visible = false
+	add_child(_real)
+
+func _physics_process(_delta: float) -> void:
+	var p: Vector3 = _main.car.global_position - global_position
+	_real.visible = _on and AREA.grow(-4.0).has_point(Vector2(p.x, p.z))
+	if not _real.visible:
+		return
+	var all := Color.BLACK
+	var from := Vector2.ZERO
+	for d: Vector2 in [Vector2(3, 0), Vector2(-3, 0), Vector2(0, 3), Vector2(0, -3)]:
+		var c := at(Vector2(p.x, p.z) + d)
+		all += c * 0.25
+		from += d * c.r
+	var back: Vector3 = _main.car.global_basis.z * -4.0 # to the side that the camera sees
+	_real.position = _real.position.lerp(p + back + Vector3(from.x * 3.0, 4.0, from.y * 3.0), 0.5)
+	_real.light_color = _real.light_color.lerp(all, 0.2)
+
+# m must have a shader of its own, with fragment() last. gloss: asphalt is so dark that only its shine shows the light.
+# flood: how much it is lit from below, in the language of shaders
+func shine_on(m: ShaderMaterial, gloss := 0.0, flood := "0.0") -> void:
+	if m in _users:
+		return
+	var code := m.shader.code
+	var end := code.rfind("}")
+	m.shader.code = code.substr(0, end).replace("void fragment() {", CODE + "void fragment() {") \
+			+ "\tvec3 facing = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;\n\tEMISSION += (ALBEDO + %.3f) * lamplight((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, facing) + ALBEDO * %s * floodlight(facing);\n}\n" % [gloss, flood]
+	m.set_shader_parameter("lamps_from", position + Vector3(AREA.position.x, 0, AREA.position.y))
+	m.set_shader_parameter("lamps_size", AREA.size)
+	_users.append(m)
+	if _on:
+		turn(true)
+
+func turn(on: bool) -> void:
+	_on = on
+	if on and _map == null:
+		_paint()
+	for v: MeshInstance3D in _main.car.find_children("*", "MeshInstance3D", true, false):
+		v.layers |= CAR
+		for s in v.mesh.get_surface_count() if v.mesh else 0:
+			var m := v.get_active_material(s) as BaseMaterial3D
+			if m and (m in _shiny or (m.metallic > 0.5 and m.metallic < 0.95)):
+				m.metallic = minf(_shiny.get_or_add(m, m.metallic), 0.35 if _main.weather.mode == "NIGHT" else 1.0)
+	for m in _users:
+		m.set_shader_parameter("lamps", _seen)
+		m.set_shader_parameter("lamps_on", 1.0 if on else 0.0)
+
+func add(what: Variant, at: Vector2, reach: float, c: Color) -> void: # at: on the plan; c.a: how strong
+	var m := _stamp(reach, c)
+	_spots.get_or_add(what, []).append([m, Rect2i(((at - AREA.position) / STEP - m.get_size() * 0.5).round(), m.get_size())])
+
+func fell(what: Object, down: bool) -> void:
+	if not _spots.has(what):
+		return
+	if down:
+		_out.append(what)
+	else:
+		_out.erase(what)
+	if _map: # only the part round it
+		var r: Rect2i = _spots[what][0][1]
+		for s: Array in _spots[what]:
+			r = r.merge(s[1])
+		_paint(r)
+
+func at(q: Vector2) -> Color: # the light on this place of the plan
+	return _map.get_pixelv(Vector2i((q - AREA.position) / STEP)).srgb_to_linear()
+
+func _paint(where := Rect2i(Vector2i.ZERO, AREA.size / STEP)) -> void:
+	if _map == null:
+		_map = Image.create(where.size.x, where.size.y, false, Image.FORMAT_RGBA8)
+	_map.fill_rect(where, Color.BLACK)
+	for what: Variant in _spots:
+		if what in _out:
+			continue
+		for s: Array in _spots[what]:
+			var r: Rect2i = s[1].intersection(where)
+			if r.has_area():
+				_map.blend_rect(s[0], Rect2i(r.position - s[1].position, r.size), r.position)
+	if _seen:
+		_seen.update(_map)
+	else:
+		_seen = ImageTexture.create_from_image(_map)
+
+func _stamp(reach: float, c: Color) -> Image: # one pool of light
+	var key := [reach, c]
+	if not _stamps.has(key):
+		var n := ceili(reach / STEP) * 2
+		var m := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for x in n:
+			for y in n:
+				var d := (Vector2(x + 0.5, y + 0.5) - Vector2(n, n) * 0.5).length() * STEP / reach
+				m.set_pixel(x, y, Color(c, c.a * pow(maxf(1.0 - d * d, 0.0), 1.5)))
+		_stamps[key] = m
+	return _stamps[key]

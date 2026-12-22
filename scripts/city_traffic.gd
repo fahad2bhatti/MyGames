@@ -153,11 +153,12 @@ func _ready() -> void:
 		_parked.append(v)
 		_go_home(v)
 	_paint = Cars.material()
+	get_parent().light.shine_on(_paint)
 	for kind: String in count:
 		var f := Fleet.new()
 		f.full = _drawn(Cars.model(kind), count[kind], _paint)
 		f.plain = _drawn(Cars.simple(kind, TOWN[kind].size, TOWN[kind].lamps), count[kind], _paint)
-		f.glow = _drawn(_glow(TOWN[kind].lamps), count[kind], null)
+		f.glow = _drawn(_beam(_glow(TOWN[kind].lamps), TOWN[kind].size.z * 0.5), count[kind], null)
 		_fleet[kind] = f
 	_sleep(true)
 
@@ -178,6 +179,16 @@ func _hire(kind: String, count: Dictionary) -> Driver:
 	v.paint = v.spec.paint[(n * 5 + n / 7) % v.spec.paint.size()]
 	v.body = _make_body(v.spec, null)
 	return v
+
+func _beam(m: ArrayMesh, front: float) -> ArrayMesh: # what the headlights throw on the road
+	var g := Kit.Geo.new()
+	g.quad(Vector3(-2.4, 0.07, front - 1.0), Vector3(2.4, 0.07, front - 1.0), Vector3(2.4, 0.1, front + 13.0), Vector3(-2.4, 0.1, front + 13.0), Vector3.UP,
+			Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0))
+	var look: StandardMaterial3D = m.surface_get_material(0).duplicate()
+	look.albedo_color = Color(0.30, 0.27, 0.21)
+	g.mesh(m)
+	m.surface_set_material(m.get_surface_count() - 1, look)
+	return m
 
 # One draw call for all the vehicles of a kind.
 func _drawn(mesh: Mesh, count: int, paint: Material) -> MultiMesh:

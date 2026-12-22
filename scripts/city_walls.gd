@@ -7,6 +7,7 @@ const Signs := preload("res://scripts/city_signs.gd")
 const Cars := preload("res://scripts/city_cars.gd")
 enum {PLAIN, ROOMS, SHOP, GLASS, ARCH, SHEET} # kinds of wall, in the order of the shader
 const BRICK := 0.25 # finish of a wall, added to the number of the house
+const FLOODLIT := 0.5
 const FL := 3.3     # height of a floor
 const FL_GLASS := 3.6
 const SHOP_H := 3.9 # ...of a floor of shops
@@ -30,7 +31,7 @@ const GREENS := [Color(0.13, 0.24, 0.07), Color(0.34, 0.47, 0.17)] # shade and s
 const FRONT := """
 shader_type spatial;
 // UV: m along the wall and up from the foot of this piece. UV2.x: kind of wall + width of a bay / 16. UV2.y: number of the
-// house + its finish (0.25: bricks). COLOR.a: how much of a bay is window. Openings are drawn where the line of sight ends
+// house + its finish (0.25: bricks, 0.5: lit from below at night). COLOR.a: how much of a bay is window. Openings are drawn where the line of sight ends
 // behind the wall, so they have depth.
 uniform float night = 0.0;
 uniform float fine = 1.0;
@@ -58,7 +59,7 @@ void fragment() {
 	float rough = 0.92;
 	float metal = 0.0;
 	vec3 lit = vec3(0.0);
-	if (fract(UV2.y) > 0.2) {
+	if (abs(fract(UV2.y) - 0.25) < 0.1) {
 		vec2 b = UV / vec2(0.25, 0.085);
 		b.x += 0.5 * mod(floor(b.y), 2.0);
 		vec2 f = fract(b);

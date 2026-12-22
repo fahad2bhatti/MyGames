@@ -47,6 +47,7 @@ var map_lines: Array[PackedVector2Array] = [] # for the minimap
 var _main: Node
 var _roads: Roads
 var _props: Props
+var light: Roads.Light
 var _night: Array[Node3D] = [] # lamp glows, lit with the headlights
 var _rng := RandomNumberGenerator.new()
 var _lamp: OmniLight3D
@@ -428,13 +429,20 @@ func build(asphalt: Material, gravel: Material, grass: Material) -> void:
 	_roads.name = "Streets"
 	_roads.position = Vector3(MID.x, Y, MID.y)
 	add_child(_roads)
+	light = Roads.Light.new(_main)
+	light.name = "Lamplight"
+	light.position = _roads.position
+	add_child(light)
+	_roads.light = light
 	_roads.build(_main, asphalt)
 	_props = Props.new()
+	_props.light = light
 	_props.name = "Props"
 	_props.position = _roads.position
 	add_child(_props)
 	var houses := Buildings.new()
 	_props.build(_main, houses.signs)
+	houses.light = light
 	houses.name = "Houses"
 	houses.position = _roads.position
 	add_child(houses)
@@ -456,6 +464,7 @@ func traffic() -> CityTraffic: # only for drives started from the menu, like the
 	return t
 
 func set_headlights(on: bool) -> void: # called by weather.gd
+	light.turn(on)
 	for n in _night:
 		n.visible = on
 

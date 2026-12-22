@@ -233,6 +233,10 @@ func _lights() -> void:
 func _posts() -> void:
 	var bad := []
 	var said := ""
+	var shines := func(t) -> float: # what the map of light says on the street under this lamp
+		var q: Vector3 = t.xf * Vector3(0, 0, 4)
+		return city.light.at(Vector2(q.x, q.z)).r
+	city.set_headlights(true)
 	for kind: String in ["lamp", "mast", "pole", "speed", "bench", "bike", "cart", "crates"]:
 		var firm: bool = city._props.KINDS[kind].hold > 50e3
 		var t = null
@@ -252,6 +256,7 @@ func _posts() -> void:
 				if (t.at - Vector2(car.global_position.x, car.global_position.z) + city.MID).dot(st.dir) < -3.0: # past it
 					break
 			var v := car.linear_velocity.length() * 3.6
+			var dark: bool = kind == "lamp" and t.loose != null and shines.call(t) < 0.1
 			var falls := kmh > 100.0 or not firm
 			var least := (90.0 if kmh > 100.0 else 19.0) * (0.7 if kind == "bike" else 1.0) # those are four, of 110 kg each
 			said += "%s %.0f -> %.0f km/h%s; " % [kind, kmh, v, ", broken" if t.loose else ""]
@@ -262,6 +267,9 @@ func _posts() -> void:
 				await physics_frame
 			if t.loose or not t.bits.is_empty() or not city._props._down.is_empty():
 				bad.append([kind, "still down after a restart"])
+			if kind == "lamp" and (dark != falls or shines.call(t) < 0.4):
+				bad.append([kind, "its light should fall and rise with it"])
+	city.set_headlights(false)
 	_check("posts break or stop the car, the rest flies", bad.is_empty(), said + str(bad))
 
 func _alone(t) -> bool: # nothing else stands where the car runs up to it

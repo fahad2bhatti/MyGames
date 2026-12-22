@@ -55,6 +55,8 @@ var _cells := {}                # cell -> things in it that can be hit
 var _down: Array[Thing] = []
 var _was := Vector3.INF
 var _night: Array[Node3D] = []
+var _paint := painted(0.7)
+var _leaf := painted(0.7, true)
 var _rng := RandomNumberGenerator.new()
 
 func build(main: Node, letters: Signs) -> void:
@@ -227,10 +229,7 @@ func _crossings() -> void:
 func _model(kind: String) -> Mesh:
 	if not _meshes.has(kind):
 		var m := Things.model(kind, signs)
-		var paint := painted(0.7)
-		if kind == "palm":
-			paint.cull_mode = BaseMaterial3D.CULL_DISABLED # leaves
-		m.surface_set_material(0, paint)
+		m.surface_set_material(0, _leaf if kind == "palm" else _paint)
 		_meshes[kind] = m
 	return _meshes[kind]
 
@@ -243,10 +242,9 @@ func draw(letters: Material) -> void: # once everything stands; letters: what dr
 		lots[key].append(t)
 	var bulb := QuadMesh.new()
 	bulb.size = Vector2(1.6, 1.6)
-	bulb.material = _glow(BaseMaterial3D.BILLBOARD_ENABLED, 1.0)
-	var pool := PlaneMesh.new() # light on the street under a lamp
-	pool.size = Vector2(15, 15)
-	pool.material = _glow(BaseMaterial3D.BILLBOARD_DISABLED, 0.32)
+	bulb.material = _glow()
+	light.shine_on(_paint)
+	light.shine_on(_leaf)
 	for key: Array in lots:
 		var lot: Array[Thing] = lots[key]
 		var far: float = lot[0].spec.far * (1.0 if _high else 0.6)
@@ -257,14 +255,18 @@ func draw(letters: Material) -> void: # once everything stands; letters: what dr
 		if kind == "tree":
 			seen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_instances(_model("shade"), lot, [Transform3D.IDENTITY], 150.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		if kind.begins_with("lamp"):
+		if kind.get_slice(" ", 0) in ["lamp", "lamp2", "mast"]:
 			var h: float = lot[0].spec.h
-			var heads: Array = [Vector3(0, h, 2.1)] if kind == "lamp" else [Vector3(2.1, h, 0), Vector3(-2.1, h, 0)]
-			for e: Array in [[bulb, 0.15], [pool, h - 0.03]]:
-				var mi := _instances(e[0], lot, heads.map(func(p: Vector3) -> Transform3D: return Transform3D(Basis.IDENTITY, p * Vector3(1.0 if e[1] < 1.0 else 1.9, 1, 1.0 if e[1] < 1.0 else 1.9) - Vector3(0, e[1], 0))), far)
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mi.visible = false
-				_night.append(mi)
+			var heads: Array = {"lamp": [Vector3(0, h, 2.1)], "lamp2": [Vector3(2.1, h, 0), Vector3(-2.1, h, 0)]}.get(kind, [Vector3(-2.1, Things.MAST, 0)])
+			var mi := _instances(bulb, lot, heads.map(func(p: Vector3) -> Transform3D: return Transform3D(Basis.IDENTITY, p - Vector3(0, 0.15, 0))), far)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visible = false
+			_night.append(mi)
+			for t in lot:
+				for p: Vector3 in heads: # those in the middle of a wide street shine as far as its footpaths
+					var wide := kind == "lamp2"
+					var q := t.xf * (p * (2.7 if wide else 1.9))
+					light.add(t, Vector2(q.x, q.z), 20.0 if wide else 15.0, Light.LAMP)
 
 	_wires()
 
@@ -323,7 +325,7 @@ func _instances(mesh: Mesh, lot: Array[Thing], on: Array, far: float) -> MultiMe
 	add_child(mi)
 	return mi
 
-func _glow(turn: BaseMaterial3D.BillboardMode, strength: float) -> StandardMaterial3D: # soft round light, added to what is behind it
+func _glow() -> StandardMaterial3D: # soft round light, added to what is behind it
 	var g := GradientTexture2D.new()
 	g.gradient = Gradient.new()
 	g.gradient.colors = PackedColorArray([WARM, Color.BLACK])
@@ -333,9 +335,8 @@ func _glow(turn: BaseMaterial3D.BillboardMode, strength: float) -> StandardMater
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.billboard_mode = turn
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	m.albedo_texture = g
-	m.albedo_color = Color(strength, strength, strength)
 	return m
 
 func set_headlights(on: bool) -> void: # called by weather.gd
@@ -482,5 +483,6 @@ func _show(t: Thing, on: bool) -> void:
 	for d in t.draws:
 		(d[0] as MultiMesh).set_instance_transform(d[1], d[2] if on else (d[2] as Transform3D).scaled_local(Vector3.ONE * 0.001))
 	_posts.shape_owner_set_disabled(t.shape, not on)
+	light.fell(t, not on)
 	if not t.light.is_empty():
 		signals.put_out(t.light[0], t.light[1], not on)
