@@ -14,6 +14,7 @@ const TEX_DIR := "res://assets/textures/"
 const WATER_Y := 40.4
 const LAKE := Rect2(-1092.4, 65.7, 645.0, 248.4) # Blender water sheet: x, z, width, depth
 const LAKE_GROW := 25.0                           # water sheet grows this much on every side
+const ROAD_GAP := Rect2(-777, 268, 59, 71.1)          # no water here: past the bridge the road dips below WATER_Y
 
 static var _detail: ImageTexture
 static var _bump: ImageTexture
@@ -323,6 +324,11 @@ static func _material_for(key: String, src: BaseMaterial3D, open_world: bool, as
 			return _water_mat()
 	return null
 
+# True once a car has sunk into the lake (the sheet itself is not solid).
+static func under_water(p: Vector3) -> bool:
+	var q := Vector2(p.x, p.z)
+	return p.y < WATER_Y - 0.8 and LAKE.grow(LAKE_GROW).has_point(q) and not ROAD_GAP.has_point(q)
+
 # The Blender water sheet sits at y 40.4, but the ground just past its north edge dips to ~23 m, so the
 # sheet's edge floated in the air and threw a shadow: the dark strip by the lake. Raise that bank under the
 # water's edge (falling away at 1:4), grow the sheet a little so its edge lies on the bank, and stop it casting
@@ -347,6 +353,8 @@ static func fix_lake(world: Node) -> void:
 		var dx := maxf(maxf(LAKE.position.x - p.x, p.x - LAKE.end.x), 0.0)
 		var dz := maxf(maxf(LAKE.position.y - p.z, p.z - LAKE.end.y), 0.0)
 		var d := Vector2(dx, dz).length()
+		if ROAD_GAP.grow(3.0).has_point(Vector2(p.x, p.z)) and not ROAD_GAP.has_point(Vector2(p.x, p.z)):
+			d = 1.0 # banks either side of the road hold the lake back
 		if d <= 0.0 or d > 110.0:
 			continue
 		var y := WATER_Y + 1.2 - 0.25 * maxf(d - LAKE_GROW - 8.0, 0.0)
@@ -372,12 +380,18 @@ static func fix_lake(world: Node) -> void:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		mesh.surface_set_material(0, terrain.mesh.surface_get_material(0))
 		terrain.mesh = mesh
-	var sheet := PlaneMesh.new()
 	var lk := LAKE.grow(LAKE_GROW)
-	sheet.size = lk.size
-	sheet.material = water.mesh.surface_get_material(0)
-	water.mesh = sheet
-	water.transform = Transform3D(Basis.IDENTITY, Vector3(lk.get_center().x, WATER_Y, lk.get_center().y))
+	var st := SurfaceTool.new()
+	for r: Rect2 in [ # the sheet minus ROAD_GAP
+			Rect2(lk.position, Vector2(lk.size.x, ROAD_GAP.position.y - lk.position.y)),
+			Rect2(lk.position.x, ROAD_GAP.position.y, ROAD_GAP.position.x - lk.position.x, lk.end.y - ROAD_GAP.position.y),
+			Rect2(ROAD_GAP.end.x, ROAD_GAP.position.y, lk.end.x - ROAD_GAP.end.x, lk.end.y - ROAD_GAP.position.y)]:
+		var part := PlaneMesh.new()
+		part.size = r.size
+		st.append_from(part, 0, Transform3D(Basis.IDENTITY, Vector3(r.get_center().x, WATER_Y, r.get_center().y)))
+	st.set_material(water.mesh.surface_get_material(0))
+	water.mesh = st.commit()
+	water.transform = Transform3D.IDENTITY
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # Distant ranges beyond the 3 km map (open world only): one unshaded mesh, peaks dusted with snow.

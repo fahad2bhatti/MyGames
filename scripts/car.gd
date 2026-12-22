@@ -2,14 +2,12 @@ extends VehicleBody3D
 signal rail_hit(pos: Vector3, power: float) # guardrail impact: world position, closing speed (m/s)
 # Wraps the Blender hypercar (assets/car.glb): glTF front faces +Z, and VehicleBody3D drives toward +Z too.
 
-const MAX_FORCE := 9000.0
-const MAX_STEER := 0.45
 const TAIL_ON := 0.8     # running-light emission (kept moderate so ACES keeps it red, not pink)
 const TAIL_BRAKE := 5.5  # brake-light emission
 const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
-const SPRING := 60.0
+const HOLD_BRAKE := 40.0 # no input and nearly stopped: strong enough to stop the car on the valley road's 27 % grade
 const REST_LEN := 0.15
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
 const ROLL_SOFT := deg_to_rad(3.5)  # normal hard cornering sits at ~2-4 deg
@@ -35,23 +33,53 @@ var _rev_lights: Array[Node3D] = []
 var _rev_on := false
 var _rail_cool := 0.0
 const AIR_GLUE := 3.0 # x g pulling a car down while the road is within 3.5 m below it
-var downforce := 6.0       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
 const GROUND_DECEL := 30.0 # m/s^2: most speed a landing/terrain-facet bump may take off in one second (3 g)
+const KICK_MAX := 1.5        # m/s: no tyre can change the horizontal velocity by more than this in one step (9 g)
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
-var surface_grip := 1.0     # set by main from the surface under the car (1 asphalt, ~0.6 gravel)
-var _grip := 1.0
-const CARS := [ # name, model, paint (F1 body colour; null keeps the model's own)
-	["RED ARROW", "res://assets/f1_car.glb", null],
-	["BLUE BOLT", "res://assets/f1_car.glb", Color(0.05, 0.25, 0.85)],
-	["SOLAR", "res://assets/f1_car.glb", Color(0.95, 0.72, 0.05)],
-	["SAPPHIRE", "res://assets/car.glb", null],
-	["STREET COUPE", "res://assets/street_coupe.glb", null, 0.33, 0.37],
-	["JDM DRIFT", "res://assets/jdm_drift.glb", null, 0.325, 0.325],
-	["MUSCLE GT", "res://assets/muscle_gt.glb", null, 0.345, 0.345],
-	["WRC RALLY", "res://assets/wrc_rally.glb", null, 0.342, 0.342],
+const DRIFT_HOLD := 0.3      # s of held steering before the tail steps out, so quick taps keep full grip
+const DRIFT_LOSS := 0.4      # share of rear grip a drift car gives up at the start of a slide
+const STEER_TIME := 0.12     # s from straight to full lock: quick, for the sharp bends (the buttons are on/off)
+var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
+var _grip := 1.0            # average of the four
+var _wheelbase := 3.0
+var steer_lock := 0.45        # full lock at the current speed (autopilots scale by it)
+const BASE := { # every car starts from these; its CARS row lists only what differs
+	paint = null,          # F1 body colour; null keeps the model's own
+	wheel_f = 0.33,        # modelled tyre radius per axle, m
+	wheel_r = 0.37,
+	mass = 1300.0,         # kg
+	force = 9000.0,        # N at each of the two driven (rear) wheels
+	top_kmh = 400.0,       # drive fades out over the last 10 % before this
+	grip_front = 1.8,      # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
+	grip_rear = 1.9,
+	gravel_grip = 0.7,     # share of the grip left on the shoulders...
+	grass_grip = 0.55,     # ...and on open ground
+	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
+	spring = 70.0,         # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road; softer without it
+	steer = 0.45,          # rad, full lock when slow
+	brake = 40.0,
+	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
+}
+const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, grip_front = 2.2, grip_rear = 2.4, gravel_grip = 0.5, grass_grip = 0.4} # most grip on asphalt, worst off it
+const CARS := [
+	{name = "RED ARROW"},
+	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
+	{name = "SOLAR", paint = Color(0.95, 0.72, 0.05)},
+	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0}, # the fastest road car: BASE grip and downforce
+	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
+		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.6, grip_rear = 1.8, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
+	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
+		mass = 1250.0, force = 5900.0, top_kmh = 250.0, grip_front = 1.7, grip_rear = 1.9, downforce = 2.0, spring = 45.0, drift = 18.0},
+	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
+		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 50.0},
+	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
+		mass = 1300.0, force = 6300.0, top_kmh = 226.0, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0},
 ]
+var spec := spec_of(pick())
+static func spec_of(i: int) -> Dictionary:
+	return BASE.merged({} if CARS[i].has("model") else F1, true).merged(CARS[i], true)
 const CAR_FILE := "user://car.cfg"
 static func pick() -> int:
 	var c := ConfigFile.new()
@@ -60,10 +88,16 @@ static func set_pick(i: int) -> void:
 	var c := ConfigFile.new()
 	c.set_value("car", "i", i % CARS.size())
 	c.save(CAR_FILE)
+var _held := 0.0            # s the steering has been held one way (signed)
+var _loose := 0.0           # 0..1: how far a drift car's rear tyres have let go
+var guard := Callable()     # set by main on the valley road: position -> [left direction, offset from centre, rail offset]
+var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
 func _ready() -> void:
-	mass = 1300.0
+	mass = spec.mass
+	# A solid box this size turns like a truck; real cars carry their weight near the middle, so about half the yaw inertia.
+	inertia = mass * Vector3(2.5, 1.4, 0.45)
 	# Centre of mass at chassis-floor height: below the axles (0.34 m) but ABOVE the tyre contact patch.
 	# It used to sit 0.45 m under the road, which made tyre side-forces lean the body INTO turns like a motorbike.
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -78,15 +112,22 @@ func _ready() -> void:
 	pm.bounce = 0.05
 	physics_material_override = pm
 	var box := CollisionShape3D.new()
-	box.shape = BoxShape3D.new()
 	# As wide as the visible body (~2.19 m): the box must hit a wall well before the wheel-ray origins
 	# (~0.9 m out) can enter it, or the suspension reads "fully compressed" and launches the car up the wall.
 	# Whole oriented body: the model spans z +-2.4 (bumper/wing tip) and up to y 1.28 (rear wing), so the rail can't poke through them.
-	box.shape.size = Vector3(2.2, 0.75, 5.5) # underside 0.3 m up: a 10 cm floor clearance bottomed out on every dip and slammed the road
-	box.position = Vector3(0, 0.675, 0)
+	# Underside 0.3 m up: a 10 cm floor clearance bottomed out on every dip and slammed the road. Nose and tail slope up
+	# like a sled: a square lower edge caught road-mesh seams and the end face of the bridge slab at speed.
+	var hull := PackedVector3Array()
+	for c: Vector3 in [Vector3(1.0, 0.3, 1.75), Vector3(1.1, 0.62, 2.7), Vector3(1.08, 1.05, 2.75)]: # half width, height, half length
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				hull.append(Vector3(c.x * sx, c.y, c.z * sz))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = hull # before assigning: an empty hull logs an error
+	box.shape = shape
 	add_child(box)
 
-	var model: Node3D = load(CARS[pick()][1]).instantiate()
+	var model: Node3D = load(spec.model).instantiate()
 	add_child(model)
 
 	var wheels: Array[Node3D] = []
@@ -97,15 +138,14 @@ func _ready() -> void:
 		var p := to_local(w.global_position)
 		# Static sag is g/(4k) (Godot scales spring force by chassis mass): raising the mount by rest - sag
 		# makes the loaded wheel sit exactly on the modelled hub instead of 5-6 cm up inside the fender.
-		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * SPRING))
-		vw.wheel_radius = float(CARS[pick()][3 if front else 4]) if CARS[pick()].size() > 4 else (0.33 if front else 0.37) # new models: modelled tyre radius per axle
+		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * spec.spring))
+		vw.wheel_radius = spec.wheel_f if front else spec.wheel_r
 		vw.wheel_rest_length = REST_LEN
 		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
-		vw.suspension_stiffness = SPRING
+		vw.suspension_stiffness = spec.spring
 		vw.suspension_max_force = 20000.0 # default 6000 bottomed out the loaded outer wheels in hard turns
-		vw.damping_compression = 4.5
-		vw.damping_relaxation = 5.5
-		vw.wheel_friction_slip = 3.5
+		vw.damping_compression = 0.586 * sqrt(spec.spring) # 29 % of critical
+		vw.damping_relaxation = 0.705 * sqrt(spec.spring)
 		vw.wheel_roll_influence = 0.02 # tyre side-force barely rolls the body (default 0.1 tipped it over in fast turns)
 		vw.use_as_steering = front
 		vw.use_as_traction = not front
@@ -115,6 +155,9 @@ func _ready() -> void:
 		if not front:
 			rear_wheels.append(vw)
 		_hub_y[vw] = p.y
+		_wheel_grip[vw] = 1.0
+	var zs := _hub_y.keys().map(func(w): return w.position.z)
+	_wheelbase = zs.max() - zs.min()
 	# Model kept at its designed scale: the old 0.9 vertical squash dragged the arches down onto the tyres.
 	_polish(model)
 
@@ -126,9 +169,9 @@ func _polish(n: Node) -> void:
 			var bm := mi.get_active_material(s) as BaseMaterial3D
 			if bm == null:
 				continue
-			if bm.resource_name == "F1Red" and CARS[pick()][2] != null:
+			if bm.resource_name == "F1Red" and spec.paint != null:
 				bm = bm.duplicate()
-				bm.albedo_color = CARS[pick()][2]
+				bm.albedo_color = spec.paint
 				mi.set_surface_override_material(s, bm)
 			if "Body" in nm or "Roof" in nm or bm.resource_name == "F1Red":
 				# Roof cap/scoop gets its own softer copy: its tight rear-lip curvature turned a mirror coat into a hard hotspot.
@@ -256,20 +299,41 @@ func _physics_process(delta: float) -> void:
 		brake = 60.0
 		steering = 0.0
 		return
-	# Surface grip eases over ~0.4 s, so crossing the curb edge onto gravel never changes the tyre force in one step.
-	_grip = move_toward(_grip, surface_grip, delta * 1.5)
-	for w in _hub_y:
-		w.wheel_friction_slip = (3.5 + 1.5 * clampf(linear_velocity.length() / 60.0, 0.0, 1.0)) * _grip # stickier tyres at speed
+	# Each tyre grips by what it stands on, eased so crossing the asphalt edge never changes its force in one step.
 	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
+	# Weak rear tyres alone just spin the car: give the grip back as the slide nears spec.drift, so it holds there.
+	var slide := rad_to_deg(global_transform.basis.z.angle_to(linear_velocity)) if fv > 8.0 else INF
+	_held = 0.0 if absf(s) < 0.8 else (_held + s * delta if s * _held > 0.0 else s * delta)
+	var fast := clampf((140.0 - fv * 3.6) / 30.0, 0.0, 1.0) # fades out from 110 km/h, none at 140: a slide there leaves the road
+	_loose = move_toward(_loose, fast * clampf(1.0 - slide / spec.drift, 0.0, 1.0) if spec.drift > 0.0 and absf(_held) > DRIFT_HOLD else 0.0, delta * 5.0)
+	_grip = 0.0
+	for w: VehicleWheel3D in _hub_y:
+		if w.is_in_contact():
+			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)
+		w.wheel_friction_slip = (spec.grip_front if w.use_as_steering else spec.grip_rear * (1.0 - DRIFT_LOSS * _loose)) * _wheel_grip[w]
+		_grip += _wheel_grip[w] / _hub_y.size()
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
-	engine_force = t * MAX_FORCE if t >= 0.0 else t * MAX_FORCE * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
+	engine_force = t * spec.force * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * spec.force * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
-	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else (12.0 if linear_velocity.length() < 2.0 else 1.5))))
-	# Steering tightens with speed so full lock at 150+ km/h can't trip the car over.
-	steering = move_toward(steering, s * MAX_STEER / (1.0 + linear_velocity.length() * 0.04), delta * (4.5 if s != 0.0 else 7.0))
+	brake = spec.brake if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
+	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
+	_parked = t == 0.0 and linear_velocity.length() < (0.6 if _parked else 0.3)
+	if _parked:
+		brake = 12.0
+	# Full lock asks for slightly more than the tyres can give at this speed: more only scrubs, less feels numb.
+	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
+	steer_lock = minf(spec.steer, 1.15 * _wheelbase * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass) / spd2)
+	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * (1.0 if s != 0.0 else 1.6))
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
 	if _tipped_time > 1.5:
 		_reset_upright()
+
+# The maps name their ground meshes by surface; the heightfield has no named parent.
+func _surface(body: Node) -> float:
+	var nm := str(body.get_parent().name) if body else ""
+	if nm.begins_with("Shoulder") or nm.begins_with("Gravel"):
+		return spec.gravel_grip
+	return 1.0 if nm.begins_with("Road") or nm.begins_with("Bridge") or nm.begins_with("Curb") else spec.grass_grip
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if frozen:
@@ -286,11 +350,15 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var left := b.x
 	var av := state.angular_velocity
 	var v2 := state.linear_velocity.length_squared()
-	state.apply_central_force(-_ground_n * downforce * v2)
 	var airborne := true
 	for w in _hub_y:
 		if w.is_in_contact():
 			airborne = false
+	# In the air the last ground normal is stale: pushing along it (growing with v^2) ran away to 800+ km/h in a long fall.
+	if not airborne:
+		state.apply_central_force(-_ground_n * spec.downforce * v2)
+	else:
+		state.apply_central_force(Vector3.DOWN * spec.downforce * minf(Vector2(state.linear_velocity.x, state.linear_velocity.z).length_squared(), 5000.0))
 	if airborne: # crest launches: pull the car back down faster so jumps stay short
 		var pull := 0.8
 		var q := PhysicsRayQueryParameters3D.create(state.transform.origin, state.transform.origin + Vector3.DOWN * 3.5)
@@ -298,6 +366,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if not state.get_space_state().intersect_ray(q).is_empty():
 			pull = AIR_GLUE # ground is just below: a crest launch, so hug the road instead of flying
 		state.apply_central_force(Vector3.DOWN * mass * 9.8 * pull)
+
+	if _parked and not airborne: # hold position: cancel the downhill part of gravity and any leftover creep
+		state.apply_central_force(-state.total_gravity.slide(_ground_n) * mass)
+		state.linear_velocity = state.linear_velocity.project(_ground_n)
 
 	# Roll/pitch measured against the ground. roll>0 = left side up; d(roll)/dt = roll rate about fwd.
 	var roll := asin(clampf(left.dot(_ground_n), -1.0, 1.0))
@@ -327,9 +399,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if state.transform.origin.distance_to(_prev_p) > 4.0 or wall or _wall_last: # teleport, respawn or wall hit: no cap
 		_prev_h = hv
 	var allow := GROUND_DECEL * state.step
-	if _prev_h.length() - hv.length() > allow:
-		var dir := hv.normalized() if hv.length() > 0.5 else _prev_h.normalized()
-		hv = dir * (_prev_h.length() - allow)
+	if _prev_h.length() - hv.length() > allow or (not wall and not _wall_last and hv.distance_to(_prev_h) > KICK_MAX):
+		# Keep the old heading: following the direction after the hit turned a snagged seam into a full-speed sideways launch.
+		hv = _prev_h.normalized() * maxf(_prev_h.length() - allow, 0.0)
 		state.linear_velocity = Vector3(hv.x, state.linear_velocity.y, hv.z)
 	_wall_last = wall
 
@@ -360,6 +432,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if up_v > 0.0:
 				v -= _ground_n * up_v  # no launch off the rail (relative to the road, so uphill sections still climb)
 			state.linear_velocity = v
+	var align := 0.0
+	if guard.is_valid():
+		align = _guard_slide(state)
+		scraping = scraping or align != 0.0
 	rail_contact = scraping
 	_rail_cool -= state.step
 	if scraping: # a rail hit adds no pitch spin either: settle back toward the ground plane
@@ -367,15 +443,51 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	_roll_set = roll_rate
 	var yaw_rate := av.dot(b.y)
-	# Soft yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~35 m/s^2) plus extra damping off the asphalt,
+	# Yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~60 m/s^2; a clamp, because easing towards it
+	# damped every normal turn too and made the steering feel slow) plus extra damping off the asphalt,
 	# so touching the curb or gravel bleeds off rotation instead of snapping the car round.
 	var spd := state.linear_velocity.length()
-	var w_max := clampf(40.0 / maxf(spd, 1.0), 0.9, 3.0)
-	yaw_rate = w_max * tanh(yaw_rate / w_max)
+	var w_max := clampf(60.0 / maxf(spd, 1.0), 0.9, 3.0)
+	yaw_rate = clampf(yaw_rate, -w_max, w_max)
+	if align != 0.0:
+		yaw_rate = lerpf(yaw_rate, align, 0.3)
 	yaw_rate *= exp(-3.0 * (1.0 - _grip) * state.step)
 	state.angular_velocity = b.y * yaw_rate + fwd * roll_rate - left * pitch_rate
 	_prev_h = Vector3(state.linear_velocity.x, 0.0, state.linear_velocity.z)
 	_prev_p = state.transform.origin
+
+# Guardrail worked out from the road's centreline instead of from collision contacts: a wall built of segments gave
+# sideways normals at its joints and stopped the car dead. Clamps the speed towards the rail so no corner passes it, and
+# returns the yaw rate that turns the car along the rail (0 = not touching).
+func _guard_slide(state: PhysicsDirectBodyState3D) -> float:
+	var g: Array = guard.call(state.transform.origin)
+	var left: Vector3 = g[0]
+	var b := state.transform.basis
+	var reach := absf(b.x.dot(left)) * 1.1 + absf(b.z.dot(left)) * 2.75 # body half extents towards the rail
+	var side := signf(g[1])
+	var out := left * side
+	var gap: float = g[2] - absf(g[1]) - reach
+	var v := state.linear_velocity
+	var into := v.dot(out)
+	var limit := gap / state.step if gap > 0.0 else maxf(gap * 8.0, -3.0) # may just reach the face; if past it, ease back
+	if into <= limit:
+		return 0.0
+	v -= out * (into - limit)
+	rail_pos = state.transform.origin + out * reach
+	if into > 2.0:
+		v -= out * minf(into * 0.15, 1.5) # small rebound
+		if _rail_cool <= 0.0:
+			rail_hit.emit(rail_pos, into)
+		_rail_cool = 0.3
+	state.linear_velocity = v
+	var along := left.cross(Vector3.UP) # road direction
+	var fwd := b.z
+	if fwd.dot(along) < 0.0:
+		along = -along
+	var turn := fwd.signed_angle_to(along, Vector3.UP)
+	if absf(turn) > 1.2 or v.dot(fwd) < 1.0: # nearly square on, or reversing: leave the heading to the driver
+		return 0.001
+	return clampf(turn * 4.0, -2.0, 2.0) + 0.001
 
 # Rate limit for one tilt axis: inside the cap anything goes; at the cap, only motion back toward level.
 func _cap(angle: float, rate: float) -> float:

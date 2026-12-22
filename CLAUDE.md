@@ -1,0 +1,43 @@
+# My Game (Junoon Road)
+
+Mobile car driving game. Godot 4.8, GDScript, Mobile renderer, landscape, Android. User Roman Urdu mein baat karta hai: jawab Roman Urdu mein do, code aur comments English mein.
+
+Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
+
+## Files
+- `scripts/car.gd`: car physics (VehicleBody3D), `CARS` list, lights. Physics yahin hai.
+- `scripts/main.gd`: track, camera, HUD, touch buttons, pause menu, gates/laps, audio, selftest. `_ready` mein circuit ke points ki bohat lambi line hai: poori file mat padho, `grep -n '^func'` se function dhoondo.
+- `scripts/story.gd`: 6 chapters, goals, save.
+- `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality.
+- `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).
+- `assets/*.glb`: Blender se export. Yahan se model edit nahi hote; model badalna ho to user ko batao kya chahiye.
+- Scene lagbhag khaali hai: sab kuch code se banta hai. Isi tareeqe par chalo.
+
+## Commands
+- Sab tests: `GODOT=/path/to/godot bash tests/run_all.sh` (`GODOT` na do to PATH wala `godot` chalta hai)
+- Ek car: `CARS="7" bash tests/run_all.sh`
+- Har test ke numbers: `VERBOSE=1 bash tests/run_all.sh`
+- Test user ki asli save files ko nahi chherta (alag temp folder istemal hota hai).
+
+## Rules
+- Pehle 2-4 lines mein plan batao, phir kaam karo. Aik step ke bahar ka kaam mat karo; kuch aur nazar aaye to aakhir mein bata do.
+- `car.gd` ya collision badlo to `tests/run_all.sh` zaroor chalao, aur pehle/baad ke numbers dikhao. Test pass karwane ke liye test ki limit dheeli mat karo; limit ghalat lage to user se poocho.
+- Kaam tab khatam hai jab step ki "Done" wali shartein poori hon. Jo cheez sirf phone par check ho sakti hai (feel, FPS, touch), wo user ko saaf batao. Ye mat kaho ke phone par theek hai.
+- Naya addon, plugin ya asset user se pooche baghair mat dalo. Asset ka license commercial use ki ijazat de.
+- Asli brand naam ya logo (car companies, Red Bull waghera) mat dalo.
+- Keystore, passwords, `.env` kabhi mat padho, print ya commit mat karo.
+- Har step ka alag commit. `git push` user khud karega.
+
+## Physics: ye cheezein mat torna
+- Car ka collision shape aage/peeche se dhalwan hull hai. Isay seedha box mat banao: box road ke joron mein atak kar car ko side par phenkta tha.
+- Downforce ground normal par sirf tab lagti hai jab pahiye zameen par hon.
+- Parked car 27% dhalan par ruki rehni chahiye (`_parked`).
+- Har car ki settings `car.gd` ke `CARS` mein hain; jo na likha ho wo `BASE` se aata hai. Tyre grip `grip_front`/`grip_rear` road cars par 1.6-1.9, F1 par 2.2-2.4 hai (user ko tez mor chahiye) aur har pahiya apni surface (road / bajri / ghaas) ke hisab se pakarta hai. Purani 3.5-5.0 par car patri par chalti thi (150 km/h par 5 g).
+- Steering ki had (`steer_lock`) speed aur grip se nikalti hai; `STEER_TIME` 0.12 s user ki pasand hai (tez, sharp mor ke liye). Autopilot/AI isi se scale karein.
+- Open map mein sirf ek zameen thos ho (heightfield). GLB ka Terrain trimesh hataya jata hai.
+- `KICK_MAX` / `GROUND_DECEL` achanak speed badalne ko radd karte hain. Multiplayer mein car-car takkar ke liye isay badalna parega.
+- Collision groups: `rail` = car slide kare, `solid` = sakht takkar.
+- Gate timing: gates 660 m door hain, shuru mein 60 s, har gate par +18 s. Chapter 4 (10 gates) ke liye 222 s mein 6.6 km, yani average kam az kam 107 km/h. Har car se ye mumkin rehna chahiye.
+
+## Maloom test failures
+Koi nahi (step 1.1 ke baad). Har FAIL naya bug hai.

@@ -1,0 +1,124 @@
+# Game Plan
+
+Tareeqa: upar se neeche, ek waqt mein ek step. Step poora ho to `[x]` lagao, neeche "Progress log" mein ek line likho, commit karo.
+**[AAP]** = faisla ya kaam jo sirf Fahad kar sakta hai.
+
+Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, phir race, phir release, aur multiplayer sab se aakhir mein. Release pehle offline hogi; multiplayer update mein aayega.
+
+---
+
+## Phase 0: Safai
+
+- [x] **0.1 Baseline**
+  - `tests/run_all.sh` chalao, natija Progress log mein likho.
+  - Done: sirf CLAUDE.md wale maloom failures hon.
+- [ ] **0.2 `addons/terrain_3d` hatao** (39 MB, kahin istemal nahi hota)
+  - Pehle grep se dobara confirm karo, phir folder hatao.
+  - Done: import mein error nahi, dono maps ke tests pehle jaise.
+- [ ] **0.3 [AAP] Blender files ka backup**
+  - `.blend` files repo mein nahi hain. Google Drive ya private repo mein rakhein; kho gayin to track aur cars dobara banani parengi.
+
+## Phase 1: Physics mukammal
+
+- [x] **1.1 Do purane test failures**
+  - Kick: 40 m/s^2 se upar ke kick ki asli wajah dhoondo (jagah, contact, slope), phir theek karo.
+  - Swerve test: car ruk jaye tab bhi "ok" aa sakta hai. Test ko sakht karo: aakhir mein speed 80 km/h se upar ho. Test aisi jagah se ho jahan swerve road ke andar rahe.
+  - Done: sab cars, dono maps PASS.
+- [x] **1.2 Har car ka apna spec (sirf dhancha, feel same)**
+  - `CARS` ki array rows ko named keys wali Dictionary banao: `name, model, paint, wheel_f, wheel_r, mass, force, top_kmh, grip_front, grip_rear, gravel_grip, downforce, steer, brake`.
+  - Purani constants (`MAX_FORCE`, `MAX_STEER`, `downforce`, 3.5/5.0 friction, 0.6 gravel) spec se aayein. `main.gd` mein jahan `CARS[..][0]` hai wo bhi badlo.
+  - Pehle sab cars ko aaj wali values do.
+  - Done: test numbers pehle jaise. Yani refactor ne feel nahi badla.
+- [x] **1.3 Har car ki alag feel**
+  - Ye targets shuruati hain, phone par chala kar badlenge:
+
+  | Car | 0-100 | Top km/h | Kirdar |
+  |---|---|---|---|
+  | F1 x3 | 2.2 s | 290 | Sab se zyada grip, gravel par sab se kamzor |
+  | SAPPHIRE | 2.8 s | 270 | Tez, balanced |
+  | STREET COUPE | 4.0 s | 220 | Aasan, maaf karne wali, naye player ke liye |
+  | JDM DRIFT | 3.6 s | 230 | Peeche kam grip, control ho sakne wali slide |
+  | MUSCLE GT | 3.2 s | 250 | Bhari, zor daar pickup, mor mein mushkil |
+  | WRC RALLY | 3.4 s | 210 | Gravel par sab se behtar |
+
+  - Teeno F1 sirf rang mein alag hain, physics same.
+  - Gear/RPM table (`SPEED_SHIFTS`) top speed ke hisab se scale ho.
+  - Test mein har car ka 0-100 aur top speed uske target se check ho (10% tak farq theek).
+  - Done: sab PASS, aur har car se autopilot 222 s mein 10 gates poore kare.
+- [ ] **1.4 Tootne wale poles**
+  - White `Posts` hata diye (2026-12-22). `Lamps` ek hi bara mesh hai: har pole ko alag collider do.
+  - 40 km/h se tez takkar: pole gire ya ghayab ho, car ki 10-20% speed jaye. Dheemi takkar: car ruke.
+  - Restart par poles wapas aayein. Trees aur Rocks waise hi sakht rahein.
+  - Done: test mein 125 km/h par pole se takra kar car 90+ km/h par chalti rahe.
+- [ ] **1.5 [AAP] Phone par feel check**
+  - Har car 3 minute, dono maps. Har car ke liye likhein: steering tez/dheemi, grip zyada/kam, brake, kya bura laga.
+  - Claude in notes se values badle. Aap "theek hai" kahein to physics lock.
+
+## Phase 2: Game jaisa flow
+
+- [ ] **2.1 Main menu**: abhi game seedha drive mein khulta hai. STORY, FREE DRIVE, GARAGE, SETTINGS. Nayi file `scripts/menu.gd`; `main.gd` ko aur bara mat karo.
+  - Done: menu se har jagah ja kar wapas aa sakein, Android back button kaam kare.
+- [ ] **2.2 Garage**: car ghoomti hui, naam, 4 bars (speed, pickup, grip, gravel) spec se nikle. Pause menu se CAR button hatao.
+- [ ] **2.3 Settings**: steering (buttons / tilt), sensitivity, engine aur effects ki alag volume, GFX HIGH/LOW, FPS dikhao/chhupao (default chhupa).
+  - Done: app band kar ke kholne par settings yaad rahein.
+- [ ] **2.4 Pehli dafa ka tutorial**: Chapter 1 mein 4 chhote hints (gas, steer, brake, gate). Sirf ek dafa.
+- [ ] **2.5 [AAP] Phone test**: 2-3 doston ko baghair samjhaye dein. Jahan atkein wo likhein.
+
+## Phase 3: Asli race
+
+Story mein Sheru rival hai, lekin game mein koi doosri car nahi. Chapter 6 abhi sirf 3 laps poore karne par jeet deta hai.
+
+- [ ] **3.1 Ek AI car circuit par**: `tests/drive_test.gd` ke autopilot wali logic se. Input player ke keyboard/touch se bilkul alag ho.
+  - Done: 3 laps bina phanse poore kare.
+- [ ] **3.2 3-5 AI cars**: alag speed, player aur ek doosre se bachein, phans jayein to respawn. Phone ke liye sasti hon (door ho to saada physics).
+  - Done: phone par FPS target 1.5 wale level se zyada na gire.
+- [ ] **3.3 Race system**: 3-2-1 countdown, position (1/6), minimap par sab cars, result screen.
+- [ ] **3.4 Chapter 6 theek**: Sheru se pehle finish karo to jeet, warna dobara. Goal ka text bhi badlo.
+- [ ] **3.5 Inaam aur unlock**: chapter/race se coins, coins se cars. Shuru mein RED ARROW aur STREET COUPE khuli. Sab kuch khel kar mil sake.
+
+## Phase 4: Polish
+
+- [ ] **4.1 Performance**: phone par dono maps ka FPS naapo. HIGH mein 45+, LOW mein 55+ target. Pehle naapo, phir jo sab se bhari ho wahi theek karo.
+- [ ] **4.2 Sound**: car type ke hisab se engine ki alag awaaz, takkar, tyre, menu music (license check).
+- [ ] **4.3 Graphics**: ek waqt mein ek cheez (pehle road, phir darakht/gaon, phir pahar). Har badlao ke baad FPS dobara.
+- [ ] **4.4 [AAP] Naam aur icon**: "My Game" ki jagah asli naam ("Junoon Road"?). Play Store par search kar ke dekhein ke koi aur use na kar raha ho.
+
+## Phase 5: Play Store
+
+- [ ] **5.1 [AAP] Package name**, jaise `com.fahadapps.junoonroad`. **Publish ke baad kabhi nahi badalta.** `com.example...` Play Store accept nahi karta.
+- [ ] **5.2 Export setup**: package name, app name, version code/name, launcher icons, Gradle build, AAB, arm64 + armv7 (purane phones chahiye hon to). Play Console ka mojooda target API requirement docs se check karo, andaza mat lagao.
+- [ ] **5.3 [AAP] Upload keystore**: khud banayein, password Claude ko na dein, 2 jagah backup rakhein.
+- [ ] **5.4 Signed AAB**: phone par install kar ke story 1 se 6 tak poori khelein.
+- [ ] **5.5 Store page**: 512 icon, feature graphic, screenshots, description, privacy policy, Data safety form (offline game mein jo sach ho wahi likhein).
+- [ ] **5.6 [AAP] Internal testing**, phir production.
+
+## Phase 6: Multiplayer (release ke baad)
+
+Shart: 1.5 ho chuka ho aur physics lock ho.
+
+- [ ] **6.1 [AAP] Faisla**: pehle same Wi-Fi (server ka kharcha nahi) ya seedha online (server/relay chahiye, mahana kharcha). Mashwara: pehle same Wi-Fi, 2 players.
+- [ ] **6.2 Tayyari**: car ka input, physics aur dikhawa alag karo, taake doosre player ki car sirf network se chale. Single player ke tests same rahein.
+- [ ] **6.3 Same Wi-Fi, 2 cars**: Godot ENet. Har phone apni car khud chalaye, position/speed/steer 20 dafa per second bheje, doosra phone use smooth kare.
+  - Done: ek computer par 2 instances, 100 ms delay aur 2% packet loss ke sath car jhatke na mare.
+- [ ] **6.4 Lobby**: host/join, naam, car, READY, ek sath countdown.
+- [ ] **6.5 Race sync**: laps, finish, disconnect. Cars ki aapas mein takkar pehle version mein band (ghost), baad mein halki.
+- [ ] **6.6 Online**: 6.3-6.5 pakke hon tab hi. Pehle services aur kharcha compare karo, user faisla kare.
+
+---
+
+## Faislay
+(tareekh, faisla, wajah)
+
+## Progress log
+(tareekh, step, natija, kya baqi)
+- 2026-12-22, 0.1: 15 mein se 14 test PASS. FAIL sirf MUSCLE GT / open swerve (maloom). RED ARROW / open ka kick is dafa nahi aaya. 1.1 ke liye: JDM DRIFT (5) aur WRC RALLY (7) bhi open swerve mein 0 km/h par ruk jati hain, lekin test "ok" deta hai.
+- 2026-12-22, 1.1: 16/16 PASS (6 cars, dono maps). Asli wajahein: road khiski hui, chhupi hui doosri zameen, tyre grip 3x zyada, steering ka jhatka, narm springs. Swerve test ab 80+ km/h aur road ke andar rehna mangta hai; button ke pulse 0.5 s se 0.25 s kiye, warna 5 m road par koi bhi car bahar jati hai. Grip sab cars ki abhi same; 1.2/1.3 baqi. Khambe se takra kar car ab bhi ruk jati hai (1.4).
+- 2026-12-22, 1.2: `CARS` ab named settings hai (`BASE` + har car ka farq). 16/16 PASS, sab numbers pehle jaise. `top_kmh` abhi 400 hai, yani koi had nahi; asli values 1.3 mein.
+- 2026-12-22, 1.3 (jaari): STREET COUPE tayyar: 0-100 3.87 s, top 223 km/h, 17/17 PASS. Springs bhi ab har car ki apni (`spring`). Baqi: JDM DRIFT, MUSCLE GT, WRC RALLY, SAPPHIRE, F1.
+- 2026-12-22, phone feedback: steering 3 dafa tez ki (user RED ARROW chalata hai). Yaw limiter, ghoomne ka wazan aur camera ka lag theek; F1 ki apni grip (2.2/2.4). Ghar thos, jheel se respawn. 17/17 PASS.
+- 2026-12-22, 1.3 (jaari): JDM DRIFT tayyar: 0-100 3.52 s, top 233 km/h. Poora steering 0.3 s daba kar rakho to slide 23-32 deg par rukti hai, chhorne par seedhi (`drift`). 110 km/h se upar slide kam, 140 par band. Baqi: MUSCLE GT, WRC RALLY, SAPPHIRE, F1.
+- 2026-12-22, 1.3 (jaari): MUSCLE GT tayyar (numbers GAME_PLAN target ke 10% ke andar, `drive_test` TARGETS). 1650 kg; gas chhor kar saaf mor, mor mein poori gas par peecha nikalta hai. `grip_rear` 1.6 par slide 130+ par 2.5 s tak seedhi nahi hoti thi, is liye 1.65. Baqi: WRC RALLY, SAPPHIRE, F1.
+- 2026-12-22, 1.3 (jaari): WRC RALLY tayyar. Bajri par road ki 95% aur ghaas par 80% grip, doosri cars se 20%+ behtar (test: "best car on gravel"). Baqi: SAPPHIRE, F1.
+- 2026-12-22, 1.3 (jaari): SAPPHIRE tayyar: 0-100 2.80 s, top 271 km/h, grip pehle jaisi. Baqi: F1 x3.
+- 2026-12-22, 1.3 mukammal (code): F1 x3 top 290 ke target par. Asal gate race autopilot se: sab 8 cars 10 gates 133-145 s mein (had 222 s), ghari kabhi 41 s se neeche nahi gayi. Feel phone par user check karega (1.5).
+- 2026-12-22, road_fix.patch milaya: valley road par guardrail (centreline se 8 m, bridge par 6 m), 5 m neeche girne par respawn, `barrier_test` aur `ground_test`. Purana tanh yaw limiter aur bridge neeche karna nahi liya. run_all 19/19 PASS. Khambe ab railing ke peeche hain: 1.4 ki zaroorat dobara dekhni hai.

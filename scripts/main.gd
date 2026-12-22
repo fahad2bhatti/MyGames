@@ -3,12 +3,13 @@ extends Node3D
 const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
 const Car := preload("res://scripts/car.gd")
+const Menu := preload("res://scripts/menu.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
 const SH_IN := 7.3                         # kerb outer edge
 const RAIL_OFF := 24.0                     # barrier face
-const SPEED_SHIFTS := [0.0, 45.0, 80.0, 120.0, 160.0, 205.0, 260.0] # km/h at each gear change (also the RPM bar)
+const SPEED_SHIFTS := [0.0, 45.0, 80.0, 120.0, 160.0, 205.0, 260.0] # km/h at each gear change (also the RPM bar), scaled down for slower cars
 const LAPS := 3
 const SKID_MAX := 1200 # ribbon pieces (~0.35 m each) shared by both rear tyres
 
@@ -34,6 +35,10 @@ const CP_TIME := 18.0
 const GATE_HALF := 6.0     # trigger radius: the asphalt, not the dirt shoulder
 const OFF_ROAD := 16.0     # lateral distance that counts as lost
 const OFF_TIME := 3.0
+const GUARD_OFF := 8.0     # valley road: guardrail face, just inside the roadside poles
+const GUARD_BRIDGE := 6.0  # ...narrowing to the bridge's own railing
+const GUARD_BACK := 0.6
+const FALL_DEPTH := 5.0    # this far below the road = fell off: put straight back on it
 var _cp_next := 1
 var _cp_t := 60.0
 var _cp_run := false
@@ -51,6 +56,7 @@ var rpm_bar: Control
 var map_ctl: Control
 var speed_fx: ColorRect
 var _off_t := 0.0
+var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
@@ -84,6 +90,7 @@ var orbit_dist := 7.0
 var _ui_size := Vector2(1920, 1080)
 var _ring_mat: ShaderMaterial # distant mountains: haze colour follows the day cycle
 var story: Node
+var menu: CanvasLayer # null when a test builds this scene by hand
 
 func _ready() -> void:
 	# Godot's Android vsync locks to 30 when it misses the 60Hz beat; OS compositor still paces to 60, so disable it for a steady 60.
@@ -106,6 +113,8 @@ func _ready() -> void:
 
 	car = load("res://scripts/car.gd").new()
 	add_child(car)
+	if open_world:
+		car.guard = _guard_at
 	_place_car_at_road_start()
 	_build_contact_shadow()
 	_build_fx()
@@ -119,6 +128,11 @@ func _ready() -> void:
 	_build_touch_ui()
 	if "--selftest" in OS.get_cmdline_user_args():
 		_selftest()
+	elif get_tree().current_scene == self:
+		get_tree().quit_on_go_back = false # the menu handles Android back
+		menu = Menu.new()
+		add_child(menu)
+		menu.setup(self)
 	else:
 		story = Story.new()
 		add_child(story)
@@ -716,12 +730,15 @@ func _build_pause_ui() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	_pause_ui.add_child(gfxb)
-	var carb := _mk_btn("CAR: " + str(Car.CARS[Car.pick()][0]), Color(1.0, 0.8, 0.35), Vector2(0.7, 0.65), bs, 0.05)
+	var carb := _mk_btn("CAR: " + Car.CARS[Car.pick()].name, Color(1.0, 0.8, 0.35), Vector2(0.7, 0.65), bs, 0.05)
 	carb.pressed.connect(func(): # the model is built at start-up, so reload the scene
 		Car.set_pick(Car.pick() + 1)
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	_pause_ui.add_child(carb)
+	var home := _mk_btn("MAIN MENU", Color(1.0, 1.0, 1.0), Vector2(0.7, 0.83), Vector2(0.26, 0.12), 0.05)
+	home.pressed.connect(func(): if menu: menu.open("menu"))
+	_pause_ui.add_child(home)
 	for b in [resume, restart, _mute_btn]:
 		_pause_ui.add_child(b)
 
@@ -733,6 +750,8 @@ func _set_paused(on: bool) -> void:
 
 # Solid heightfield instead of a trimesh: a fast chassis can't get wedged into steep banks (trimesh left it ~0.7 m inside).
 func _terrain_collider(tm: MeshInstance3D) -> void:
+	for c in tm.find_children("*", "StaticBody3D", true, false):
+		c.free() # the imported trimesh is the raw, unlowered ground: an invisible second floor
 	const N := 151 # 150 cells of 20 m, centred on the origin (matches open_world.blend)
 	var hd := PackedFloat32Array()
 	hd.resize(N * N)
@@ -759,6 +778,37 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 					if lowered[k] == 0 or hd[k] > cap:
 						hd[k] = minf(hd[k], cap)
 						lowered[k] = 1
+	# A cell whose far corner is still high can poke through a shoulder: lower just those cells by the overshoot.
+	for i in _trk.size():
+		var side := Vector2(_tangent(i).y, -_tangent(i).x)
+		for along in [0.0, 3.0]:
+			for off in [-9.0, -7.0, 7.0, 9.0]:
+				var g: Vector2 = (_trk[i] + _tangent(i) * along + side * off + Vector2(1500, 1500)) / 20.0
+				var k := int(g.y) * N + int(g.x)
+				var f := g - g.floor()
+				var near := hd[k] + (hd[k + 1] - hd[k]) * f.x + (hd[k + N] - hd[k]) * f.y # plane of each half cell
+				var far := hd[k + N + 1] + (hd[k + N] - hd[k + N + 1]) * (1.0 - f.x) + (hd[k + 1] - hd[k + N + 1]) * (1.0 - f.y)
+				var over := (near if f.x + f.y < 1.0 else far) - (_trk_y[i] - 0.25)
+				if over > 0.0:
+					for c in [k, k + 1, k + N, k + N + 1]:
+						hd[c] -= over
+						lowered[c] = 1
+	# Draw the same ground the car collides with, or the grass shows through the road.
+	var arr := tm.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	for i in vs.size():
+		var c := roundi((vs[i].x + 1500.0) / 20.0)
+		var r := roundi((vs[i].z + 1500.0) / 20.0)
+		if lowered[r * N + c] == 1 and c > 0 and r > 0 and c < N - 1 and r < N - 1:
+			vs[i].y = hd[r * N + c]
+			ns[i] = Vector3(hd[r * N + c - 1] - hd[r * N + c + 1], 40.0, hd[(r - 1) * N + c] - hd[(r + 1) * N + c]).normalized()
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.surface_set_material(0, tm.mesh.surface_get_material(0))
+	tm.mesh = mesh
 	var hs := HeightMapShape3D.new()
 	hs.map_width = N
 	hs.map_depth = N
@@ -925,7 +975,7 @@ func _lap_update(delta: float) -> void:
 		if _lap_n >= LAPS:
 			if story:
 				story.race_finished()
-			_lap_flash = "FINISH!  %s  (best %s)" % [_fmt_time(_race_time), _fmt_time(_best_lap)]
+			_lap_flash = "FINISH!  %s  (best %s)" % [_fmt_time(_race_time), _fmt_time(_lap_time if best else _best_lap)]
 			_lap_n = 0
 			_race_time = 0.0
 		_lap_flash_t = 4.0
@@ -958,17 +1008,20 @@ func _gear(kmh: float) -> String:
 		return "R"
 	return "N" if kmh < 1.0 and car.gear == 0 else str(_gear_n(kmh))
 
+func _shift(k: int) -> float:
+	return SPEED_SHIFTS[k] * minf(car.spec.top_kmh / SPEED_SHIFTS[-1], 1.0)
+
 func _gear_n(kmh: float) -> int:
 	var g := 1
 	for k in range(1, 6):
-		if kmh >= SPEED_SHIFTS[k]:
+		if kmh >= _shift(k):
 			g += 1
 	return g
 
 # Engine speed 0..1 from road speed within the current gear, with a throttle blip at standstill; redline at 0.88.
 func _rpm_target(kmh: float) -> float:
 	var g := _gear_n(kmh)
-	var frac: float = (kmh - SPEED_SHIFTS[g - 1]) / (SPEED_SHIFTS[g] - SPEED_SHIFTS[g - 1])
+	var frac: float = (kmh - _shift(g - 1)) / (_shift(g) - _shift(g - 1))
 	var r := lerpf(0.26 if g == 1 else 0.55, 0.98, clampf(frac, 0.0, 1.0))
 	return maxf(r, 0.26 + 0.4 * absf(car.throttle_override))
 
@@ -1016,11 +1069,16 @@ func _process(delta: float) -> void:
 		var o := absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
 			_off_t = _off_t + delta if o > OFF_ROAD else 0.0
+			if Gfx.under_water(car.global_position):
+				_off_t = OFF_TIME
 			_off_label.visible = _off_t > 0.0
 			_off_label.text = "OFF TRACK  %d" % ceili(OFF_TIME - _off_t)
 			if _off_t >= OFF_TIME:
 				_respawn()
-		car.surface_grip = 1.0 - 0.4 * smoothstep(ROAD_HALF - 0.3, SH_IN + 1.0, o)
+		# Safety net on both maps: whatever threw the car off, it never drops into the void.
+		var road_y := _trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0
+		if car.global_position.y < road_y - FALL_DEPTH:
+			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
 		speed_fx.visible = si > 0.01
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
@@ -1053,7 +1111,7 @@ func _process(delta: float) -> void:
 	var high: bool = CAM_MODES[cam_mode] == "HIGH"
 	# Only the heading is smoothed. Lerping the position itself trailed the car by speed/7 m (~10 m at 240 km/h),
 	# which is what shrank it to a speck; now the distance is fixed with a <=12 % pullback at top speed.
-	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-6.0 * delta)).normalized()
+	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-10.0 * delta)).normalized()
 	var dist := (9.5 if high else 7.0) * (1.0 + 0.12 * sp)
 	var target := car.global_position - _cam_dir * dist + Vector3.UP * (4.4 if high else 2.6)
 	if not _cam_ready:
@@ -1113,8 +1171,101 @@ func _put_car(i: int, off: float, yaw: float, v: float) -> void:
 	car.brake_override = 0.0
 	_hint = i
 
+# ---------------- Valley guardrails ----------------
+# Continuous rail on both sides so the car always stays on the road. car.gd slides along the smooth line given by
+# _guard_at(); the visible part is a 0.8 m steel beam (on the bridge, the modelled railing). The collision walls stand
+# GUARD_BACK behind it, only as a backup.
+func _build_guardrails(world: Node) -> void:
+	var n := _trk.size()
+	var on_bridge := PackedByteArray(); on_bridge.resize(n)
+	var br := world.find_child("BridgeRail", true, false) as MeshInstance3D
+	if br:
+		var box := (br.global_transform * br.get_aabb()).grow(3.0)
+		for i in n:
+			on_bridge[i] = int(box.has_point(Vector3(_trk[i].x, _trk_y[i] + 1.0, _trk[i].y)))
+	# The walls below replace the railing's own collider, whose joints snagged the car.
+	for c in br.find_children("*", "StaticBody3D", true, false) if br else []:
+		c.free()
+	var face := PackedFloat32Array(); face.resize(n)
+	for i in n:
+		var near := 16 # samples to the bridge; the rail funnels in over ~90 m
+		for k in range(-15, 16):
+			if on_bridge[posmod(i + k, n)]:
+				near = mini(near, absi(k))
+		face[i] = lerpf(GUARD_BRIDGE, GUARD_OFF, clampf((near - 1) / 15.0, 0.0, 1.0))
+	_guard_face = face
+	var body := StaticBody3D.new()
+	body.name = "Guardrails"
+	body.add_to_group(&"rail")
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.05
+	pm.bounce = 0.05
+	body.physics_material_override = pm
+	add_child(body)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var posts: Array[Transform3D] = []
+	for side: float in [1.0, -1.0]:
+		for i in n:
+			var j := (i + 1) % n
+			var a := _guard_point(i, face[i] * side)
+			var b := _guard_point(j, face[j] * side)
+			var z := b - a
+			var zn := z.normalized()
+			var x := Vector3.UP.cross(zn).normalized()
+			var up := zn.cross(x)
+			var cs := CollisionShape3D.new()
+			# Faces meet exactly at the joints and widen behind: overlapping box ends stuck out in bends and snagged the car.
+			var pts := PackedVector3Array()
+			for h: float in [-1.0, 5.0]:
+				pts.append(a + Vector3.UP * h + x * GUARD_BACK * side)
+				pts.append(b + Vector3.UP * h + x * GUARD_BACK * side)
+				pts.append(a + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side - zn * 0.6)
+				pts.append(b + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side + zn * 0.6)
+			var hull := ConvexPolygonShape3D.new()
+			hull.points = pts
+			cs.shape = hull
+			body.add_child(cs)
+			if on_bridge[i] and on_bridge[j]:
+				continue
+			for band: Array in [[0.42, 0.0, 0.6, 0.08], [0.6, 0.08, 0.78, 0.0]]: # two folded faces catch the light like a W-beam
+				_add_mark_quad(st, a + x * band[1] * side + Vector3.UP * band[0], a + x * band[3] * side + Vector3.UP * band[2],
+					b + x * band[3] * side + Vector3.UP * band[2], b + x * band[1] * side + Vector3.UP * band[0])
+			if i % 2 == 0:
+				posts.append(Transform3D(Basis(x, up, zn), a + x * 0.16 * side + Vector3.UP * 0.35))
+	st.generate_normals()
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.72, 0.75, 0.78)
+	steel.metallic = 0.5
+	steel.roughness = 0.45
+	steel.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var beam := MeshInstance3D.new()
+	beam.name = "Guardrail beam"
+	beam.mesh = st.commit()
+	beam.material_override = steel
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(beam)
+	var post := BoxMesh.new()
+	post.size = Vector3(0.1, 0.9, 0.14)
+	post.material = steel
+	_mm(post, posts, false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+# [left direction, signed offset from the centreline (+ = left), rail offset] at a world position, blended between samples.
+func _guard_at(p: Vector3) -> Array:
+	var n := _trk.size()
+	var near := _nearest(p)
+	var i := int(near.x) % n
+	var k := fposmod(near.x, 1.0)
+	var f := _tangent(posmod(i - 1, n)).lerp(_tangent(i), clampf(k + 0.5, 0.0, 1.0)).lerp(_tangent((i + 1) % n), clampf(k - 0.5, 0.0, 1.0)).normalized()
+	return [Vector3(f.y, 0.0, -f.x), near.y, lerpf(_guard_face[i], _guard_face[(i + 1) % n], k)]
+
+func _guard_point(i: int, off: float) -> Vector3:
+	var f := (_tangent(i) + _tangent(posmod(i - 1, _trk.size()))).normalized()
+	var c := _trk[i] + Vector2(f.y, -f.x) * off
+	return Vector3(c.x, _trk_y[i], c.y)
+
 # ---------------- Track (modelled in Blender: assets/race_track.glb) ----------------
-# Trunks, boulders, bollards and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
+# Trunks, boulders, house walls and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
 func _prop_collider(world: Node, nm: String, surf: int, grp: StringName = &"solid") -> void:
 	var mi := world.find_child(nm, true, false) as MeshInstance3D
 	if mi == null:
@@ -1292,16 +1443,19 @@ func _build_world_details() -> void:
 func _build_track() -> void:
 	if open_world:
 		var world := (load("res://assets/open_world.glb") as PackedScene).instantiate()
+		(world.find_child("Road", true, false) as Node3D).position = Vector3.ZERO # shipped shifted 1.65 m sideways, 0.25 m down
 		add_child(world)
 		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
 		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
-		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Posts", 0, &"rail"], ["Lamps", 0, &"rail"]]:
+		world.find_child("Posts", true, false).free() # white roadside markers: only obstacles to the player
+		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Town", 0, &"solid"], ["Lamps", 0, &"rail"]]:
 			_prop_collider(world, pr[0], pr[1], pr[2]) # thin poles slide the car (rail) instead of stopping it dead
 		_style_world(world)
 		Gfx.style(world, true)
 		_ring_mat = Gfx.build_backdrop(self)
 		_build_world_details()
 		_build_signs()
+		_build_guardrails(world)
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

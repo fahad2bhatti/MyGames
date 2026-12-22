@@ -43,12 +43,98 @@ func _run() -> void:
 	car = main.car
 	print("map: ", "open world" if main.open_world else "circuit", "  physics ticks/s: ", Engine.physics_ticks_per_second)
 	await _frames(60)
+	await _target_test()
 	await _straight_line_tests()
 	await _touch_swerve()
 	await _autopilot(75.0 if main.open_world else 60.0)
 	await _rest_test()
+	if main.open_world:
+		await _world_edges_test()
 	print("PASS" if ok else "FAIL")
 	quit()
+
+const F1 := [2.2, 290.0]
+const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); within 10 %
+	"RED ARROW": F1, "BLUE BOLT": F1, "SOLAR": F1,
+	"STREET COUPE": [4.0, 220.0],
+	"JDM DRIFT": [3.6, 230.0],
+	"MUSCLE GT": [3.2, 250.0],
+	"WRC RALLY": [3.4, 210.0],
+	"SAPPHIRE": [2.8, 270.0],
+}
+
+# Measured on a flat asphalt pad high above the map, so hills and bends don't matter.
+func _target_test() -> void:
+	if not TARGETS.has(car.spec.name):
+		return
+	var guard: Callable = car.guard
+	car.guard = Callable() # the pad is nowhere near the road
+	var road := Node3D.new()
+	road.name = "Road" # car.gd reads the surface from the parent's name
+	main.add_child(road)
+	var pad := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = BoxShape3D.new()
+	cs.shape.size = Vector3(400, 2, 8000)
+	pad.position.y = 999.0
+	pad.add_child(cs)
+	road.add_child(pad)
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1000.5, -3900))
+	car.linear_velocity = Vector3.ZERO
+	await _frames(90)
+	car.throttle_override = 1.0
+	var t100 := -1.0
+	for f in 40 * 60:
+		main._off_t = 0.0 # far from the road on purpose
+		main._cp_t = 60.0
+		await physics_frame
+		if t100 < 0.0 and car.linear_velocity.length() * 3.6 >= 100.0:
+			t100 = (f + 1) / 60.0
+	var top := car.linear_velocity.length() * 3.6
+	car.throttle_override = 0.0
+	if car.spec.drift > 0.0:
+		await _drift_test()
+	road.queue_free()
+	car.guard = guard
+	var want: Array = TARGETS[car.spec.name]
+	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
+	if car.spec.name == "WRC RALLY":
+		var other := 0.0 # best cornering grip on gravel among the other cars
+		for i in car.CARS.size():
+			var o: Dictionary = car.spec_of(i)
+			if o.name != car.spec.name:
+				other = maxf(other, o.grip_front * o.gravel_grip)
+		var mine: float = car.spec.grip_front * car.spec.gravel_grip
+		_check("best car on gravel", mine > other * 1.2, "grip %.2f, next best %.2f" % [mine, other])
+	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
+
+# A drift car must slide while the button is held, hold that angle instead of spinning, and straighten on release.
+func _drift_test() -> void:
+	for kmh: float in [60.0, 90.0, 110.0]:
+		car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1000.5, -3900))
+		car.linear_velocity = Vector3.ZERO
+		car.angular_velocity = Vector3.ZERO
+		car.steer_override = 0.0
+		await _frames(60)
+		car.global_position.z += 20.0 # a jump, so the kick guard accepts the new speed
+		car.linear_velocity = Vector3(0, 0, kmh / 3.6)
+		car.throttle_override = 1.0
+		await _frames(15)
+		car.steer_override = 1.0
+		var most := 0.0
+		for f in 180:
+			main._off_t = 0.0
+			main._cp_t = 60.0
+			await physics_frame
+			most = maxf(most, _slide_deg())
+		car.steer_override = 0.0
+		await _frames(60)
+		var left := _slide_deg()
+		_check("drift from %.0f km/h holds and recovers" % kmh, most > 12.0 and most < 45.0 and left < 5.0, "slide %.0f deg, %.1f deg 1 s after release, %.0f km/h" % [most, left, car.linear_velocity.length() * 3.6])
+	car.throttle_override = 0.0
+
+func _slide_deg() -> float:
+	return rad_to_deg(car.global_transform.basis.z.angle_to(car.linear_velocity))
 
 # Longest straight-ish stretch of the track, so acceleration and braking are measured on flat asphalt.
 func _straight_start() -> int:
@@ -95,6 +181,7 @@ func _straight_line_tests() -> void:
 	await _reset(s, 100.0 / 3.6)
 	car.brake_override = 1.0
 	var p0 := car.global_position
+	var h0 := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z) # not the road's: the drop in _reset may land a little askew
 	var bt := 0.0
 	var min_skid := 1.0
 	while car.linear_velocity.length() > 0.3 and bt < 6.0:
@@ -103,28 +190,47 @@ func _straight_line_tests() -> void:
 		for w in car.rear_wheels:
 			min_skid = minf(min_skid, w.get_skidinfo())
 	var dist := car.global_position.distance_to(p0)
-	var heading_err: float = rad_to_deg(absf(Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).angle_to(main._tangent(s))))
+	var heading_err: float = rad_to_deg(absf(Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).angle_to(h0)))
 	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, bt])
 	_check("brakes keep the car straight", heading_err < 4.0, "heading change %.1f deg" % heading_err)
 	car.brake_override = 0.0
 
-# Touch buttons steer full left/right at once: a quick swerve at 140 km/h must not spin the car.
+# Touch buttons steer full left/right at once: a quick swerve at 140 km/h must not spin the car, and it must be
+# possible to gather it up again on the road, still moving.
 func _touch_swerve() -> void:
 	var s := _straight_start()
 	await _reset(s, 140.0 / 3.6)
 	car.throttle_override = 0.5
 	var max_yaw := 0.0
 	var max_slip := 0.0
-	for phase in [[1.0, 30], [-1.0, 40], [1.0, 20], [0.0, 90]]:
+	var slip := 0.0
+	var max_off := 0.0
+	for phase in [[1.0, 15], [-1.0, 30], [1.0, 15], [0.0, 120]]:
 		car.steer_override = phase[0]
 		for k in phase[1]:
+			if phase[0] == 0.0:
+				_steer_to_road()
 			await physics_frame
+			max_off = maxf(max_off, absf(main._radial_off(car.global_position)))
 			max_yaw = maxf(max_yaw, absf(car.angular_velocity.y))
 			var v := car.linear_velocity
 			if v.length() > 5.0:
-				max_slip = maxf(max_slip, rad_to_deg(absf(asin(clampf(v.normalized().dot(car.global_transform.basis.x), -1.0, 1.0)))))
+				slip = rad_to_deg(absf(asin(clampf(v.normalized().dot(car.global_transform.basis.x), -1.0, 1.0))))
+				max_slip = maxf(max_slip, slip)
 	car.throttle_override = 0.0
-	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and car.global_transform.basis.y.y > 0.9, "max body slide %.1f deg, max yaw rate %.2f rad/s, still %.0f km/h" % [max_slip, max_yaw, car.linear_velocity.length() * 3.6])
+	var kmh := car.linear_velocity.length() * 3.6
+	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and slip < 5.0 and car.global_transform.basis.y.y > 0.9 and kmh > 80.0 and max_off < 7.0, "max body slide %.1f deg, max yaw rate %.2f rad/s, max offset %.1f m, still %.0f km/h" % [max_slip, max_yaw, max_off, kmh])
+
+# Steer at a point down the middle of the road.
+func _steer_to_road() -> void:
+	var n: int = main._trk.size()
+	var p := car.global_position
+	var look := clampf(car.linear_velocity.length() * 0.7, 9.0, 45.0)
+	var target: Vector2 = main._trk[(int(main._nearest(p).x) + int(look / main._trk[0].distance_to(main._trk[1])) + 1) % n]
+	var fwd := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
+	var to := target - Vector2(p.x, p.z)
+	var delta := atan(2.0 * 3.1 * sin(fwd.angle_to(to.normalized())) / to.length())
+	car.steer_override = clampf(-delta / car.steer_lock, -1.0, 1.0) # angle_to is clockwise-positive in xz; + steer = left
 
 # Pure-pursuit autopilot round the real road: full throttle, braking for bends from the curvature ahead.
 func _autopilot(seconds: float) -> void:
@@ -145,16 +251,7 @@ func _autopilot(seconds: float) -> void:
 		var p := car.global_position
 		var ni: Vector2 = main._nearest(p)
 		var v := car.linear_velocity.length()
-		# steering: aim at a point down the road
-		var look := clampf(v * 0.7, 9.0, 45.0)
-		var k := (int(ni.x) + int(look / spacing) + 1) % n
-		var target: Vector2 = main._trk[k]
-		var fwd := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
-		var to := (target - Vector2(p.x, p.z))
-		var alpha := fwd.angle_to(to.normalized())
-		var delta := atan(2.0 * 3.1 * sin(alpha) / to.length())
-		var lock := 0.52 if v < 5.0 else clampf(3.1 * (1.35 * 9.8 * 1.05) / (v * v) + 0.07, 0.07, 0.52)
-		car.steer_override = clampf(-delta / lock, -1.0, 1.0) # angle_to is clockwise-positive in xz; + steer = left
+		_steer_to_road()
 		# speed: the slowest corner within braking distance decides
 		var horizon := v * v / (2.0 * 9.0) + 15.0
 		var vmax := 90.0
@@ -211,3 +308,24 @@ func _rest_test() -> void:
 	await _frames(180)
 	var creep := car.global_position.distance_to(p0)
 	_check("parked car stays still", creep < 0.05 and car.linear_velocity.length() < 0.05, "moved %.3f m in 3 s (%s)" % [creep, str(car.global_position - p0)])
+
+# Houses must stop the car, and a car that sinks into the lake must be put back on the road.
+func _world_edges_test() -> void:
+	var town := main.find_child("Town", true, false) as MeshInstance3D
+	var arr := town.mesh.surface_get_arrays(0) # surface 0 = walls
+	var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var tried := 0
+	var through := 0
+	for t in range(0, ix.size(), 3):
+		var n: Vector3 = arr[Mesh.ARRAY_NORMAL][ix[t]]
+		if absf(n.y) > 0.1:
+			continue
+		var mid: Vector3 = (arr[Mesh.ARRAY_VERTEX][ix[t]] + arr[Mesh.ARRAY_VERTEX][ix[t + 1]] + arr[Mesh.ARRAY_VERTEX][ix[t + 2]]) / 3.0
+		var q := PhysicsRayQueryParameters3D.create(mid + n * 0.5, mid - n * 0.5)
+		tried += 1
+		through += int(car.get_world_3d().direct_space_state.intersect_ray(q).is_empty())
+	_check("houses are solid", tried > 100 and through == 0, "%d of %d wall faces let a ray through" % [through, tried])
+	car.global_position = Vector3(-900, 39.0, 190)
+	car.linear_velocity = Vector3.ZERO
+	await _frames(90)
+	_check("lake puts the car back on the road", absf(main._radial_off(car.global_position)) < 6.0, "offset %.1f m" % absf(main._radial_off(car.global_position)))
