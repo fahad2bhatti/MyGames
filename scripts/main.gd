@@ -5,6 +5,7 @@ const Story := preload("res://scripts/story.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
+const Traffic := preload("res://scripts/traffic.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -133,6 +134,8 @@ func _ready() -> void:
 		menu = Menu.new()
 		add_child(menu)
 		menu.setup(self)
+		if open_world:
+			add_child(Traffic.new())
 	else:
 		story = Story.new()
 		add_child(story)
