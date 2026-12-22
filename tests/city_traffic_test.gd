@@ -1,8 +1,9 @@
 extends SceneTree
 # Traffic in the city: nobody touches anybody or runs a red light, a car left in a lane is driven round, a crash shares out
 # the speed by weight, a light knock is no reason to stay there, and nobody appears next to a respawned player.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/city_traffic_test.gd [-- flow|crash]
+#   godot --headless --fixed-fps 60 --path . --script res://tests/city_traffic_test.gd [-- flow|crossing|crash]
 const Kit := preload("res://scripts/city_kit.gd")
+const Plan := preload("res://scripts/city_plan.gd")
 const Signals := preload("res://scripts/city_signals.gd")
 var main: Node
 var car: RigidBody3D
@@ -43,6 +44,9 @@ func _run() -> void:
 		await _flow("on the avenue by the chowk", 155, -307, Vector2.RIGHT, true) # on the wrong side: they come towards him
 		await _flow("in a street", -218.7, -500, Vector2.UP, false)
 		await _respawn()
+	if parts.is_empty() or "crossing" in parts:
+		await _left()
+		await _knock()
 	if parts.is_empty() or "crash" in parts:
 		await _crash()
 		await _queue()
@@ -110,6 +114,108 @@ func _respawn() -> void:
 	main._put_car(200, -3.0, 0.0, 0.0) # in the valley
 	await _frames(3)
 	_check("asleep while the player is elsewhere", not traffic.visible and not traffic.vehicles[0].body.is_inside_tree() or traffic.vehicles[0].body.process_mode == Node.PROCESS_MODE_DISABLED, "")
+
+# At the crossing of two streets: the lanes that end there and lead `way`, from the middle outwards.
+func _into(way: Vector2) -> Array:
+	var at := Vector2i(Plan.COLS.find(225.0), Plan.ROWS.find(0.0))
+	var some: Array = traffic.lanes.filter(func(l) -> bool: return l.at == at and l.kind != "" and l.heading().dot(way) > 0.9)
+	some.sort_custom(func(a, b) -> bool: return a.off < b.off)
+	return some
+
+# One more for the row: stands on lane l with its nose `back` m before the end and wants to turn that way.
+func _stand(row: Array, kind: String, l, back: float, turn: int) -> Object:
+	for v in traffic.vehicles:
+		if v.kind == kind and not v in row:
+			row.append(v)
+			traffic._enter(v, Vector2(9e9, 0), 0.0, false)
+			v.speed = 0.0
+			v.want = 0.0
+			v.cruise = 1.0
+			traffic._onto(v, l, l.length - back - v.half, 0.0, 0.0)
+			v.over = 0.0
+			for w in l.next:
+				if w.turn == turn:
+					v.then = w
+			traffic._place(v)
+			return v
+	return null
+
+func _empty(x: float, z: float) -> void: # nobody there but the player
+	_put(x, z, Vector2.RIGHT)
+	await _frames(3)
+	for v in traffic.vehicles:
+		traffic._leave(v)
+		v.hit = false
+		v.body.position = Vector3(0, -2, 0)
+
+# Those who turn left let the oncoming ones pass and still get across in the same green, though somebody waits behind them.
+func _left() -> void:
+	await _empty(150, 2.7)
+	var row := []
+	var east := _into(Vector2.RIGHT)
+	var west := _into(Vector2.LEFT)
+	var left := [_stand(row, "sedan", east[0], 0.5, 0), _stand(row, "van", west[0], 0.5, 0)]
+	var after := [_stand(row, "car", east[0], 8.0, 1), _stand(row, "rickshaw", west[0], 8.0, 1)]
+	var first := [_stand(row, "car", west[1], 0.5, 1), _stand(row, "bus", west[1], 8.0, 1), _stand(row, "van", east[1], 0.5, 1)]
+	var cross = _stand(row, "truck", _into(Vector2.DOWN)[0], 0.5, 1)
+	traffic._signals.clock = Signals.HALF_TURN * 2.0 - Signals.ahead(east[0].at, true) - 1.0 # green in a second
+	var goal := {}
+	var over := {}
+	var touching := 0
+	for v in row:
+		goal[v] = v.then.next[0]
+	for f in 60 * 40:
+		await _alone(row, 1)
+		for v in row:
+			if v.lane == goal[v] and not over.has(v):
+				over[v] = f / 60.0 - 1.0
+			for o in row:
+				touching += int(v != o and _touch(v, o))
+		if over.size() == row.size():
+			break
+	var late := func(some: Array) -> float: return some.map(func(v) -> float: return over.get(v, INF)).max()
+	_check("turning left", late.call(first) < minf(over.get(left[0], 0.0), over.get(left[1], 0.0)) + 1.0 and late.call(left) < 18.0 and late.call(after) < 18.0 and over.get(cross, INF) < 26.0 and touching == 0,
+			"the oncoming ones are over after %.1f s, those who turn after %.1f, the ones behind them after %.1f, the cross street after %.1f; %d touch" % [late.call(first), late.call(left), late.call(after), over.get(cross, INF), touching])
+
+# Somebody is knocked in the middle of a crossing: he drives on, and until then the others do not come.
+func _knock() -> void:
+	await _empty(150, 2.7)
+	var row := []
+	var east := _into(Vector2.RIGHT)
+	var cross = _stand(row, "car", _into(Vector2.DOWN)[0], 0.5, 1)
+	var v = _stand(row, "van", east[1], 0.5, 1)
+	var way = v.then
+	traffic._leave(v)
+	traffic._onto(v, way, 12.0, 0.0, 0.0)
+	v.over = 0.0
+	v.cruise = 0.0
+	traffic._book(v, way)
+	traffic._place(v)
+	traffic._signals.clock = Signals.HALF_TURN * 2.0 - Signals.ahead(east[0].at, false) # the others have green
+	var p: Vector3 = v.body.position
+	_put(p.x - v.half - 2.75 - 0.4, p.z, Vector2.RIGHT, 1.2)
+	traffic._prev_p = car.global_position
+	await _alone(row, 60)
+	var soft: bool = v.hit
+	car.throttle_override = 0.5
+	var t := 0
+	while not v.hit and t < 180:
+		await _alone(row, 1)
+		t += 1
+	car.throttle_override = 0.0
+	car.brake_override = 1.0
+	var gone := -1.0
+	var came := -1.0
+	v.cruise = 1.0
+	for f in 60 * 45:
+		await _alone(row, 1)
+		if gone < 0.0 and not v.hit and v.way == null:
+			gone = f / 60.0
+		if came < 0.0 and cross.lane.kind == "":
+			came = f / 60.0
+	car.brake_override = 0.0
+	_check("a touch does not stop anybody, a push does", not soft and t < 180, "pushed away after %.1f s" % (t / 60.0))
+	_check("knocked on a crossing, he drives on", gone > 0.0 and gone < 12.0 and came > gone - 0.5 and came < 40.0, "gone after %.1f s, the cross street moves after %.1f" % [gone, came])
 
 # An empty avenue with some vehicles standing one behind the other, the last one `room` m in front of the player.
 func _line(kinds: Array, room: float, speed: float, aside := 0.0) -> Array:

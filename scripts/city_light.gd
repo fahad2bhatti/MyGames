@@ -24,6 +24,17 @@ vec3 floodlight(vec3 n) { // on buildings that are lit from below
 }
 """
 
+const AFAR := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, fog_disabled;
+void vertex() {
+	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	COLOR.rgb *= smoothstep(450.0, 900.0, d) * exp(d * -0.0004) * (0.8 + 0.2 * sin(TIME * 4.0 + VERTEX.x * 7.0));
+	POINT_SIZE = 2.0;
+}
+void fragment() { ALBEDO = COLOR.rgb; }
+"""
+
 var _spots := {} # what gives light -> [[picture of its light, place of that on the map], ...]
 var _main: Node
 var _real := OmniLight3D.new()
@@ -31,6 +42,7 @@ var _shiny := {} # paint of the car -> how metallic it is by day; at night there
 var _out := []  # those of them that lie on the ground
 var _users: Array[ShaderMaterial] = []
 var _stamps := {}
+var _afar: MeshInstance3D
 var _map: Image
 var _seen: ImageTexture
 var _on := false
@@ -43,6 +55,10 @@ func _init(main: Node) -> void:
 	_real.light_energy = 5.0
 	_real.visible = false
 	add_child(_real)
+
+func _exit_tree() -> void: # the car's materials outlive the drive
+	for m: BaseMaterial3D in _shiny:
+		m.metallic = _shiny[m]
 
 func _physics_process(_delta: float) -> void:
 	var p: Vector3 = _main.car.global_position - global_position
@@ -78,6 +94,9 @@ func turn(on: bool) -> void:
 	_on = on
 	if on and _map == null:
 		_paint()
+		_dots()
+	if _afar:
+		_afar.visible = on and _main.weather.mode == "NIGHT"
 	for v: MeshInstance3D in _main.car.find_children("*", "MeshInstance3D", true, false):
 		v.layers |= CAR
 		for s in v.mesh.get_surface_count() if v.mesh else 0:
@@ -123,6 +142,28 @@ func _paint(where := Rect2i(Vector2i.ZERO, AREA.size / STEP)) -> void:
 		_seen.update(_map)
 	else:
 		_seen = ImageTexture.create_from_image(_map)
+
+# The lights as mere dots, for whoever looks down on the town from the mountain: the haze would swallow what is painted.
+func _dots() -> void:
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = PackedVector3Array()
+	arr[Mesh.ARRAY_COLOR] = PackedColorArray()
+	for some: Array in _spots.values():
+		for s: Array in some:
+			var q := AREA.position + (Vector2(s[1].position) + Vector2(s[1].size) * 0.5) * STEP
+			arr[Mesh.ARRAY_VERTEX].append(Vector3(q.x, 5.0, q.y))
+			var c: Color = _stamps.find_key(s[0])[1]
+			arr[Mesh.ARRAY_COLOR].append((c * c.a).srgb_to_linear())
+	_afar = MeshInstance3D.new()
+	_afar.mesh = ArrayMesh.new()
+	_afar.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arr)
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = AFAR
+	_afar.material_override = m
+	_afar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_afar)
 
 func _stamp(reach: float, c: Color) -> Image: # one pool of light
 	var key := [reach, c]

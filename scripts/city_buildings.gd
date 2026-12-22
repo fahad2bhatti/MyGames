@@ -42,7 +42,7 @@ func build(main: Node, ground: Dictionary, props: Node3D) -> void: # ground: the
 	front.set_shader_parameter("fine", 1.0 if _high else 0.0)
 	letters = signs.material()
 	_mats = [front, letters, Cars.material()]
-	commit(ground.merged({"Front": [front, 2300.0, true], # from the valley the mountains hide the city
+	commit(ground.merged({"Front": [front, 2500.0, true], # as far as JUNOON PEAK; from the valley the mountains hide the city
 		"Sign": [_mats[1], 380.0, false], "Detail": [painted(), 330.0, _high], "Car": [_mats[2], 330.0, false]}, true))
 
 # ---------------- Bazaar ----------------

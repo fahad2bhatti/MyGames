@@ -4,7 +4,8 @@ extends "res://scripts/traffic.gd"
 # only the surroundings of the player are populated. Whatever is hit becomes a loose body, and drives on if it can.
 # The street plan is turned into lanes: one for every lane of a street from stop line to stop line, and one for every way
 # across a crossing. A driver books a way before entering it, and only while no way that crosses it is booked: that keeps
-# the crossings free of collisions and of jams, with or without lights.
+# the crossings free of collisions and of jams, with or without lights. Whoever turns left at a light lets the oncoming traffic
+# go first: he waits in the middle of the crossing until there is a gap, or until the light has stopped them.
 
 const Base := preload("res://scripts/traffic.gd")
 const Plan := preload("res://scripts/city_plan.gd")
@@ -62,6 +63,11 @@ class Lane:
 	var foes: Array[Lane] = []        # ways across that must not be booked at the same time
 	var clear: Lane                   # the piece of the ring that has to be empty before one joins it...
 	var joins: Array[Lane] = []       # ...and for that piece: who may be joining right behind it
+	var from: Lane                    # of a way across: where it begins
+	var apart := 4.0                  # ...and from where on it is out of the way of those who go straight on
+	var oncoming: Array[Lane] = []    # of a way to the left: those of its foes that go first
+	var wait := 0.0                   # ...and how far into the crossing one drives to wait for them; 0: not at all
+	var waiting := 0                  # so many of those who booked it stand there
 	var cars: Array[Driver] = []
 	var booked := 0
 
@@ -78,6 +84,19 @@ class Lane:
 		var d := (pts[i] - pts[i - 1]) / (run[i] - run[i - 1])
 		return pts[i - 1] + d * (s - run[i - 1]) + Vector2(-d.y, d.x) * side
 
+	func away(p: Vector2) -> float: # m from p to the middle of it
+		return p.distance_to(point(find(p)))
+
+	func find(p: Vector2) -> float: # m along it to the place next to p
+		var least := INF
+		var s := 0.0
+		for i in pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+			if p.distance_to(q) < least:
+				least = p.distance_to(q)
+				s = run[i] + pts[i].distance_to(q)
+		return s
+
 	func heading() -> Vector2: # at its end
 		return (pts[-1] - pts[-2]).normalized()
 
@@ -89,12 +108,15 @@ class Driver extends Vehicle:
 	var was: Lane         # the one before
 	var then: Lane        # and after it
 	var way: Lane         # the way across it has booked
+	var waits := false    # ...but only as far as the middle
 	var old: Lane         # the lane it is just leaving for the next one: its tail is still there
 	var s := 0.0          # m along the lane
 	var want := 0.0       # m/s
 	var held := 0.0       # s it has been standing
+	var pushed := 0.0     # s the player has been pushing it
 	var red := 0.0        # s the brake lights stay on
 	var broken := false
+	var lost := false     # drives on after a knock, but is not quite where the others expect it
 	# driving over into its lane: `side` m to the right of it and pointing `lean` to the right when it began, `gone` of `over` m done
 	var side := 0.0
 	var lean := 0.0
@@ -127,6 +149,7 @@ var _signals: Signals
 var _here := false              # the player is in or near the city
 var _tick := 0
 var _loose: Array[Driver] = []
+var _touching: Array[Node3D] = [] # what the player's car leans on
 var _near := {}                 # square of the plan -> the lanes through it
 var _parked: Array[Driver] = []
 var _close: Array[Driver] = []  # those of them the player could run into
@@ -141,7 +164,6 @@ func _ready() -> void:
 	_signals = get_parent()._props.signals
 	_car.collision_layer |= 4
 	_car.collision_mask |= LAYER
-	_car.body_entered.connect(_on_hit)
 	add_to_group(&"headlights")
 	_make_lanes()
 	var count := {}
@@ -164,9 +186,10 @@ func _ready() -> void:
 
 func _exit_tree() -> void: # lanes hold each other: they would never be freed
 	for l in lanes:
-		for a: Array in [l.next, l.beside, l.foes, l.joins, l.cars]:
+		for a: Array in [l.next, l.beside, l.foes, l.joins, l.oncoming, l.cars]:
 			a.clear()
 		l.clear = null
+		l.from = null
 
 func _hire(kind: String, count: Dictionary) -> Driver:
 	var v := Driver.new()
@@ -327,12 +350,21 @@ func _across(c: Vector2i, into: Dictionary, out: Dictionary) -> void:
 			var hi := maxi(a[1], a[2])
 			if a != b and (a[3] == b[3] or (a[1] != b[1] and (b[1] > lo and b[1] < hi) != (b[2] > lo and b[2] < hi))):
 				(a[0] as Lane).foes.append(b[0])
+	for a: Array in ways:
+		var w: Lane = a[0]
+		while w.turn != AHEAD and absf(w.from.heading().cross(w.point(w.apart) - w.pts[0])) < 2.2:
+			w.apart += 0.5
+		if w.turn == LEFT:
+			w.oncoming = w.foes.filter(func(f: Lane) -> bool: return f.from.heading().dot(w.from.heading()) < -0.9)
+			while w.from.lit and w.wait < w.length and not w.oncoming.is_empty() and w.oncoming.all(func(f: Lane) -> bool: return f.away(w.point(w.wait + 0.5)) > 2.8):
+				w.wait += 0.5
 
 func _way(from: Lane, to: Lane, turn: int) -> Lane:
 	var l := Lane.new()
 	_curve(l, from.pts[-1], from.heading(), to.pts[0], (to.pts[1] - to.pts[0]).normalized())
 	l.turn = turn
 	l.fast = minf(from.fast, to.fast) if turn == AHEAD else (5.5 if turn == RIGHT else 7.5)
+	l.from = from
 	l.next.append(to)
 	from.next.append(l)
 	lanes.append(l)
@@ -376,6 +408,7 @@ func _round(into: Dictionary, out: Dictionary) -> void:
 			var join := Lane.new()
 			var from: Lane = into[[c, i]][o]
 			_curve(join, from.pts[-1], from.heading(), link[i].pts[0], (link[i].pts[1] - link[i].pts[0]).normalized())
+			join.from = from
 			join.fast = 6.5
 			join.clear = pass_[i]
 			join.next.append(link[i])
@@ -409,11 +442,12 @@ func _physics_process(delta: float) -> void:
 	_recycle(vehicles[_tick % vehicles.size()], p)
 	_loose.clear()
 	for v: Driver in vehicles:
-		if v.hit:
+		if v.hit or v.lost:
 			_loose.append(v)
 	_loose.append_array(_knocked)
+	_touching = _car.get_colliding_bodies()
 	for v in _close:
-		if not v.hit and _run_into(v, delta):
+		if not v.hit and (_run_into(v, delta) or _shoved(v, delta)):
 			_knocked.append(v)
 			_look_round(p)
 			break # the others have changed
@@ -428,7 +462,7 @@ func _physics_process(delta: float) -> void:
 			if turn:
 				v.want = _want(v)
 				_drive(v, delta * 3.0)
-		elif not _run_into(v, delta):
+		elif not _run_into(v, delta) and not _shoved(v, delta):
 			_passed(v)
 			if turn:
 				v.want = _want(v)
@@ -458,9 +492,10 @@ func _drive(v: Driver, delta: float) -> void:
 		v.lane = v.then
 		v.lane.cars.append(v)
 		_choose(v)
-	if v.way and v.was == v.way and v.s > v.half: # its tail has left the crossing
-		v.way.booked -= 1
-		v.way = null
+	if v.was == v.way and v.s > v.half: # its tail has left the crossing
+		_unbook(v)
+	if v.over == 0.0 and v.way == null:
+		v.lost = false
 	_place(v)
 
 # The speed this driver goes for now.
@@ -483,10 +518,11 @@ func _want(v: Driver) -> float:
 		if w != l and w != v.then:
 			for o in w.cars:
 				gap = o.s + left if w in l.next else o.s - v.s
-				if gap > 0.0 and o.s - o.half < 4.0:
+				if gap > 0.0 and o.s - o.half < (4.0 if o.speed > 4.0 else w.apart):
 					want = minf(want, _follow(v, gap - o.half - v.half, o.speed))
 	for b: RigidBody3D in [_car] + _loose.map(func(o: Driver) -> RigidBody3D: return o.body):
-		want = minf(want, _dodge(v, b, left))
+		if b != v.body:
+			want = minf(want, _dodge(v, b, left))
 	if want < wish * 0.7 and v.over == 0.0 and v.way == null and v.s > 8.0 and left > 25.0 + _swing(v) and (lead == null or gap - lead.half - v.half > 5.0):
 		for o in l.beside:
 			if _free(o, v.s, v):
@@ -495,16 +531,22 @@ func _want(v: Driver) -> float:
 	want = minf(want, sqrt(pow(v.then.fast * v.cruise, 2.0) + 6.0 * left)) # slow down for the bend
 	if l.kind != "":
 		var line := left - v.half - 0.4
-		if v.way and l.lit and line > v.speed * v.speed / 12.0 and v.way.turn != LEFT and _signals.to_red(l.at, absf(l.heading().x) > 0.5) < Signals.YELLOW:
-			v.way.booked -= 1 # somebody slow in front, and now it is too late
-			v.way = null
+		if v.way and l.lit and ((_to_red(l) < Signals.YELLOW and line > (3.0 if v.way.turn == LEFT else v.speed * v.speed / 12.0)) or (_to_red(l) < 0.0 and v.speed < 0.3 and line > -1.0)):
+			_unbook(v) # somebody slow or standing in front, and now it is too late
 		if v.way:
 			pass
 		elif _may_go(v, line):
-			v.way = v.then
-			v.way.booked += 1
+			_book(v, v.then)
+			v.waits = v.way.wait > 0.0
+			v.way.waiting += int(v.waits)
 		else:
 			want = minf(want, sqrt(2.0 * BRAKE * maxf(line, 0.0)))
+	if v.waits:
+		if _gap(v.way) and _room(v, v.way):
+			v.waits = false
+			v.way.waiting -= 1
+		else:
+			want = minf(want, sqrt(2.0 * BRAKE * maxf(v.way.wait - v.half + (-v.s if l == v.way else left), 0.0)))
 	for j in l.joins: # somebody is joining the ring in front
 		if j.booked > 0:
 			want = minf(want, sqrt(2.0 * BRAKE * maxf(left - v.half - 8.0, 0.0)))
@@ -550,20 +592,57 @@ func _may_go(v: Driver, line: float) -> bool:
 		return false # no need to decide yet
 	var w := v.then
 	if v.lane.lit:
-		var time := _signals.to_red(v.lane.at, absf(v.lane.heading().x) > 0.5)
+		var time := _to_red(v.lane)
 		if time < (1.0 if w.turn == LEFT and v.held > 1.0 else (0.0 if line < v.speed * v.speed / 12.0 and v.speed > 4.0 else Signals.YELLOW)):
 			return false # at yellow only those go who cannot stop any more, or have waited to turn left
-	if w.turn == LEFT and line > 3.0:
-		return false # oncoming traffic decides earlier, so it goes first
+	var lead := _behind(v.lane, v.s, v)
+	if (lead and (lead.way == null or lead.waits)) or v.lane.next.any(func(o: Lane) -> bool: return o.waiting > 0):
+		return false # he would have to stop behind somebody on the crossing
 	for f in w.foes:
+		if f.booked > (f.waiting if w in f.oncoming else 0) and not (w.wait > 0.0 and f in w.oncoming):
+			return false
+		if f.turn == AHEAD and w.turn == AHEAD and f.next[0] == w.next[0]: # two lanes become one: in turn
+			for o in f.from.cars:
+				if o.then == f and o.held > v.held + 2.0 and f.from.length - o.s - o.half < 2.0:
+					return false
+	if (w.wait == 0.0 and not _gap(w)) or (w.clear and not w.clear.cars.is_empty()):
+		return false
+	return _room(v, w)
+
+# Is there room for v behind the crossing, and for all who are on their way there before him? Never stop on a crossing.
+func _room(v: Driver, w: Lane) -> bool:
+	var to := w.next[0]
+	var end := INF # where the first one stands
+	for o in to.cars:
+		if o.speed < 3.0:
+			end = minf(end, o.s - o.half)
+	for b: RigidBody3D in [_car] + _loose.map(func(o: Driver) -> RigidBody3D: return o.body):
+		var q := _flat(b.global_position - global_position) - to.pts[0]
+		var z := (to.pts[1] - to.pts[0]).normalized()
+		if absf(q.cross(z)) < 2.2 and q.dot(z) > 0.0 and q.dot(z) < to.length and b.linear_velocity.length_squared() < 9.0:
+			end = minf(end, q.dot(z) - _half_of(b).y)
+	if end == INF:
+		return true
+	var need := v.half * 2.0 + ROOM
+	for o in to.cars + w.cars + v.lane.cars:
+		if o != v and (o.way == w or (o.lane == to and o.s < end)):
+			need += o.half * 2.0 + ROOM
+	return need < end
+
+# Does the oncoming traffic leave time to turn left into w?
+func _gap(w: Lane) -> bool:
+	for f in w.oncoming:
 		if f.booked > 0:
 			return false
-	if w.clear and not w.clear.cars.is_empty():
-		return false
-	for o in w.next[0].cars: # never stop on the crossing
-		if o.s - o.half < v.half * 2.0 + ROOM and o.speed < 3.0:
-			return false
+		if (f.from.lit and _to_red(f.from) < Signals.YELLOW) or f.from.next.any(func(o: Lane) -> bool: return o.waiting > 0):
+			continue # they cannot go: the light, or one of them who turns left as well
+		for o in f.from.cars:
+			if o.then == f and f.from.length - o.s - o.half < 12.0 + o.speed * 4.0:
+				return false
 	return true
+
+func _to_red(l: Lane) -> float:
+	return _signals.to_red(l.at, absf(l.heading().x) > 0.5)
 
 func _choose(v: Driver) -> void:
 	var weights := PackedFloat32Array()
@@ -650,17 +729,27 @@ func _leave(v: Driver) -> void:
 		v.lane.cars.erase(v)
 	if v.old:
 		v.old.cars.erase(v)
-	if v.way:
-		v.way.booked -= 1
+	_unbook(v)
 	v.lane = null
 	v.old = null
 	v.was = null
+
+func _book(v: Driver, w: Lane) -> void:
+	v.way = w
+	w.booked += 1
+
+func _unbook(v: Driver) -> void:
+	if v.way:
+		v.way.booked -= 1
+		v.way.waiting -= int(v.waits)
 	v.way = null
+	v.waits = false
 
 # Puts v into a free stretch of street around p, out of sight if somebody is looking.
 func _enter(v: Driver, p: Vector2, near: float, looking: bool) -> void:
 	v.hit = false
 	v.broken = false
+	v.lost = false
 	v.held = 0.0
 	v.over = 0.0
 	v.gap = INF
@@ -736,7 +825,7 @@ func _go_home(v: Driver) -> void: # it costs the physics engine nothing there
 # ---------------- Crashes ----------------
 func _run_into(v: Driver, delta: float) -> bool: # by the player or by a wreck
 	return _struck(v, _car, Vector2(CAR_WIDE * 0.5, CAR_HALF), delta) \
-			or _loose.any(func(o: Driver) -> bool: return o.body.linear_velocity.length_squared() > 4.0 and _struck(v, o.body, Vector2(o.wide * 0.5, o.half), delta))
+			or _loose.any(func(o: Driver) -> bool: return o != v and o.body.linear_velocity.length_squared() > 4.0 and _struck(v, o.body, Vector2(o.wide * 0.5, o.half), delta))
 
 # Is b (the player or a wreck) about to run into v, or v into b? Then they get now what the blow does to them, and v becomes a
 # loose body. Left to the physics engine, a fast hit is metres deep before it is noticed.
@@ -772,7 +861,11 @@ func _struck(v: Driver, b: RigidBody3D, half: Vector2, delta: float) -> bool:
 	return true
 
 func _let_go(v: Driver) -> void:
+	var on := v.way if v.way and v.way in [v.lane, v.was] else null # the way across that he blocks now
 	_leave(v)
+	if on:
+		_book(v, on)
+	v.pushed = 0.0
 	v.hit = true
 	v.held = 0.0
 	v.red = 1e9 # brakes on
@@ -780,11 +873,13 @@ func _let_go(v: Driver) -> void:
 	v.body.gravity_scale = 1.0
 	v.body.collision_mask = 1 | LAYER | 4
 
-func _on_hit(b: Node, knock := -1.0) -> void:
-	super(b, knock)
-	for v: Driver in vehicles:
-		if v.body == b and v.lane:
-			_let_go(v)
+# A touch moves nobody, but a push that goes on does.
+func _shoved(v: Driver, delta: float) -> bool:
+	v.pushed = v.pushed + delta if v.body in _touching and _car.engine_force != 0.0 else 0.0
+	if v.pushed < 0.5:
+		return false
+	_let_go(v)
+	return true
 
 func _passed(v: Driver) -> void: # points for a close pass, as on the valley road
 	var d := v.body.global_position - _car.global_position
@@ -799,26 +894,30 @@ func _passed(v: Driver) -> void: # points for a close pass, as on the valley roa
 # A loose one drives on after a light knock, if it still stands more or less along a lane.
 func _lie(v: Driver, delta: float) -> void:
 	v.held = v.held + delta if v.body.linear_velocity.length_squared() < 0.1 else 0.0
-	if v.broken or v.held < 2.0 or fmod(v.held, 0.5) > delta or v.body.global_basis.y.y < 0.97:
+	if v.held < 2.0 or fmod(v.held, 0.5) > delta:
 		return
 	var q := _flat(v.body.position)
+	if v.way and v.way.away(q) > 3.5:
+		_unbook(v) # one can pass
+	if v.broken or v.body.global_basis.y.y < 0.97:
+		return
 	var z := _flat(v.body.basis.z).normalized()
 	var best: Lane = null
+	var s := 0.0
 	var least := 3.0
-	for i in _streets:
-		var l := lanes[i]
-		var e := l.heading()
-		var s := (q - l.pts[0]).dot(e)
-		var side := absf(e.cross(q - l.pts[0]))
-		if side < least and s > v.half and s < l.length - 12.0 and z.dot(e) > 0.75 and absf(v.body.position.y - (Plan.deck(q.x) if l.deck else 0.0)) < 1.0:
+	for l in lanes: # also those across a crossing: standing there it would block everybody
+		if absf(v.body.position.y - (Plan.deck(q.x) if l.deck else 0.0)) > 1.0 or q.distance_to(l.pts[0]) > l.length + 3.0:
+			continue
+		var at := l.find(q)
+		var side := q.distance_to(l.point(at))
+		if side < least and at > 0.0 and at < l.length and z.dot(l.point(at + 0.1) - l.point(at)) > 0.075:
 			least = side
 			best = l
-	if best == null:
+			s = at
+	if best == null or best.cars.any(func(o: Driver) -> bool: return absf(o.s - s) < o.half + v.half + 1.0) \
+			or best.foes.any(func(f: Lane) -> bool: return f.cars.any(func(o: Driver) -> bool: return o.speed > 1.0)):
 		return
-	var e := best.heading()
-	var s := (q - best.pts[0]).dot(e)
-	if best.cars.any(func(o: Driver) -> bool: return absf(o.s - s) < o.half + v.half + 1.0):
-		return
+	var e := (best.point(s + 0.1) - best.point(s)).normalized()
 	v.hit = false
 	v.held = 0.0
 	v.red = 0.0
@@ -826,5 +925,9 @@ func _lie(v: Driver, delta: float) -> void:
 	v.want = 0.0
 	v.body.gravity_scale = 0.0
 	v.body.collision_mask = 4
-	_onto(v, best, s, e.cross(q - best.pts[0]), e.cross(z) / e.dot(z))
+	_onto(v, best, s, e.cross(q - best.point(s)), e.cross(z) / e.dot(z))
+	v.lost = true
+	_unbook(v)
+	if best.kind == "":
+		_book(v, best)
 	_place(v)
