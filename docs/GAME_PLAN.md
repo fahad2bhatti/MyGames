@@ -9,7 +9,7 @@ Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, 
 
 ## Phase 0: Safai
 
-- [ ] **0.1 Baseline**
+- [x] **0.1 Baseline**
   - `tests/run_all.sh` chalao, natija Progress log mein likho.
   - Done: sirf CLAUDE.md wale maloom failures hon.
 - [ ] **0.2 `addons/terrain_3d` hatao** (39 MB, kahin istemal nahi hota)
@@ -111,3 +111,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 
 ## Progress log
 (tareekh, step, natija, kya baqi)
+- 2026-12-22, 0.1: 15 mein se 14 test PASS. FAIL sirf MUSCLE GT / open swerve (maloom). RED ARROW / open ka kick is dafa nahi aaya. 1.1 ke liye: JDM DRIFT (5) aur WRC RALLY (7) bhi open swerve mein 0 km/h par ruk jati hain, lekin test "ok" deta hai.
