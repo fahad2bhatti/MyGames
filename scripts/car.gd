@@ -60,26 +60,26 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
 	spring = 70.0,         # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road; softer without it
 	steer = 0.45,          # rad, full lock when slow
-	brake = 40.0,
+	brake = 56.0,          # per wheel: 1.2 g, 100-0 km/h in about 31 m
 	ride = 0.04,           # m the body sits above its modelled height, so dips in the road never cut into it
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
-const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, ride = 0.075, grip_front = 2.6, grip_rear = 2.85, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
+const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, ride = 0.075, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
 	{name = "SOLAR", paint = Color(0.95, 0.72, 0.05)},
-	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0, grip_front = 2.3, grip_rear = 2.45, gravel_grip = 0.55, grass_grip = 0.45}, # the fastest road car, sharp and balanced
+	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0, grip_front = 2.65, grip_rear = 2.82, gravel_grip = 0.55, grass_grip = 0.45}, # the fastest road car, sharp and balanced
 	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
-		mass = 1250.0, force = 5450.0, top_kmh = 240.0, ride = 0.02, grip_front = 2.1, grip_rear = 2.35, gravel_grip = 0.6, downforce = 5.0, spring = 45.0},
+		mass = 1250.0, force = 5450.0, top_kmh = 240.0, ride = 0.02, grip_front = 2.4, grip_rear = 2.7, gravel_grip = 0.6, downforce = 5.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
-		mass = 1250.0, force = 5900.0, top_kmh = 250.0, ride = 0.085, grip_front = 2.15, grip_rear = 2.4, gravel_grip = 0.6, downforce = 5.0, spring = 45.0, drift = 18.0},
+		mass = 1250.0, force = 5900.0, top_kmh = 250.0, ride = 0.085, grip_front = 2.44, grip_rear = 2.72, gravel_grip = 0.6, downforce = 5.0, spring = 45.0, drift = 18.0},
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
 		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 50.0},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
-		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0},
+		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 40.0},
 	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
-		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.0, grip_rear = 2.15, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0},
+		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 60.0},
 ]
 var spec := spec_of(pick())
 static func spec_of(i: int) -> Dictionary:

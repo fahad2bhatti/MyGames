@@ -37,7 +37,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - Car ka collision shape aage/peeche se dhalwan hull hai. Isay seedha box mat banao: box road ke joron mein atak kar car ko side par phenkta tha.
 - Downforce ground normal par sirf tab lagti hai jab pahiye zameen par hon.
 - Parked car 27% dhalan par ruki rehni chahiye (`_parked`).
-- Har car ki settings `car.gd` ke `CARS` mein hain; jo na likha ho wo `BASE` se aata hai. Tyre grip `grip_front`/`grip_rear` 1.6-2.45, F1 par 2.6-2.85 hai (user ko tez mor chahiye; MUSCLE GT aur WRC RALLY ki feel user ko pasand hai, mat chhero) aur har pahiya apni surface (road / bajri / ghaas) ke hisab se pakarta hai. Purani 3.5-5.0 par car patri par chalti thi (150 km/h par 5 g).
+- Har car ki settings `car.gd` ke `CARS` mein hain; jo na likha ho wo `BASE` se aata hai. Tyre grip `grip_front`/`grip_rear` 1.6-2.82, F1 par 3.0-3.3 hai, dono axle hamesha ek hi nisbat se badlein warna car ghoom jati hai (user ko tez mor chahiye; MUSCLE GT aur WRC RALLY ki feel user ko pasand hai, mat chhero) aur har pahiya apni surface (road / bajri / ghaas) ke hisab se pakarta hai. Purani 3.5-5.0 par car patri par chalti thi (150 km/h par 5 g).
 - Steering ki had (`steer_lock`) speed aur grip se nikalti hai; `STEER_TIME` 0.12 s user ki pasand hai (tez, sharp mor ke liye). Autopilot/AI isi se scale karein.
 - Open map mein sirf ek zameen thos ho (heightfield). GLB ka Terrain trimesh hataya jata hai.
 - `KICK_MAX` / `GROUND_DECEL` achanak speed badalne ko radd karte hain. Multiplayer mein car-car takkar ke liye isay badalna parega.

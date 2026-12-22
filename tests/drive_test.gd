@@ -95,6 +95,7 @@ func _target_test() -> void:
 	car.throttle_override = 0.0
 	if car.spec.drift > 0.0:
 		await _drift_test()
+	await _brake_test()
 	road.queue_free()
 	car.guard = guard
 	var want: Array = TARGETS[car.spec.name]
@@ -108,6 +109,27 @@ func _target_test() -> void:
 		var mine: float = car.spec.grip_front * car.spec.gravel_grip
 		_check("best car on gravel", mine > other * 1.2, "grip %.2f, next best %.2f" % [mine, other])
 	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
+
+# From exactly 100 km/h on the flat pad: on the maps' straights the car has slowed down before the test brakes, or runs downhill.
+func _brake_test() -> void:
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1000.5, -3900))
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	await _frames(60)
+	car.global_position.z += 20.0 # a jump, so the kick guard accepts the new speed
+	car.linear_velocity = Vector3(0, 0, 100.0 / 3.6)
+	await physics_frame
+	var z0 := car.global_position.z
+	var f := 0
+	car.brake_override = 1.0
+	while car.linear_velocity.length() > 0.3 and f < 360:
+		main._off_t = 0.0
+		main._cp_t = 60.0
+		await physics_frame
+		f += 1
+	car.brake_override = 0.0
+	var dist := car.global_position.z - z0
+	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, f / 60.0])
 
 # A drift car must slide while the button is held, hold that angle instead of spinning, and straighten on release.
 func _drift_test() -> void:
@@ -178,10 +200,11 @@ func _straight_line_tests() -> void:
 	_check("0-100 km/h", t100 > 2.0 and t100 < 5.0, "%.2f s" % t100)
 	_check("0-200 km/h", t200 < 0.0 or t200 < 12.0, "%.2f s" % t200 if t200 > 0.0 else "straight too short")
 	_check("no sudden speed loss while accelerating", max_drop < 3.0, "worst drop in one tick %.2f km/h" % max_drop)
-	# braking 100 -> 0
+	# braking on the road: straight, no spin (_brake_test() measures the distance)
 	await _reset(s, 100.0 / 3.6)
 	car.brake_override = 1.0
 	var p0 := car.global_position
+	var v0 := car.linear_velocity.length() * 3.6
 	var h0 := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z) # not the road's: the drop in _reset may land a little askew
 	var bt := 0.0
 	var min_skid := 1.0
@@ -192,8 +215,7 @@ func _straight_line_tests() -> void:
 			min_skid = minf(min_skid, w.get_skidinfo())
 	var dist := car.global_position.distance_to(p0)
 	var heading_err: float = rad_to_deg(absf(Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).angle_to(h0)))
-	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, bt])
-	_check("brakes keep the car straight", heading_err < 4.0, "heading change %.1f deg" % heading_err)
+	_check("brakes keep the car straight", heading_err < 4.0 and bt < 6.0, "heading change %.1f deg, stopped from %.0f km/h in %.1f m" % [heading_err, v0, dist])
 	car.brake_override = 0.0
 
 # Touch buttons steer full left/right at once: a quick swerve at 140 km/h must not spin the car, and it must be
