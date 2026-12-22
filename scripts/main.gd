@@ -716,7 +716,7 @@ func _build_pause_ui() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	_pause_ui.add_child(gfxb)
-	var carb := _mk_btn("CAR: " + str(Car.CARS[Car.pick()][0]), Color(1.0, 0.8, 0.35), Vector2(0.7, 0.65), bs, 0.05)
+	var carb := _mk_btn("CAR: " + Car.CARS[Car.pick()].name, Color(1.0, 0.8, 0.35), Vector2(0.7, 0.65), bs, 0.05)
 	carb.pressed.connect(func(): # the model is built at start-up, so reload the scene
 		Car.set_pick(Car.pick() + 1)
 		get_tree().paused = false

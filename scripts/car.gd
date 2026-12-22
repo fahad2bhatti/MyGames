@@ -2,8 +2,6 @@ extends VehicleBody3D
 signal rail_hit(pos: Vector3, power: float) # guardrail impact: world position, closing speed (m/s)
 # Wraps the Blender hypercar (assets/car.glb): glTF front faces +Z, and VehicleBody3D drives toward +Z too.
 
-const MAX_FORCE := 9000.0
-const MAX_STEER := 0.45
 const TAIL_ON := 0.8     # running-light emission (kept moderate so ACES keeps it red, not pink)
 const TAIL_BRAKE := 5.5  # brake-light emission
 const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
@@ -36,30 +34,42 @@ var _rev_lights: Array[Node3D] = []
 var _rev_on := false
 var _rail_cool := 0.0
 const AIR_GLUE := 3.0 # x g pulling a car down while the road is within 3.5 m below it
-var downforce := 6.0       # N per (m/s)^2 pressing the car into the road: ~0.5 g at 150 km/h, ~1.5 g at 250 km/h
 const GROUND_DECEL := 30.0 # m/s^2: most speed a landing/terrain-facet bump may take off in one second (3 g)
 const KICK_MAX := 1.5        # m/s: no tyre can change the horizontal velocity by more than this in one step (9 g)
 var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
-const TYRE_GRIP := 1.5       # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
-const GRAVEL_GRIP := 0.7     # share of TYRE_GRIP left on the shoulders...
-const GRASS_GRIP := 0.55     # ...and on open ground
 const STEER_TIME := 0.25     # s from straight to full lock: the touch buttons are on/off
 var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
 var _grip := 1.0            # average of the four
 var _wheelbase := 3.0
-var steer_lock := MAX_STEER   # full lock at the current speed (autopilots scale by it)
-const CARS := [ # name, model, paint (F1 body colour; null keeps the model's own)
-	["RED ARROW", "res://assets/f1_car.glb", null],
-	["BLUE BOLT", "res://assets/f1_car.glb", Color(0.05, 0.25, 0.85)],
-	["SOLAR", "res://assets/f1_car.glb", Color(0.95, 0.72, 0.05)],
-	["SAPPHIRE", "res://assets/car.glb", null],
-	["STREET COUPE", "res://assets/street_coupe.glb", null, 0.33, 0.37],
-	["JDM DRIFT", "res://assets/jdm_drift.glb", null, 0.325, 0.325],
-	["MUSCLE GT", "res://assets/muscle_gt.glb", null, 0.345, 0.345],
-	["WRC RALLY", "res://assets/wrc_rally.glb", null, 0.342, 0.342],
+var steer_lock := 0.45        # full lock at the current speed (autopilots scale by it)
+const BASE := { # every car starts from these; its CARS row lists only what differs
+	paint = null,          # F1 body colour; null keeps the model's own
+	wheel_f = 0.33,        # modelled tyre radius per axle, m
+	wheel_r = 0.37,
+	mass = 1300.0,         # kg
+	force = 9000.0,        # N at the driven (rear) wheels
+	top_kmh = 400.0,       # drive fades out over the last 10 % before this
+	grip_front = 1.5,      # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
+	grip_rear = 1.5,
+	gravel_grip = 0.7,     # share of the grip left on the shoulders...
+	grass_grip = 0.55,     # ...and on open ground
+	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
+	steer = 0.45,          # rad, full lock when slow
+	brake = 40.0,
+}
+const CARS := [
+	{name = "RED ARROW", model = "res://assets/f1_car.glb"},
+	{name = "BLUE BOLT", model = "res://assets/f1_car.glb", paint = Color(0.05, 0.25, 0.85)},
+	{name = "SOLAR", model = "res://assets/f1_car.glb", paint = Color(0.95, 0.72, 0.05)},
+	{name = "SAPPHIRE", model = "res://assets/car.glb"},
+	{name = "STREET COUPE", model = "res://assets/street_coupe.glb"},
+	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325},
+	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345},
+	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342},
 ]
+var spec: Dictionary = BASE.merged(CARS[pick()], true)
 const CAR_FILE := "user://car.cfg"
 static func pick() -> int:
 	var c := ConfigFile.new()
@@ -72,7 +82,7 @@ var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
 func _ready() -> void:
-	mass = 1300.0
+	mass = spec.mass
 	# Centre of mass at chassis-floor height: below the axles (0.34 m) but ABOVE the tyre contact patch.
 	# It used to sit 0.45 m under the road, which made tyre side-forces lean the body INTO turns like a motorbike.
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
@@ -102,7 +112,7 @@ func _ready() -> void:
 	box.shape = shape
 	add_child(box)
 
-	var model: Node3D = load(CARS[pick()][1]).instantiate()
+	var model: Node3D = load(spec.model).instantiate()
 	add_child(model)
 
 	var wheels: Array[Node3D] = []
@@ -114,14 +124,13 @@ func _ready() -> void:
 		# Static sag is g/(4k) (Godot scales spring force by chassis mass): raising the mount by rest - sag
 		# makes the loaded wheel sit exactly on the modelled hub instead of 5-6 cm up inside the fender.
 		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * SPRING))
-		vw.wheel_radius = float(CARS[pick()][3 if front else 4]) if CARS[pick()].size() > 4 else (0.33 if front else 0.37) # new models: modelled tyre radius per axle
+		vw.wheel_radius = spec.wheel_f if front else spec.wheel_r
 		vw.wheel_rest_length = REST_LEN
 		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
 		vw.suspension_stiffness = SPRING
 		vw.suspension_max_force = 20000.0 # default 6000 bottomed out the loaded outer wheels in hard turns
 		vw.damping_compression = 4.9
 		vw.damping_relaxation = 5.9
-		vw.wheel_friction_slip = TYRE_GRIP
 		vw.wheel_roll_influence = 0.02 # tyre side-force barely rolls the body (default 0.1 tipped it over in fast turns)
 		vw.use_as_steering = front
 		vw.use_as_traction = not front
@@ -145,9 +154,9 @@ func _polish(n: Node) -> void:
 			var bm := mi.get_active_material(s) as BaseMaterial3D
 			if bm == null:
 				continue
-			if bm.resource_name == "F1Red" and CARS[pick()][2] != null:
+			if bm.resource_name == "F1Red" and spec.paint != null:
 				bm = bm.duplicate()
-				bm.albedo_color = CARS[pick()][2]
+				bm.albedo_color = spec.paint
 				mi.set_surface_override_material(s, bm)
 			if "Body" in nm or "Roof" in nm or bm.resource_name == "F1Red":
 				# Roof cap/scoop gets its own softer copy: its tight rear-lip curvature turned a mirror coat into a hard hotspot.
@@ -280,20 +289,20 @@ func _physics_process(delta: float) -> void:
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
 			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)
-		w.wheel_friction_slip = TYRE_GRIP * _wheel_grip[w]
+		w.wheel_friction_slip = (spec.grip_front if w.use_as_steering else spec.grip_rear) * _wheel_grip[w]
 		_grip += _wheel_grip[w] / _hub_y.size()
 	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
-	engine_force = t * MAX_FORCE if t >= 0.0 else t * MAX_FORCE * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
+	engine_force = t * spec.force * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * spec.force * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
-	brake = 40.0 if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
+	brake = spec.brake if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
 	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
 	_parked = t == 0.0 and linear_velocity.length() < (0.6 if _parked else 0.3)
 	if _parked:
 		brake = 12.0
 	# Full lock asks for slightly more than the tyres can give at this speed: more only scrubs, less feels numb.
 	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
-	steer_lock = minf(MAX_STEER, 1.15 * _wheelbase * TYRE_GRIP * _grip * (9.8 + downforce * spd2 / mass) / spd2)
+	steer_lock = minf(spec.steer, 1.15 * _wheelbase * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass) / spd2)
 	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * (1.0 if s != 0.0 else 1.6))
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
 	if _tipped_time > 1.5:
@@ -303,8 +312,8 @@ func _physics_process(delta: float) -> void:
 func _surface(body: Node) -> float:
 	var nm := str(body.get_parent().name) if body else ""
 	if nm.begins_with("Shoulder") or nm.begins_with("Gravel"):
-		return GRAVEL_GRIP
-	return 1.0 if nm.begins_with("Road") or nm.begins_with("Bridge") or nm.begins_with("Curb") else GRASS_GRIP
+		return spec.gravel_grip
+	return 1.0 if nm.begins_with("Road") or nm.begins_with("Bridge") or nm.begins_with("Curb") else spec.grass_grip
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if frozen:
@@ -327,9 +336,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			airborne = false
 	# In the air the last ground normal is stale: pushing along it (growing with v^2) ran away to 800+ km/h in a long fall.
 	if not airborne:
-		state.apply_central_force(-_ground_n * downforce * v2)
+		state.apply_central_force(-_ground_n * spec.downforce * v2)
 	else:
-		state.apply_central_force(Vector3.DOWN * downforce * minf(Vector2(state.linear_velocity.x, state.linear_velocity.z).length_squared(), 5000.0))
+		state.apply_central_force(Vector3.DOWN * spec.downforce * minf(Vector2(state.linear_velocity.x, state.linear_velocity.z).length_squared(), 5000.0))
 	if airborne: # crest launches: pull the car back down faster so jumps stay short
 		var pull := 0.8
 		var q := PhysicsRayQueryParameters3D.create(state.transform.origin, state.transform.origin + Vector3.DOWN * 3.5)
