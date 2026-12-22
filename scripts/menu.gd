@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const Car := preload("res://scripts/car.gd")
 const Story := preload("res://scripts/story.gd")
+const Delivery := preload("res://scripts/delivery.gd")
 
 const AMBER := Color("e0ac4c")
 const SLATE := Color("141a29")
@@ -12,7 +13,7 @@ const SUB := Color("aeb8ca")
 const INK := Color("141021")
 
 static var page := "start" # "start", "menu", "garage" or "" (driving); static so it survives a scene reload
-static var story_on := true
+static var mode := "story" # what DRIVE started: "story", "delivery" or "" (free drive)
 
 var main: Node
 var _k := 1.0 # the design is 390 high
@@ -21,6 +22,8 @@ var _menu: Control
 var _start_btn: Button
 var _story_btn: Button
 var _free_btn: Button
+var _delivery_btn: Button
+var _delivery_sub: Label
 var _story_title: Label
 var _story_sub: Label
 var _progress: ProgressBar
@@ -56,7 +59,7 @@ func open(p: String) -> void:
 	_menu.visible = p == "menu"
 	_garage.visible = p == "garage"
 	if p == "":
-		if story_on:
+		if mode != "":
 			_add_story()
 		return
 	main._set_paused(true)
@@ -72,7 +75,7 @@ func open(p: String) -> void:
 
 func _add_story() -> void:
 	if main.story == null:
-		main.story = Story.new()
+		main.story = Delivery.new() if mode == "delivery" else Story.new()
 		main.add_child(main.story)
 		main.story.setup(main, main.open_world)
 
@@ -82,12 +85,12 @@ func _next_chapter() -> int:
 	return cfg.get_value("story", "next", 0)
 
 # Start a fresh run. The scene is only reloaded when the car or the map differs from what is already built.
-func _drive(with_story: bool) -> void:
-	story_on = with_story
+func _drive(what: String) -> void:
+	mode = what
 	var reload: bool = main.car.spec.name != Car.CARS[Car.pick()].name
 	var next := _next_chapter()
-	if with_story and next < Story.CHAPTERS.size():
-		var map_name: String = Story.CHAPTERS[next]["map"]
+	if what == "delivery" or (what == "story" and next < Story.CHAPTERS.size()):
+		var map_name: String = "open" if what == "delivery" else Story.CHAPTERS[next]["map"]
 		if (map_name == "open") != main.open_world:
 			var cfg := ConfigFile.new()
 			cfg.set_value("map", "name", map_name)
@@ -352,7 +355,7 @@ func _build_menu() -> Control:
 	row.add_child(columns[0])
 	var free := _card("SINGLE PLAYER", "Free drive")
 	_free_btn = free[0]
-	_free_btn.pressed.connect(_drive.bind(false))
+	_free_btn.pressed.connect(_drive.bind(""))
 	columns[0].add_child(_free_btn)
 	for d: Array in [["MULTIPLAYER", "Coming soon"], ["GARAGE", "Zuki Motors"], ["SETTINGS", "Coming soon"]]:
 		var card := _card(d[0], d[1])
@@ -372,8 +375,13 @@ func _build_menu() -> Control:
 	_story_sub = cta[2]
 	_story_btn.size_flags_vertical = Control.SIZE_FILL
 	_story_btn.custom_minimum_size.y = _px(110)
-	_story_btn.pressed.connect(_drive.bind(true))
+	_story_btn.pressed.connect(_drive.bind("story"))
 	columns[1].add_child(_story_btn)
+	var delivery := _card("DELIVERY", "")
+	_delivery_btn = delivery[0]
+	_delivery_sub = delivery[2]
+	_delivery_btn.pressed.connect(_drive.bind("delivery"))
+	columns[1].add_child(_delivery_btn)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _box(SLATE, EDGE))
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -496,6 +504,8 @@ func _refresh() -> void:
 	for k in 3:
 		_stats[k][0].text = values[k][0]
 		_stats[k][1].value = values[k][1] * 100.0
+	var job := Delivery.next_job()
+	_delivery_sub.text = "Job %d · %s" % [job + 1, Delivery.JOBS[job].name]
 	var next := _next_chapter()
 	var done := next >= Story.CHAPTERS.size()
 	_story_btn.disabled = done

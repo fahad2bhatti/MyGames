@@ -46,6 +46,7 @@ const CHAPTERS := [
 var main: Node
 var chapter := -1 # chapter being played this drive; -1 = free drive
 var _done := false
+var drop := -1 # delivery.gd: road sample of the destination; -1 = normal gate race
 var _card: Control
 
 func setup(m: Node, open_world: bool) -> void:
@@ -73,6 +74,15 @@ func lap_done(laps: int) -> void:
 
 func race_finished() -> void:
 	_check("race", 1)
+
+func restarted() -> void: # the next three are for delivery.gd
+	pass
+
+func hit(_damage: float) -> void: # also called by traffic.gd
+	pass
+
+func tick(_delta: float) -> void:
+	pass
 
 func _check(kind: String, value: int) -> void:
 	if chapter < 0 or _done or CHAPTERS[chapter]["kind"] != kind or value < CHAPTERS[chapter]["goal"]:

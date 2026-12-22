@@ -127,3 +127,4 @@ Shart: 1.5 ho chuka ho aur physics lock ho.
 - 2026-12-22, traffic (user ki farmaish): valley road par 10 gaariyan (truck, rickshaw, cars) dono taraf; lane, faasla aur khari car ka khayal rakhti hain, takkar par asli physics body ban jati hain. `traffic_test`: 18 takkar, respawn, aur traffic mein 10 gates.
 - 2026-12-22, mausam (user ki farmaish): baarish, dhund, raat, headlights; `weather_test`. Bugs: gate aur lap ki ghari ab gas se chalti hai (girne/khisakne se nahi), menu ki top speed asal ke barabar.
 - 2026-12-22, close pass points (user ki farmaish): traffic ke paas se (1.4 m se kam, 60+ km/h) guzarne par points, saamne wali gaari ke double; SCORE HUD aur TIME UP par, restart par zero.
+- 2026-12-22, delivery mission (user ki farmaish): menu > DELIVERY, 5 jobs; waqt par peele gate par rukna, har takkar se cargo kam hota hai. Road 5.3 km ki ring hai, is liye job 4.7 km se lamba nahi ho sakta.

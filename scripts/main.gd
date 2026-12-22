@@ -372,6 +372,8 @@ func _build_fx() -> void:
 	car.rail_hit.connect(func(pos: Vector3, power: float):
 		if power > 3.0:
 			sfx.rail_hit(power)
+			if story:
+				story.hit(power * 3.0)
 			impact_dust.global_position = pos
 			impact_dust.restart()
 			spark_burst.global_position = pos
@@ -671,7 +673,7 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		var gv := (_trk[(_cp_next * CP_STEP) % _trk.size()] - me) * kk
+		var gv := (_trk[_target()] - me) * kk
 		if gv.length() > sz * 0.5 - 8.0:
 			gv = gv.normalized() * (sz * 0.5 - 8.0)
 		map_ctl.draw_circle(c + gv, 6.0, Color(1.0, 0.85, 0.1))
@@ -840,8 +842,11 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
 	body.add_child(cs)
 	add_child(body)
 
+func _target() -> int: # road sample of the next gate, or of the delivery
+	return story.drop if story and story.drop >= 0 else (_cp_next * CP_STEP) % _trk.size()
+
 func _move_gate() -> void:
-	var i := (_cp_next * CP_STEP) % _trk.size()
+	var i := _target()
 	var t := _tangent(i)
 	_gate.position = Vector3(_trk[i].x, _trk_y[i], _trk[i].y)
 	_gate.rotation.y = atan2(t.x, t.y)
@@ -850,6 +855,9 @@ func _race_update(delta: float) -> void:
 	lap_label.visible = true
 	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
 	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
+	if story and story.drop >= 0:
+		story.tick(delta)
+		return
 	if _cp_over > 0.0:
 		_cp_over -= delta
 		lap_label.text = "TIME UP!  %d gates   SCORE %d" % [_cp_next - 1, score]
@@ -860,7 +868,7 @@ func _race_update(delta: float) -> void:
 		_cp_run = true
 	if _cp_run:
 		_cp_t -= delta
-	var g := _trk[(_cp_next * CP_STEP) % _trk.size()]
+	var g := _trk[_target()]
 	if Vector2(car.global_position.x, car.global_position.z).distance_to(g) < GATE_HALF:
 		_cp_next += 1
 		_cp_t += CP_TIME
@@ -904,6 +912,8 @@ func _restart() -> void:
 	_lap_prog = 0.0; _lap_prev = _nearest(car.global_position).x / _trk.size()
 	_lap_time = 0.0; _lap_n = 1; _race_time = 0.0; _lap_run = false; _lap_flash_t = 0.0
 	_cam_ready = false
+	if story:
+		story.restarted()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and car and _pause_ui:

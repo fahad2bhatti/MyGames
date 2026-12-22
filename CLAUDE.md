@@ -10,6 +10,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - `scripts/traffic.gd`: valley road ka traffic (truck, rickshaw, cars; models code se). Sirf menu se shuru hui drive mein banta hai, purane physics tests mein nahi.
 - `scripts/weather.gd`: mausam (CLEAR/RAIN/FOG/NIGHT, pause menu ka button) aur headlights. Sirf nazar aur awaaz; tyre grip nahi badalti.
 - `scripts/story.gd`: 6 chapters, goals, save.
+- `scripts/delivery.gd`: delivery missions (`JOBS`), story.gd ka card istemal karta hai; menu se shuru.
 - `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality.
 - `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).
 - `assets/*.glb`: Blender se export. Yahan se model edit nahi hote; model badalna ho to user ko batao kya chahiye.

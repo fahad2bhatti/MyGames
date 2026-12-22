@@ -140,7 +140,7 @@ func _physics_process(delta: float) -> void:
 		var side := signf(rel)
 		var closing := (_car.linear_velocity.dot(along) - v.speed * v.dir) * side
 		if closing > 5.0 and absf(rel) - v.half - CAR_HALF < closing * delta * 1.5 and absf(near.y - v.off) < v.wide * 0.5 + CAR_WIDE * 0.5 - 0.4:
-			_on_hit(v.body)
+			_on_hit(v.body, closing * v.body.mass / (_car.mass + v.body.mass))
 			v.body.linear_velocity += along * side * closing * _car.mass / (_car.mass + v.body.mass)
 			_car.linear_velocity -= along * side * closing * v.body.mass / (_car.mass + v.body.mass)
 			_car._prev_h = _car.linear_velocity * Vector3(1, 0, 1) # or car.gd undoes it as a physics glitch
@@ -213,10 +213,15 @@ func _respawn(v: Vehicle, rel: float) -> void:
 	v.body.collision_mask = 4
 	_place(v)
 
-func _on_hit(b: Node) -> void:
+# knock: m/s the player's car loses; from the contact signal it is what the physics engine just took away.
+func _on_hit(b: Node, knock := -1.0) -> void:
 	for v in vehicles:
 		if v.body == b and not v.hit:
 			v.hit = true
+			if knock < 0.0:
+				knock = (_car.linear_velocity * Vector3(1, 0, 1)).distance_to(_car._prev_h)
+			if _main.story:
+				_main.story.hit(maxf(knock * 2.5, 15.0))
 			v.body.gravity_scale = 1.0
 			v.body.collision_mask = 1 | LAYER | 4
 
