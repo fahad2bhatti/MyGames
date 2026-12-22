@@ -8,7 +8,6 @@ const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the e
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
 const HOLD_BRAKE := 40.0 # no input and nearly stopped: strong enough to stop the car on the valley road's 27 % grade
-const SPRING := 70.0      # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road
 const REST_LEN := 0.15
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
 const ROLL_SOFT := deg_to_rad(3.5)  # normal hard cornering sits at ~2-4 deg
@@ -49,13 +48,14 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	wheel_f = 0.33,        # modelled tyre radius per axle, m
 	wheel_r = 0.37,
 	mass = 1300.0,         # kg
-	force = 9000.0,        # N at the driven (rear) wheels
+	force = 9000.0,        # N at each of the two driven (rear) wheels
 	top_kmh = 400.0,       # drive fades out over the last 10 % before this
 	grip_front = 1.5,      # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
 	grip_rear = 1.5,
 	gravel_grip = 0.7,     # share of the grip left on the shoulders...
 	grass_grip = 0.55,     # ...and on open ground
 	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
+	spring = 70.0,         # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road; softer without it
 	steer = 0.45,          # rad, full lock when slow
 	brake = 40.0,
 }
@@ -64,7 +64,8 @@ const CARS := [
 	{name = "BLUE BOLT", model = "res://assets/f1_car.glb", paint = Color(0.05, 0.25, 0.85)},
 	{name = "SOLAR", model = "res://assets/f1_car.glb", paint = Color(0.95, 0.72, 0.05)},
 	{name = "SAPPHIRE", model = "res://assets/car.glb"},
-	{name = "STREET COUPE", model = "res://assets/street_coupe.glb"},
+	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
+		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.2, grip_rear = 1.4, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325},
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342},
@@ -123,14 +124,14 @@ func _ready() -> void:
 		var p := to_local(w.global_position)
 		# Static sag is g/(4k) (Godot scales spring force by chassis mass): raising the mount by rest - sag
 		# makes the loaded wheel sit exactly on the modelled hub instead of 5-6 cm up inside the fender.
-		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * SPRING))
+		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * spec.spring))
 		vw.wheel_radius = spec.wheel_f if front else spec.wheel_r
 		vw.wheel_rest_length = REST_LEN
 		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
-		vw.suspension_stiffness = SPRING
+		vw.suspension_stiffness = spec.spring
 		vw.suspension_max_force = 20000.0 # default 6000 bottomed out the loaded outer wheels in hard turns
-		vw.damping_compression = 4.9
-		vw.damping_relaxation = 5.9
+		vw.damping_compression = 0.586 * sqrt(spec.spring) # 29 % of critical
+		vw.damping_relaxation = 0.705 * sqrt(spec.spring)
 		vw.wheel_roll_influence = 0.02 # tyre side-force barely rolls the body (default 0.1 tipped it over in fast turns)
 		vw.use_as_steering = front
 		vw.use_as_traction = not front

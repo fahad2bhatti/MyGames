@@ -43,12 +43,49 @@ func _run() -> void:
 	car = main.car
 	print("map: ", "open world" if main.open_world else "circuit", "  physics ticks/s: ", Engine.physics_ticks_per_second)
 	await _frames(60)
+	await _target_test()
 	await _straight_line_tests()
 	await _touch_swerve()
 	await _autopilot(75.0 if main.open_world else 60.0)
 	await _rest_test()
 	print("PASS" if ok else "FAIL")
 	quit()
+
+const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); within 10 %
+	"STREET COUPE": [4.0, 220.0],
+}
+
+# Measured on a flat asphalt pad high above the map, so hills and bends don't matter.
+func _target_test() -> void:
+	if not TARGETS.has(car.spec.name):
+		return
+	var road := Node3D.new()
+	road.name = "Road" # car.gd reads the surface from the parent's name
+	main.add_child(road)
+	var pad := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = BoxShape3D.new()
+	cs.shape.size = Vector3(50, 2, 8000)
+	pad.position.y = 999.0
+	pad.add_child(cs)
+	road.add_child(pad)
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1000.5, -3900))
+	car.linear_velocity = Vector3.ZERO
+	await _frames(90)
+	car.throttle_override = 1.0
+	var t100 := -1.0
+	for f in 40 * 60:
+		main._off_t = 0.0 # far from the road on purpose
+		main._cp_t = 60.0
+		await physics_frame
+		if t100 < 0.0 and car.linear_velocity.length() * 3.6 >= 100.0:
+			t100 = (f + 1) / 60.0
+	var top := car.linear_velocity.length() * 3.6
+	car.throttle_override = 0.0
+	road.queue_free()
+	var want: Array = TARGETS[car.spec.name]
+	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
+	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
 
 # Longest straight-ish stretch of the track, so acceleration and braking are measured on flat asphalt.
 func _straight_start() -> int:
@@ -95,6 +132,7 @@ func _straight_line_tests() -> void:
 	await _reset(s, 100.0 / 3.6)
 	car.brake_override = 1.0
 	var p0 := car.global_position
+	var h0 := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z) # not the road's: the drop in _reset may land a little askew
 	var bt := 0.0
 	var min_skid := 1.0
 	while car.linear_velocity.length() > 0.3 and bt < 6.0:
@@ -103,7 +141,7 @@ func _straight_line_tests() -> void:
 		for w in car.rear_wheels:
 			min_skid = minf(min_skid, w.get_skidinfo())
 	var dist := car.global_position.distance_to(p0)
-	var heading_err: float = rad_to_deg(absf(Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).angle_to(main._tangent(s))))
+	var heading_err: float = rad_to_deg(absf(Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).angle_to(h0)))
 	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, bt])
 	_check("brakes keep the car straight", heading_err < 4.0, "heading change %.1f deg" % heading_err)
 	car.brake_override = 0.0

@@ -8,7 +8,7 @@ const Car := preload("res://scripts/car.gd")
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
 const SH_IN := 7.3                         # kerb outer edge
 const RAIL_OFF := 24.0                     # barrier face
-const SPEED_SHIFTS := [0.0, 45.0, 80.0, 120.0, 160.0, 205.0, 260.0] # km/h at each gear change (also the RPM bar)
+const SPEED_SHIFTS := [0.0, 45.0, 80.0, 120.0, 160.0, 205.0, 260.0] # km/h at each gear change (also the RPM bar), scaled down for slower cars
 const LAPS := 3
 const SKID_MAX := 1200 # ribbon pieces (~0.35 m each) shared by both rear tyres
 
@@ -991,17 +991,20 @@ func _gear(kmh: float) -> String:
 		return "R"
 	return "N" if kmh < 1.0 and car.gear == 0 else str(_gear_n(kmh))
 
+func _shift(k: int) -> float:
+	return SPEED_SHIFTS[k] * minf(car.spec.top_kmh / SPEED_SHIFTS[-1], 1.0)
+
 func _gear_n(kmh: float) -> int:
 	var g := 1
 	for k in range(1, 6):
-		if kmh >= SPEED_SHIFTS[k]:
+		if kmh >= _shift(k):
 			g += 1
 	return g
 
 # Engine speed 0..1 from road speed within the current gear, with a throttle blip at standstill; redline at 0.88.
 func _rpm_target(kmh: float) -> float:
 	var g := _gear_n(kmh)
-	var frac: float = (kmh - SPEED_SHIFTS[g - 1]) / (SPEED_SHIFTS[g] - SPEED_SHIFTS[g - 1])
+	var frac: float = (kmh - _shift(g - 1)) / (_shift(g) - _shift(g - 1))
 	var r := lerpf(0.26 if g == 1 else 0.55, 0.98, clampf(frac, 0.0, 1.0))
 	return maxf(r, 0.26 + 0.4 * absf(car.throttle_override))
 
