@@ -25,6 +25,9 @@ func _run() -> void:
 	menu._start_btn.pressed.emit()
 	await _frames(3)
 	_check(menu.page == "menu" and root.gui_get_focus_owner() == menu._story_btn, "START opens the menu, story focused")
+	var title: Label = menu._story_title
+	var need := title.get_theme_font("font").get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x
+	_check(need <= title.size.x, "story button text not cut: needs %d px of %d" % [need, title.size.x])
 	var screen := Rect2(Vector2.ZERO, Vector2(root.size))
 	for size in [Vector2i(1280, 720), Vector2i(1600, 720)]:
 		root.size = size
@@ -39,6 +42,18 @@ func _run() -> void:
 		main.Car.set_pick(i)
 		menu._refresh()
 		_check(menu._stats[1][0].text.get_slice(" ", 0).to_int() <= 5, "%s: %s, grip %s" % [menu._car_name.text, menu._stats[0][0].text, menu._stats[1][0].text])
+	menu._garage_btn.pressed.emit()
+	await _frames(3)
+	_check(menu.page == "garage" and root.gui_get_focus_owner() == menu._garage_next, "GARAGE opens the garage")
+	var view: SubViewport = menu._garage_holder.get_parent()
+	var cam := view.get_camera_3d()
+	var at := cam.unproject_position(Vector3(0, 0.6, 0)) / Vector2(view.size)
+	_check(not cam.is_position_behind(Vector3(0, 0.6, 0)) and at.distance_to(Vector2(0.5, 0.6)) < 0.2, "garage camera looks at the car, drawn at %s" % at)
+	main.Car.set_pick(main.Car.CARS.size() - 2)
+	menu._garage_next.pressed.emit()
+	_check(menu._garage_name.text == "RETRO GT" and menu._garage_holder.get_child_count() == 1, "garage picker shows %s" % menu._garage_name.text)
+	menu._back()
+	_check(menu.page == "menu", "back in the garage returns to the menu")
 	main.Car.set_pick(0)
 	menu._free_btn.pressed.emit()
 	await _frames(3)
