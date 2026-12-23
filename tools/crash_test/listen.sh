@@ -14,7 +14,7 @@ while [ $((SECONDS - T0)) -lt $1 ]; do
 		sleep 2
 	done
 	sleep 1; kill $L 2>/dev/null; wait $L 2>/dev/null
-	grep -q DEVICE_LOST $log && end="CRASH: GPU FAULT" || end="closed"
+	grep -qE 'DEVICE_LOST|device was lost' $log && end="CRASH: GPU FAULT" || end="closed"
 	echo "$(date +%H:%M:%S) $A $end after $((SECONDS - st)) s; $(awk '{print $2}' $fps | sort -n | awk '{a[NR]=$1} END{if(NR)printf "FPS lowest %.0f, middle %.0f",a[1],a[int(NR*0.5)+1]}'); log $n" | tee -a $O/events.txt
 	[ "$end" = closed ] || exit 0
 done
