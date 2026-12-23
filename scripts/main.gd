@@ -74,6 +74,7 @@ var _close_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
+const GOOD_FPS := 45.0 # less than this: AUTO resolution goes one size down
 const SLOW_FPS := 30.0 # less than this over 10 s of driving: the phone gets GFX LOW, unless the player chose
 var _fps_t := 0.0
 var _fps_n := 0
@@ -1097,8 +1098,11 @@ func _watch_fps(delta: float) -> void:
 	_fps_n += 1
 	if _fps_t < 15.0:
 		return
-	if _fps_n / 10.0 < SLOW_FPS and not FileAccess.file_exists(Gfx.GFX_FILE):
-		Gfx.set_high(false)
+	if Gfx.high() and _fps_n / 10.0 < GOOD_FPS:
+		if _fps_n / 10.0 < SLOW_FPS and not Gfx.chosen():
+			Gfx.set_high(false)
+		else:
+			Gfx.slower()
 		Gfx.apply(self)
 	_fps_t = 5.0
 	_fps_n = 0

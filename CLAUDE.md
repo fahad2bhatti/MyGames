@@ -16,7 +16,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - `scripts/delivery.gd`: delivery missions (`JOBS`), story.gd ka card istemal karta hai; menu se shuru.
 - Multiplayer (design: `docs/superpowers/specs/2026-12-23-multiplayer-design.md`): `net.gd` (phone se phone packets, paas ke rooms dhoondna), `room.gd` (kaun hai, READY, start, result; host faisla karta hai; har phone apni poori halat bar bar bhejta hai, naya paigham kabhi sirf ek dafa mat bhejo; scene reload se bachne ke liye tree root par), `net_race.gd` (race: grid, countdown, gates, position), `ghost_car.gd` (doosre player ki car: `car.gd` baghair physics), `net_menu.gd` (MULTIPLAYER aur ROOM screens). Paighaam ya race badlo to `room.gd` ka `VERSION` barhao. Test: `bash tests/net_test.sh` (3 game ek saath, ek kharab network par).
 - `scripts/net_tracks.gd`: race ke maps (VALLEY, CITY, MOUNTAIN PEAK): grid se FINISH tak ki line; host room mein chunta hai. Naya map ya rasta badlo to `Room.VERSION` barhao aur `tests/tracks_test.gd` chalao.
-- `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality.
+- `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality. RESOLUTION (AUTO/480/720/1080) alag hai: AUTO 1080 se shuru, 45 FPS se kam par ek darja neeche. `swappy_mode=0` (project.godot) mat badlo: default mode ek jhatke ke baad 30 FPS par phans jata tha (Pixel 7a par naapa).
 - `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).
 - `assets/*.glb`: Blender se export. Yahan se model edit nahi hote; model badalna ho to user ko batao kya chahiye.
 - Scene lagbhag khaali hai: sab kuch code se banta hai. Isi tareeqe par chalo.

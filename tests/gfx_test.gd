@@ -16,6 +16,7 @@ func _drive(main: Node, fps: float) -> void:
 		main._watch_fps(1.0 / fps)
 
 func _run() -> void:
+	root.size = Vector2i(2400, 1080) # a phone; the headless window is tiny
 	DirAccess.remove_absolute(Gfx.GFX_FILE)
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -43,5 +44,25 @@ func _run() -> void:
 	root.add_child(main)
 	await process_frame
 	_check(main._sun.shadow_enabled and Engine.max_fps == 0 and root.scaling_3d_scale == scale, "back on HIGH: all of it is back")
+	DirAccess.remove_absolute(Gfx.GFX_FILE)
+	_check(Gfx.lines() == 1080 and is_equal_approx(Gfx.scale(Vector2i(2400, 1080)), 1.0) and Gfx.scale(Vector2i(1600, 720)) == 1.0, "AUTO starts sharp, never above the screen")
+	main.car.linear_velocity = Vector3(0, 0, 30)
+	main._fps_t = 0.0
+	main._fps_n = 0
+	for i in 15 * 40: # one decision at 40 FPS
+		main._watch_fps(1.0 / 40.0)
+	_check(Gfx.lines() == 720 and Gfx.high(), "40 FPS: AUTO goes one size down")
+	var seen := []
+	for i in 4:
+		Gfx.next_resolution(1080)
+		seen.append(Gfx.resolution())
+	_check(seen == [480, 720, 1080, 0] and Gfx.lines() == 1080, "the button goes through all sizes, back to a fresh AUTO")
+	for i in 4:
+		Gfx.next_resolution(720)
+		seen.append(Gfx.resolution())
+	_check(not 1080 in seen.slice(4), "a 720 screen is not offered 1080")
+	Gfx._write("res", 1080)
+	_drive(main, 40.0)
+	_check(Gfx.lines() == 1080, "a size chosen by hand stays")
 	print("PASS" if ok else "FAIL")
 	quit()
