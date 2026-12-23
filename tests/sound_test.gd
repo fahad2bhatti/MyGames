@@ -32,6 +32,10 @@ func _run(main: Node) -> void:
 		var d := PackedFloat32Array()
 		for k in bytes.size() / 2:
 			d.append(bytes.decode_s16(k * 2))
+		if sfx._loops[nm].stream.loop_end >= d.size():
+			bad += 1
+			print("  FAIL ", nm, " loop_end is past its data: the engine plays that frame too and can crash")
+		d.resize(sfx._loops[nm].stream.loop_end) # the frame at loop_end is the first one again
 		if not _joins(d):
 			bad += 1
 			print("  FAIL ", nm, " loop has a jump at its join")

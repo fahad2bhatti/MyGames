@@ -180,9 +180,10 @@ func rail_hit(power: float) -> void:
 
 # ---------------- players ----------------
 func _loop(nm: String, data: PackedFloat32Array) -> void:
+	data.append(data[0]) # the engine plays the frame at loop_end too: without this it reads past the data and can crash
 	var w := _wav(data)
 	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	w.loop_end = data.size()
+	w.loop_end = data.size() - 1
 	_loops[nm] = _player(w)
 	_vol[nm] = 0.0
 
