@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-godot}"
 command -v "$GODOT" >/dev/null || { echo "Godot not found. Use: GODOT=/path/to/godot bash tests/run_all.sh"; exit 2; }
-CARS="${CARS:-0 3 4 5 6 7 8}" # 1 and 2 are repaints of car 0
+CARS="${CARS:-0 3 4 5 6 7 8 9 10}" # 1 and 2 are repaints of car 0
 XDG_DATA_HOME="$(mktemp -d)"; export XDG_DATA_HOME
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 UD="$XDG_DATA_HOME/godot/app_userdata/$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)"

@@ -40,6 +40,8 @@ Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, 
   | JDM DRIFT | 3.6 s | 230 | Peeche kam grip, control ho sakne wali slide |
   | MUSCLE GT | 3.2 s | 250 | Bhari, zor daar pickup, mor mein mushkil |
   | WRC RALLY | 3.4 s | 210 | Gravel par sab se behtar |
+  | SHAHEEN V12 | 2.6 s | 282 | Wedge hypercar, mor mein sab se tez road car |
+  | SULTAN W16 | 2.4 s | 298 | Bhari grand tourer, top speed sab se zyada, road cars mein sab se tez pickup |
 
   - Teeno F1 sirf rang mein alag hain, physics same.
   - Gear/RPM table (`SPEED_SHIFTS`) top speed ke hisab se scale ho.

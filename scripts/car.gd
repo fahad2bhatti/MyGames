@@ -80,6 +80,10 @@ const CARS := [
 		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 40.0},
 	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
 		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 60.0},
+	{name = "SHAHEEN V12", model = "res://assets/shaheen.glb", wheel_f = 0.345, wheel_r = 0.36, # wedge hypercar: the sharpest road car in a bend
+		mass = 1500.0, force = 9150.0, top_kmh = 302.0, grip_front = 2.68, grip_rear = 2.85, gravel_grip = 0.5, grass_grip = 0.4, downforce = 7.0, brake = 67.0},
+	{name = "SULTAN W16", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
+		mass = 1950.0, force = 12600.0, top_kmh = 320.0, grip_front = 2.35, grip_rear = 2.5, gravel_grip = 0.5, grass_grip = 0.4, downforce = 8.0, brake = 84.0},
 ]
 const Tuning := preload("res://scripts/tuning.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree

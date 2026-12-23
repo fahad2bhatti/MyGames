@@ -21,6 +21,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - `scripts/net_tracks.gd`: race ke maps (VALLEY, CITY, MOUNTAIN PEAK): grid se FINISH tak ki line; host room mein chunta hai. Naya map ya rasta badlo to `Room.VERSION` barhao aur `tests/tracks_test.gd` chalao.
 - `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality. RESOLUTION (AUTO/480/720/1080) alag hai: AUTO 1080 se shuru, 45 FPS se kam par ek darja neeche. `swappy_mode=0` (project.godot) mat badlo: default mode ek jhatke ke baad 30 FPS par phans jata tha (Pixel 7a par naapa).
 - `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).
+- `models/hypercars.py`: SHAHEEN V12 aur SULTAN W16 (code se bani, `assets/shaheen.glb`, `assets/sultan.glb`). Shakal badlo to phir `models/parts.py -- shaheen sultan` bhi chalao. MUSCLE GT aur WRC RALLY ke siwa har car ki engine aur tyre ki awaaz `tools/make_engines.py` asli CC0 recordings se banata hai (`tools/recordings`, source `SOURCES.md` mein; nayi file sirf CC0 aur wahan likh kar); un do ki awaaz user ko pasand hai, mat badlo (`assets/sound/*.wav`, import mein `compress/mode=0` rakho). Nayi car ke liye: `CARS` (car.gd, parts.py), `ENGINES` (sound.gd; ginti `sound_test` mein), `TARGETS` (drive_test), `CARS` (run_all.sh).
 - `assets/*.glb`: Blender se export. Yahan se model edit nahi hote; model badalna ho to user ko batao kya chahiye.
 - Scene lagbhag khaali hai: sab kuch code se banta hai. Isi tareeqe par chalo.
 

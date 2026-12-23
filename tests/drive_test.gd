@@ -62,6 +62,8 @@ const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); with
 	"WRC RALLY": [3.4, 210.0],
 	"SAPPHIRE": [2.8, 270.0],
 	"RETRO GT": [3.6, 245.0],
+	"SHAHEEN V12": [2.6, 282.0],
+	"SULTAN W16": [2.4, 298.0],
 }
 
 # Measured on a flat asphalt pad high above the map, so hills and bends don't matter.
