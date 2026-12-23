@@ -579,6 +579,7 @@ func _build_touch_ui() -> void:
 		b.button_down.connect(func(): car.set(d[1] + "_override", d[2]))
 		b.button_up.connect(func(): car.set(d[1] + "_override", 0.0))
 		b.process_mode = Node.PROCESS_MODE_ALWAYS # let go on the pause screen: a button that misses it ignores the next press
+		b.visibility_changed.connect(b.notification.bind(Control.NOTIFICATION_FOCUS_EXIT)) # hidden while held it stays half pressed, and ignores the next press too
 		ui.add_child(b)
 
 	# CAM cycles chase -> high chase -> hood -> free orbit (car held still while orbiting).

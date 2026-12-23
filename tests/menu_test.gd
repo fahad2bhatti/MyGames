@@ -22,7 +22,7 @@ func _touch(b: Button, finger: int, down: bool) -> void:
 # A pedal or arrow held while the game pauses, and let go on the pause screen, must work at the first press afterwards.
 func _held_buttons(main: Node) -> void:
 	var at := {}
-	for b: Button in main.find_children("*", "Button", true, false):
+	for b: Button in main._hud.find_children("*", "Button", true, false) + main._pause_ui.find_children("*", "Button", true, false): # not the arrows of the menu
 		if b.text in ["GAS", "BRK", "REV", "\u25C0", "II", "RESUME"]:
 			at[b.text] = b
 			b.position = Vector2(150 + 180 * at.size(), 300) # headless lays them out for a 64 px window, on top of each other
