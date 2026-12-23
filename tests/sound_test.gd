@@ -17,22 +17,37 @@ func _run(main: Node) -> void:
 	for i in main.car.CARS.size():
 		var nm: String = main.car.spec_of(i).name
 		sfx.spec = sfx.ENGINES.get(nm, sfx.V10)
+		if sfx.spec.has("bands"):
+			for k in sfx.spec.bands.size():
+				for way in ["on", "off"]:
+					if not _joins(_samples(load("res://assets/sound/%s_%d_%s.wav" % [sfx.spec.file, k, way]))):
+						bad += 1
+						print("  FAIL ", nm, " recording ", k, " ", way, " has a jump at its join")
+			seen[str(sfx.spec)] = true
+			continue
 		for kind: Array in [[sfx.spec.ref, 1.0], [sfx.spec.ref, 0.4], [sfx.spec.idle * sfx.IDLE_REF, 0.7]]:
 			var d: PackedFloat32Array = sfx.engine_loop(kind[0], kind[1])
 			if not _joins(d):
 				bad += 1
 				print("  FAIL ", nm, " engine loop has a jump at its join")
 		seen[str(sfx.spec)] = true
-	if seen.size() != 6: # three F1 repaints share one
+	if seen.size() != 9: # three F1 repaints share one
 		bad += 1
-		print("  FAIL ", seen.size(), " different engines, expected 6")
+		print("  FAIL ", seen.size(), " different engines, expected 9")
 	sfx.spec = sfx.ENGINES.get(main.car.spec.name, sfx.V10)
+	for i in main.car.CARS.size(): # reading one frame too far killed the game on the phone
+		var other: Node = sfx.get_script().new()
+		main.car.spec = main.car.spec_of(i)
+		root.add_child(other)
+		other.setup(main.car, true)
+		for nm: String in other._loops:
+			var w: AudioStreamWAV = other._loops[nm].stream
+			if w.loop_end < 1000 or w.loop_end >= w.data.size() / 2:
+				bad += 1
+				print("  FAIL ", main.car.spec.name, " ", nm, " plays past its last frame")
+		other.free()
 	for nm: String in sfx._loops:
-		var bytes: PackedByteArray = sfx._loops[nm].stream.data
-		var d := PackedFloat32Array()
-		for k in bytes.size() / 2:
-			d.append(bytes.decode_s16(k * 2))
-		if not _joins(d):
+		if not _joins(_samples(sfx._loops[nm].stream)):
 			bad += 1
 			print("  FAIL ", nm, " loop has a jump at its join")
 	# rail contact flickering every frame must blend into one steady scrape
@@ -55,6 +70,13 @@ func _run(main: Node) -> void:
 	print("RESULT ", bad, " sound problems")
 	print("PASS" if bad == 0 else "FAIL")
 	quit()
+
+func _samples(w: AudioStreamWAV) -> PackedFloat32Array:
+	assert(w.format == AudioStreamWAV.FORMAT_16_BITS and not w.stereo) # what sound.gd counts on for the loop end
+	var d := PackedFloat32Array()
+	for k in w.data.size() / 2:
+		d.append(w.data.decode_s16(k * 2))
+	return d
 
 func _joins(d: PackedFloat32Array) -> bool:
 	var step := 0.0

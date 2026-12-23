@@ -1730,7 +1730,7 @@ func _selftest() -> void:
 	car.throttle_override = 0.0
 
 	# 7) audio + pause/restart
-	var snd_ok: bool = sfx._loops.engine_on.playing or sfx._loops.engine_off.playing
+	var snd_ok: bool = sfx._loops.keys().any(func(k: String) -> bool: return k.begins_with("engine") and sfx._loops[k].playing)
 	_set_paused(true)
 	var paused_ok := get_tree().paused and _pause_ui.visible
 	_restart()
