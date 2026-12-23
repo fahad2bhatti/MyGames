@@ -909,7 +909,7 @@ func _race_update(delta: float) -> void:
 		return
 	if car.gear != 0: # first gas or reverse; speed alone also came from the drop onto the sloping road at the start
 		_cp_run = true
-	if _cp_run:
+	if _cp_run and not _place(car.global_position): # no gates in the city or on the mountain: the clock waits there
 		_cp_t -= delta
 	var g := _trk[_target()]
 	if Vector2(car.global_position.x, car.global_position.z).distance_to(g) < GATE_HALF:

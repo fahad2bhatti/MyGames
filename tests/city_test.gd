@@ -37,6 +37,7 @@ func _run() -> void:
 		_lanes()
 		_lights()
 		await _rescue()
+		await _clock()
 	if part.is_empty() or "walls" in part:
 		await _posts()
 		await _walls()
@@ -46,6 +47,24 @@ func _run() -> void:
 		await _tour()
 	print("PASS" if ok else "FAIL")
 	quit()
+
+# Gate race: there are no gates in town, so the clock waits there and goes on back on the valley road.
+func _clock() -> void:
+	main.roam = false
+	main._restart()
+	for town: bool in [true, false]:
+		if town:
+			main._set_car(Vector3(city.MID.x - 73.0, city.Y + 0.5, city.MID.y), Vector2(0, 1), 0.0)
+		else:
+			main._place_car_at_road_start()
+		main._cp_t = 1.0
+		main._cp_run = true
+		main._cp_over = 0.0
+		for i in 90:
+			await physics_frame
+		_check("gate clock " + ("waits in town" if town else "runs on the valley road"), (main._place(car.global_position) != null) == town and (main._cp_over > 0.0) != town, "%.1f s left" % main._cp_t)
+	main.roam = true
+	main._restart()
 
 # Looking down on every link and street: the first thing hit is the road, at road height, and the drawn grass is below it.
 func _surface() -> void:
