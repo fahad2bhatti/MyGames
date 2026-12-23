@@ -57,6 +57,9 @@ func _listen() -> void:
 
 func close() -> void:
 	if _peer:
+		if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			_peer.host.flush() # what was said last still goes out
+		_heard.clear() # so that our own goodbye is not taken for a loss
 		_peer.close()
 		_peer = null
 	_heard.clear()

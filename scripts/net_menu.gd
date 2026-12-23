@@ -14,6 +14,8 @@ var _finder: Node        # asks for rooms while the page is open
 var _name: LineEdit
 var _status: Label
 var _title: Label
+var _map: Label
+var _map_btns: Array[Button] = [] # only the host has them
 var _grid: GridContainer
 var _car: Label
 var _note: Label
@@ -149,7 +151,19 @@ func _build_room() -> Control:
 	var s: Array = _menu._screen(Vector2(0.8, 0.5))
 	var col: BoxContainer = _menu._stack(true, 7)
 	s[1].add_child(col)
-	_title = _head(col, "LEAVE", "ROOM")[1]
+	var top: Array = _head(col, "LEAVE", "ROOM")
+	_title = top[1]
+	for step: int in [-1, 1]:
+		var b: Button = _menu._button("<" if step < 0 else ">", 18)
+		b.custom_minimum_size = Vector2(_menu._px(52), _menu._px(44))
+		b.pressed.connect(func(): Room.current.set_track(Room.current.track + step))
+		top[0].add_child(b)
+		_map_btns.append(b)
+	_map = _menu._label("", 18, _menu.AMBER)
+	_map.custom_minimum_size.x = _menu._px(210)
+	_map.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top[0].add_child(_map)
+	top[0].move_child(_map, _map_btns[1].get_index())
 	_grid = GridContainer.new()
 	_grid.columns = 2
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -184,12 +198,15 @@ func _build_room() -> Control:
 	return s[0]
 
 func _fill_room(r: Node) -> void:
-	var now := str(r.players, r.phase, r.me, Car.pick())
+	var now := str(r.players, r.phase, r.me, r.track, Car.pick())
 	if now == _seen:
 		return
 	_seen = now
 	_title.text = "ROOM %s    %d/%d" % [r.code, r.players.size(), Room.MAX]
 	_car.text = Car.CARS[Car.pick()].name
+	_map.text = "MAP: " + Room.Tracks.NAMES[r.track]
+	for b in _map_btns:
+		b.visible = r.hosting
 	for c in _grid.get_children():
 		c.queue_free()
 	var slots: Array = r.players.keys()

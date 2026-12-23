@@ -1,6 +1,7 @@
 extends SceneTree
 # One phone of a three-phone room; net_test.sh starts them.  Roles: host, far (guest over the bad network), near (guest that vanishes).
-# Race 1: all finish. Race 2: "near" sends junk and dies. Race 3: the host dies.
+# Race 1: "near" loses its connection for a moment, all finish. Race 2: "near" sends junk and dies, "far" is without a network for
+# 6.5 s. Race 3: the host dies.
 
 const Room := preload("res://scripts/room.gd")
 const Car := preload("res://scripts/car.gd")
@@ -60,16 +61,18 @@ func _through_gates() -> void:
 	var main := current_scene
 	pilot = false
 	while main.race._done == 0:
-		main._put_car(main._target(), 0.0, 0.0, 5.0)
+		main.race.put_car(main.race.gates[main._cp_next - 1], 0.0, 5.0)
 		await create_timer(0.15).timeout
 
 func _to_race(n: int) -> void:
 	await _wait("race %d" % n, func(): return Room.current.round_n == n and current_scene and current_scene.race and Room.current.go_at > 0)
 	_check(current_scene.race.ghosts.size() == Room.current.players.size() - 1, "race %d: %d other cars" % [n, current_scene.race.ghosts.size()])
+	_check(Room.current.track == n - 1 and current_scene.race.line[0].distance_to(current_scene.car.global_position) < 60.0, "race %d is on %s" % [n, Room.Tracks.NAMES[Room.current.track]])
 
 func _ready_up() -> void:
 	await create_timer(0.3).timeout
 	if role == "host":
+		Room.current.set_track(Room.current.round_n) # another map every race
 		await _wait("everyone ready", Room.current.can_start)
 		current_scene.menu.net_menu._process(0.0)
 		current_scene.menu.net_menu.start_btn.pressed.emit()
@@ -112,6 +115,12 @@ func _run() -> void:
 	pilot = true
 	await _wait("GO + 3 s", func(): return main.race.since_go() > 3000)
 	watch = role == "far"
+	if role == "near":
+		Room.current.net.close()
+		Room.current._gone(1)
+		_check(Room.current.away(), "connection lost")
+		await _wait("the way back into the race", func(): return not Room.current.away() and Room.current.why == "", 5.0)
+		_check(Room.current.phase == "race" and Room.current.me > 1 and main.race.since_go() > 3000, "back in the race after %d ms, same clock" % (main.race.since_go() - 3000))
 	await _wait("GO + 10 s", func(): return main.race.since_go() > 10000)
 	watch = false
 	if role == "far":
@@ -130,7 +139,7 @@ func _run() -> void:
 	main = current_scene
 	if role == "near":
 		for junk in [PackedByteArray([1]), PackedByteArray([28, 0, 0, 0, 255, 255, 255, 127]), var_to_bytes(["done", "x"]), var_to_bytes([]), var_to_bytes(["hi"]),
-				var_to_bytes(["room", 1, 2, 3, 4, {}, []]), var_to_bytes(["car", 999]), var_to_bytes(["done", -5]), var_to_bytes({}), var_to_bytes(["pong", null])]:
+				var_to_bytes(["room", 1, 2, 3, 4, {}, []]), var_to_bytes(["car", 999]), var_to_bytes(["done", -5]), var_to_bytes({}), var_to_bytes(["me", 1]), var_to_bytes(["me", 1 << 40, -5, 9, 9, 2, -1, 1 << 50]), var_to_bytes(["me", "a", 0, 0, 0, 0, 0, 0])]:
 			Room.current.net.send(1, junk)
 		var bad := PackedByteArray()
 		bad.resize(33)
@@ -141,10 +150,17 @@ func _run() -> void:
 		await create_timer(0.2).timeout
 		OS.kill(OS.get_process_id())
 	await _wait("GO + 2 s", func(): return main.race.since_go() > 2000)
+	if role == "far":
+		var u := PacketPeerUDP.new()
+		u.connect_to_host("127.0.0.1", 24560)
+		u.put_packet("DARK".to_ascii_buffer())
+		await _wait("the silence to be noticed", func(): return Room.current.away(), 8.0)
+		await _wait("the way back into the race", func(): return not Room.current.away() and Room.current.why == "", 9.0)
+		print("  ok   no network for 6.5 s: back at GO + %d ms" % main.race.since_go())
 	await _through_gates()
 	await _wait("results without NEAR", func(): return Room.current.phase == "lobby", 20.0)
 	res = Room.current.results
-	_check(res.size() == 3 and res[2][1] == "NEAR" and res[2][2] == 0 and Room.current.players.size() == 2, "a phone that vanished: %s" % str(res))
+	_check(res.size() == 3 and res[2][1] == "NEAR" and res[2][2] == 0 and res[1][2] > 0 and Room.current.players.size() == 2, "a phone that vanished: %s" % str(res))
 	main.menu.open("room")
 
 	await _ready_up()

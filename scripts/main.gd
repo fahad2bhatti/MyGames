@@ -897,6 +897,9 @@ func _target() -> int: # road sample of the next gate, or of the delivery
 	return story.drop if story and story.drop >= 0 else (_cp_next * CP_STEP) % _trk.size()
 
 func _move_gate() -> void:
+	if race:
+		race.place_gate(_gate)
+		return
 	var i := _target()
 	var t := _tangent(i)
 	_gate.visible = not roam

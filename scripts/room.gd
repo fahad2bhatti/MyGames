@@ -1,17 +1,25 @@
 extends Node
 # One multiplayer room: who is in it, ready, start, results. The host decides, guests get a copy. Sits on the tree root, because
 # starting a race reloads the scene.
+# It mends itself: nothing is said only once. Host and guests send all they know, numbered, TELL times a second, so whatever
+# gets lost the next one puts right; a phone that loses the host calls again and gets its place back by its token.
 
 const Net := preload("res://scripts/net.gd")
 const Car := preload("res://scripts/car.gd")
+const Tracks := preload("res://scripts/net_tracks.gd")
 
-const VERSION := 2       # raise when messages or the race change: only equal versions play together
+const VERSION := 4       # raise when messages or the race change: only equal versions play together
 const MAX := 8
 const NAME_MAX := 12
 const LOAD_TIME := 60000 # ms a phone may take to load the map
 const LAST_CALL := 60000 # ms the others get after the first finish
 const COUNTDOWN := 4000  # ms from everyone loaded to GO
+const RACE_MAX := 600000 # ms: a race that nobody finishes ends too
+const TELL := 4          # a second
 const QUIET := 10000     # ms of silence that ends a phone's race...
+const QUIET_HOST := 5000 # ...that make a guest call the host again...
+const RETRY := 8000      # ...for so long, once every...
+const RETRY_EVERY := 2500
 const QUIET_IDLE := 60000 # ...and in the room or loading, when the whole game stands still
 const NAME_FILE := "user://name.cfg"
 const LETTERS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -28,6 +36,7 @@ var phase := "lobby"     # "lobby", "load", "race"
 var players := {}        # slot -> {name, car, ready, racing, loaded, gone, time}; time in ms, 0 = not finished
 var results: Array = []  # [slot, name, ms] in finishing order, 0 ms = did not finish
 var round_n := 0         # races started
+var track := 0           # of Tracks.NAMES, the host picks it
 var go_at := 0           # our clock at GO, 0 = not known yet
 var entered := 0         # the last race whose map we loaded (net_menu.gd)
 var why := ""            # set when the room is over for us
@@ -35,6 +44,20 @@ var _name := ""
 var _car := 0
 var _slots := {}         # host: peer -> slot
 var _rtt := {}           # host: peer -> quickest round trip, ms
+var _token := randi()    # guest: proves to the host that it is us again
+var _tokens := {}        # host: slot -> token
+var _seq := 0            # number of our last message
+var _heard := {}         # peer -> number of its last message: an older one that comes late is dropped
+var _ready_for := 0      # guest: the race we are ready for, the one we have loaded, and our time in _done_in
+var _loaded := 0
+var _done_in := 0
+var _done_ms := 0
+var _host_t := 0         # guest: the host's clock in its last message, and ours when it came
+var _host_at := 0
+var _address := ""
+var _port := 0
+var _lost := 0           # guest: our clock when the host went silent, 0 = connected
+var _tried := 0
 var _until := 0          # host: end of the wait for loading, or of the race
 var _fresh := {}         # host: states to pass on
 var _ticks := 0
@@ -47,7 +70,7 @@ static func enter(tree: SceneTree) -> Node:
 
 static func drop() -> void:
 	if current:
-		current.net.close()
+		current.leave()
 		current.queue_free()
 		current = null
 
@@ -87,20 +110,46 @@ func start_host(player_name: String, car: int) -> bool:
 func join(address: String, player_name: String, car: int, port := Net.PORT) -> bool:
 	_name = player_name
 	_car = car
+	_address = address
+	_port = port
 	return net.join(address, port)
 
 func set_ready(on: bool) -> void:
-	_ask(["ready", on])
+	_ready_for = round_n + 1 if on else 0
+	_tell()
 
 func set_car(i: int) -> void:
 	_car = i
-	_ask(["car", i])
+	if hosting:
+		players[1].car = i
+	_tell()
+
+func set_track(i: int) -> void:
+	if hosting and phase == "lobby":
+		track = posmod(i, Tracks.NAMES.size())
+		_tell()
 
 func loaded() -> void:
-	_ask(["loaded"])
+	_loaded = round_n
+	if hosting:
+		players[1].loaded = true
+	_tell()
 
 func finished(ms: int) -> void:
-	_ask(["done", ms])
+	_done_in = round_n
+	_done_ms = ms
+	if hosting:
+		_finish(1, ms)
+	_tell()
+
+func leave() -> void:
+	if hosting:
+		for peer in _slots:
+			net.send(peer, var_to_bytes(["no", "The host left"]))
+	net.close()
+
+func away() -> bool: # the host is not answering, we are calling it
+	return _lost > 0
 
 func can_start() -> bool:
 	return hosting and phase == "lobby" and players.size() > 1 and players.keys().all(func(s): return s == 1 or players[s].ready)
@@ -122,81 +171,132 @@ func send_state(data: PackedByteArray) -> void:
 	else:
 		net.send(1, data, false)
 
+# ---------------- Both ways, again and again ----------------
+func _tell() -> void:
+	net.patience((QUIET if hosting else QUIET_HOST) if phase == "race" else QUIET_IDLE)
+	_seq += 1
+	var now := Time.get_ticks_msec()
+	if not hosting:
+		if me:
+			net.send(1, var_to_bytes(["me", _seq, _car, _ready_for, _loaded, _done_in, _done_ms, _host_t + now - _host_at]), false)
+		return
+	var list := []
+	for s in players:
+		var p: Dictionary = players[s]
+		list.append([s, p.name, p.car, int(p.ready) | int(p.racing) << 1 | int(p.loaded) << 2 | int(p.gone) << 3, p.time])
+	for peer in _slots:
+		var to_go: int = go_at - now - mini(_rtt.get(peer, 0), 1000) / 2 if phase == "race" else 0
+		net.send(peer, var_to_bytes(["room", _seq, now, _slots[peer], code, phase, round_n, track, to_go, list, results]), false)
+
+func _physics_process(_delta: float) -> void:
+	_ticks += 1
+	if _ticks % (Engine.physics_ticks_per_second / TELL) == 0:
+		_tell()
+	if hosting:
+		_lead()
+	elif _lost:
+		_call_again()
+
+func _call_again() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _lost > RETRY:
+		why = "The host left"
+	elif now - _tried > RETRY_EVERY:
+		_tried = now
+		net.close()
+		_heard.clear()
+		net.join(_address, _port)
+
+func _came(_peer: int) -> void:
+	if not hosting:
+		net.send(1, var_to_bytes(["hi", VERSION, _name, _car, _token]))
+
 # ---------------- Host ----------------
 func _player(n: Variant, car: Variant) -> Dictionary:
 	return {name = clean(n), car = clampi(int(car), 0, Car.CARS.size() - 1), ready = false, racing = false, loaded = false, gone = false, time = 0}
 
-func _ask(m: Array) -> void: # a wish of mine: the host's own goes the same way as a guest's
-	if hosting:
-		_wish(1, m)
-	elif me:
-		net.send(1, var_to_bytes(m))
-
-func _wish(slot: int, m: Array) -> void:
-	var p: Dictionary = players[slot]
-	match m:
-		["ready", var on] when on is bool and phase == "lobby":
-			p.ready = on
-		["car", var i] when i is int and phase == "lobby":
-			p.car = clampi(i, 0, Car.CARS.size() - 1)
-		["loaded"] when phase == "load":
-			p.loaded = true
-		["done", var ms] when ms is int and phase == "race" and p.racing and p.time == 0 and ms > 0 and ms < Time.get_ticks_msec() - go_at + 3000:
-			if players.values().all(func(o): return o.time == 0):
-				_until = Time.get_ticks_msec() + LAST_CALL
-			p.time = ms
-		_:
-			return
-	_tell()
-
-func _tell() -> void:
-	net.patience(QUIET if phase == "race" else QUIET_IDLE)
-	for peer in _slots:
-		net.send(peer, var_to_bytes(["room", _slots[peer], code, phase, round_n, players, results]))
-
-func _came(peer: int) -> void:
-	if not hosting:
-		net.send(1, var_to_bytes(["hi", VERSION, _name, _car]))
-
 func _gone(peer: int) -> void:
 	if not hosting:
-		if why == "":
-			why = "The host left" if me else "Could not connect"
+		if why == "" and me == 0:
+			why = "Could not connect"
+		elif _lost == 0:
+			_lost = Time.get_ticks_msec()
 		return
 	var slot: int = _slots.get(peer, 0)
-	_slots.erase(peer)
-	_rtt.erase(peer)
+	_forget(peer)
 	if slot == 0:
 		return
 	if phase == "lobby":
 		players.erase(slot)
+		_tokens.erase(slot)
 	else:
 		players[slot].gone = true
 	_tell()
 
+func _forget(peer: int) -> void:
+	_slots.erase(peer)
+	_rtt.erase(peer)
+	_heard.erase(peer)
+
 func _greet(peer: int, m: Array) -> void:
 	var no := ""
-	if m.size() != 4 or m[0] != "hi" or not (m[1] is int and m[2] is String and m[3] is int) or m[1] != VERSION:
+	var again = null # the slot it had
+	if m.size() != 5 or m[0] != "hi" or not (m[1] is int and m[2] is String and m[3] is int and m[4] is int) or m[1] != VERSION:
 		no = "Update the game on both phones"
-	elif phase != "lobby":
-		no = "A race is running, try again soon"
-	elif players.size() >= MAX:
-		no = "The room is full"
+	else:
+		again = _tokens.find_key(m[4])
+		if again == null and phase != "lobby":
+			no = "A race is running, try again soon"
+		elif again == null and players.size() >= MAX:
+			no = "The room is full"
 	if no != "":
 		net.send(peer, var_to_bytes(["no", no]))
 		net.kick(peer)
 		return
-	for s in range(2, MAX + 1):
-		if not players.has(s):
-			_slots[peer] = s
-			players[s] = _player(m[2], m[3])
-			break
+	if again != null:
+		var old = _slots.find_key(again)
+		if old != null: # we had not noticed yet that it was away
+			_forget(old)
+			net.kick(old)
+		_slots[peer] = again
+		players[again].gone = false
+	else:
+		for s in range(2, MAX + 1):
+			if not players.has(s):
+				_slots[peer] = s
+				_tokens[s] = m[4]
+				players[s] = _player(m[2], m[3])
+				break
 	_tell()
 
-func _physics_process(_delta: float) -> void:
-	if not hosting:
+# A guest's own account of itself.
+func _hear(peer: int, slot: int, m: Array) -> void:
+	if m.size() != 8 or m[0] != "me" or not m.slice(1).all(func(v): return v is int) or m[1] <= _heard.get(peer, 0):
 		return
-	_ticks += 1
+	_heard[peer] = m[1]
+	var now := Time.get_ticks_msec()
+	if m[7] > 0 and m[7] <= now: # our own clock, back again with the time it lay there added
+		_rtt[peer] = mini(now - m[7], _rtt.get(peer, 100000))
+	var p: Dictionary = players[slot]
+	var was := str(p)
+	if phase == "lobby":
+		p.car = clampi(m[2], 0, Car.CARS.size() - 1)
+		p.ready = m[3] == round_n + 1
+	elif phase == "load" and m[4] == round_n:
+		p.loaded = true
+	elif phase == "race" and m[5] == round_n:
+		_finish(slot, m[6])
+	if str(p) != was:
+		_tell()
+
+func _finish(slot: int, ms: int) -> void:
+	var p: Dictionary = players[slot]
+	var now := Time.get_ticks_msec()
+	if phase == "race" and p.racing and p.time == 0 and ms > 0 and ms < now - go_at + 3000:
+		p.time = ms
+		_until = mini(_until, now + LAST_CALL)
+
+func _lead() -> void:
 	if _ticks % 3 == 0 and not _fresh.is_empty(): # 20 a second
 		var b := PackedByteArray([0])
 		for s in _fresh:
@@ -205,21 +305,16 @@ func _physics_process(_delta: float) -> void:
 		_fresh.clear()
 		for peer in _slots:
 			net.send(peer, b, false)
-	if _ticks % 30 == 0:
-		for peer in _slots:
-			net.send(peer, var_to_bytes(["ping", Time.get_ticks_msec()]))
 	var now := Time.get_ticks_msec()
 	var here := players.values().filter(func(p): return p.racing and not p.gone)
 	if phase == "load" and (here.all(func(p): return p.loaded) or (now > _until and players[1].loaded)):
-		for p in here:
-			p.racing = p.loaded
+		for p in players.values():
+			p.racing = p.racing and p.loaded
 		phase = "race"
 		go_at = now + COUNTDOWN
-		_until = 0
+		_until = go_at + RACE_MAX
 		_tell()
-		for peer in _slots:
-			net.send(peer, var_to_bytes(["go", COUNTDOWN - mini(_rtt.get(peer, 0), 1000) / 2]))
-	elif phase == "race" and (here.all(func(p): return p.time > 0) or (_until and now > _until)):
+	elif phase == "race" and (here.all(func(p): return p.time > 0) or now > _until):
 		var order := players.keys().filter(func(s): return players[s].racing)
 		order.sort_custom(func(a, b): return (players[a].time if players[a].time else INF) < (players[b].time if players[b].time else INF))
 		results = order.map(func(s): return [s, players[s].name, players[s].time])
@@ -227,6 +322,7 @@ func _physics_process(_delta: float) -> void:
 		for s in players.keys():
 			if players[s].gone:
 				players.erase(s)
+				_tokens.erase(s)
 			else:
 				players[s].merge({ready = false, racing = false}, true)
 		_tell()
@@ -250,42 +346,42 @@ func _got(peer: int, data: PackedByteArray) -> void:
 	if hosting:
 		if slot == 0:
 			_greet(peer, m)
-		elif m[0] == "pong" and m.size() == 2 and m[1] is int:
-			_rtt[peer] = clampi(Time.get_ticks_msec() - m[1], 0, _rtt.get(peer, 100000))
 		else:
-			_wish(slot, m)
+			_hear(peer, slot, m)
 		return
 	match m:
-		["ping", var t]:
-			net.send(1, var_to_bytes(["pong", t]))
 		["no", var reason] when reason is String:
 			why = reason.left(60)
-		["go", var wait] when wait is int:
-			go_at = Time.get_ticks_msec() + clampi(wait, 0, COUNTDOWN)
-		["room", var slot_n, var c, var ph, var n, var ps, var res] when slot_n is int and c is String and ph in ["lobby", "load", "race"] and n is int and ps is Dictionary and res is Array:
-			_copy(slot_n, c, ph, n, ps, res)
+		["room", var n, var t, var slot_n, var c, var ph, var rn, var tr, var to_go, var ps, var res] when [n, t, slot_n, rn, tr, to_go].all(func(v): return v is int) and c is String and ph in ["lobby", "load", "race"] and ps is Array and res is Array:
+			if n > _heard.get(1, 0) and tr >= 0 and tr < Tracks.NAMES.size() and _copy(slot_n, c, ph, rn, ps, res):
+				_heard[1] = n
+				_host_t = t
+				_host_at = Time.get_ticks_msec()
+				_lost = 0
+				track = tr
+				if ph == "race": # a late packet can only put GO later, so the earliest is the best
+					var at := _host_at + clampi(to_go, -RACE_MAX * 2, COUNTDOWN)
+					go_at = at if go_at == 0 else mini(go_at, at)
 
-func _copy(slot: int, c: String, ph: String, n: int, ps: Dictionary, res: Array) -> void:
-	var mine := {}
-	for s in ps:
-		var p = ps[s]
-		if not (s is int and s >= 1 and s <= MAX and p is Dictionary and p.get("car") is int and p.get("time") is int):
-			return
-		mine[s] = _player(p.get("name"), p.car)
-		for k in ["ready", "racing", "loaded", "gone"]:
-			mine[s][k] = p.get(k) == true
-		mine[s].time = maxi(p.time, 0)
+func _copy(slot: int, c: String, ph: String, n: int, ps: Array, res: Array) -> bool:
+	var theirs := {}
+	for p in ps:
+		if not (p is Array and p.size() == 5 and p[0] is int and p[0] >= 1 and p[0] <= MAX and p[2] is int and p[3] is int and p[4] is int):
+			return false
+		theirs[p[0]] = _player(p[1], p[2])
+		theirs[p[0]].merge({ready = p[3] & 1 > 0, racing = p[3] & 2 > 0, loaded = p[3] & 4 > 0, gone = p[3] & 8 > 0, time = maxi(p[4], 0)}, true)
 	for r in res:
 		if not (r is Array and r.size() == 3 and r[0] is int and r[2] is int):
-			return
-	if not mine.has(slot):
-		return
+			return false
+	if not theirs.has(slot):
+		return false
 	me = slot
 	code = c.left(5)
-	if ph == "load":
+	if ph == "load" or n != round_n:
 		go_at = 0
 	phase = ph
 	round_n = n
-	players = mine
+	players = theirs
 	results = res.slice(0, MAX).map(func(r): return [r[0], clean(r[1]), r[2]])
-	net.patience(QUIET if phase == "race" else QUIET_IDLE)
+	net.patience(QUIET_HOST if phase == "race" else QUIET_IDLE)
+	return true

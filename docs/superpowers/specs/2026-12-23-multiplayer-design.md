@@ -57,7 +57,9 @@ Is liye ek hi room mein kuch log hotspot se aur kuch online ho sakte hain.
 ## Data
 - Har phone sirf apni car ki physics chalata hai. Bhejta hai: waqt, jagah, rukh, raftaar, steer, brake, gate (taqreeban 20-30 byte).
 - Host sab ki halat ek packet mein jor kar har guest ko bhejta hai. Local 20 dafa/s, online 10 dafa/s.
-- Lobby, start, gate aur finish pakke (reliable) paighaam hain. Car ki halat local par unreliable hai; purana packet phenk diya jata hai.
+- Koi baat sirf ek dafa nahi kahi jati: host aur har guest apni poori halat number ke saath second mein 4 dafa bhejta hai (unreliable). Gum hua paigham agla wala theek kar deta hai; purana number phenk diya jata hai. (Reliable paighaam map load ke baad kai second atak jate the aur GO nahi pohanchta tha.)
+- Khud theek hona: host 5 s chup ho to guest 8 s tak dobara jurta hai aur token se apni jagah wapas leta hai. Car raste se 80 m door 6 s, gas ke bawajood ruki 4 s, ya ulti 2 s rahe to raste par wapas. Gate raste par aage barhne se ginta hai, is liye atakne se gate nahi chhutta. Race 10 minute mein khatam ho jati hai.
+- Khud theek nahi hota: host ka phone band ho jaye to race khatam (host badalna nahi banaya).
 - Doosri car thora peeche dikhti hai (local 0.12 s, online 0.25 s) taake do maloom jaghon ke beech smooth chale. Packet na aaye to 0.25 s tak andaze se, phir ruk jati hai.
 - GO ka waqt ping se milaya jata hai. Finish ka waqt har phone GO se khud naapta hai; host tarteeb banata hai.
 

@@ -92,6 +92,18 @@ func _run() -> void:
 		if not screen.encloses(c.get_global_rect()):
 			cut += 1
 	_check(menu.page == "room" and cut == 0 and menu.net_menu._grid.get_child_count() == 8, "a full room fits the screen")
+	var maps := [menu.net_menu._map.text]
+	for i in 3:
+		menu.net_menu._map_btns[1].pressed.emit()
+		await _frames(2)
+		maps.append(menu.net_menu._map.text)
+	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: MOUNTAIN PEAK", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
+	room.hosting = false
+	menu.net_menu.show_page("room") # as when a guest comes in
+	menu.net_menu._map_btns[0].pressed.emit()
+	await _frames(2)
+	_check(room.track == 0 and not menu.net_menu._map_btns[0].visible, "a guest only sees it")
+	room.hosting = true
 	menu._back()
 	_check(menu.page == "mp" and menu.Room.current == null, "back in the room leaves it")
 	menu._back()
