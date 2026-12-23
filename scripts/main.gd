@@ -66,7 +66,7 @@ var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
 var city: Node3D            # valley map only
-var mountain: Node3D # the road over JUNOON TOP
+var mountain: Node3D # the road over FALCON PASS
 var roam := false          # free drive: starts in the city, no gates and no clock (set by menu.gd)
 var score := 0            # close passes of the traffic this run
 var _close_label: Label
@@ -136,7 +136,7 @@ func _ready() -> void:
 
 	cam.fov = 65.0
 	cam.near = 0.1
-	cam.far = 5000.0 if open_world else 1400.0 # from JUNOON TOP to the mountains at the far end
+	cam.far = 5000.0 if open_world else 1400.0 # from FALCON PASS to the mountains at the far end
 	add_child(cam)
 
 	_build_touch_ui()
@@ -1521,7 +1521,7 @@ func _build_track() -> void:
 		Gfx.style(world, true)
 		for mi: MeshInstance3D in world.find_children("*", "MeshInstance3D", true, false):
 			if mi.visibility_range_end == 0.0:
-				mi.visibility_range_end = 2600.0 # from the city the mountains hide the valley; JUNOON PEAK looks down on it
+				mi.visibility_range_end = 2600.0 # from the city the mountains hide the valley; FALCON PEAK looks down on it
 		_ring_mat = Gfx.build_backdrop(self)
 		_build_world_details()
 		_build_signs()

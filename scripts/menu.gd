@@ -316,7 +316,7 @@ func _build_start() -> Control:
 	var s := _screen(Vector2(0.5, 0.58))
 	var col := _stack(true, 6)
 	s[1].add_child(col)
-	for d: Array in [["JUNOON ROAD", 62, TEXT], ["NOORABAD VALLEY", 18, AMBER]]:
+	for d: Array in [["JUNOON ROAD", 62, TEXT], ["LARKHAVEN VALLEY", 18, AMBER]]:
 		var l := _label(d[0], d[1], d[2])
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(l)
@@ -354,7 +354,7 @@ func _build_menu() -> Control:
 
 	# left: modes. Settings is plan step 2.3, multiplayer is phase 6.
 	row.add_child(columns[0])
-	var free := _card("SINGLE PLAYER", "Free drive · Noorabad city")
+	var free := _card("SINGLE PLAYER", "Free drive · Larkhaven city")
 	_free_btn = free[0]
 	_free_btn.pressed.connect(_drive.bind(""))
 	columns[0].add_child(_free_btn)

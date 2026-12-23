@@ -9,7 +9,7 @@ const JOBS := [ # dist: m from the start (the road is a 5.3 km ring: at most 4.7
 	{"name": "Glassware", "dist": 2000.0, "time": 80.0, "frail": 1.3, "text": "Tea glasses for the lake hotel. They break easily, so keep away from the trucks."},
 	{"name": "Medicine", "dist": 2900.0, "time": 105.0, "frail": 1.0, "text": "The clinic is waiting for this box. There is little time to spare."},
 	{"name": "Wedding cake", "dist": 3800.0, "time": 140.0, "frail": 2.0, "text": "Three floors of cream. One hard knock and there is no cake."},
-	{"name": "Race engine", "dist": 4600.0, "time": 160.0, "frail": 1.0, "text": "Ustad Rafiq needs this engine today. It is a long way, so keep the speed up."},
+	{"name": "Race engine", "dist": 4600.0, "time": 160.0, "frail": 1.0, "text": "Old Rafiq needs this engine today. It is a long way, so keep the speed up."},
 ]
 
 var job := 0

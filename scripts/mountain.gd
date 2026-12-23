@@ -1,5 +1,5 @@
 extends Node3D
-# JUNOON TOP, the old road over the mountains. The way up leaves the highway south of the tunnel and climbs in hairpins; just
+# FALCON PASS, the old road over the mountains. The way up leaves the highway south of the tunnel and climbs in hairpins; just
 # before the top a trail, dirt and stones, forks off to the peak. The road itself goes on over the top and comes down to the
 # highway north of the tunnel, exit only. The lines of both and the hills under them are in mountain_data.gd. Metres (s) count
 # along the road from its north end; the trail's start at TRAIL.
@@ -925,9 +925,9 @@ func _signs() -> void:
 			if k == 0 and way > 0.0:
 				continue # no way up there, and the other one is behind the car
 			var s := ends[k] - 90.0 * way
-			var text := "JUNOON TOP\nAFTER THE TUNNEL" if k == 0 else ("<< JUNOON TOP\n%.1f km" if way > 0.0 else "JUNOON TOP >>\n%.1f km") % ((length - top) / 1000.0)
+			var text := "FALCON PASS\nAFTER THE TUNNEL" if k == 0 else ("<< FALCON PASS\n%.1f km" if way > 0.0 else "FALCON PASS >>\n%.1f km") % ((length - top) / 1000.0)
 			_sign(c.point(hw, s, -14.2 * way) + Vector3.DOWN * 0.8, -c.dir_at(hw, s) * way, text, Vector2(5.2, 1.9), 2.6)
-		_sign(c.point(hw, ends[k], -14.2) + Vector3.DOWN * 0.8, _left_of_highway(ends[k]), "<< NOORABAD     TUNNEL >>" if k == 0 else "<< TUNNEL     VALLEY >>", Vector2(8.0, 1.5), 1.8)
+		_sign(c.point(hw, ends[k], -14.2) + Vector3.DOWN * 0.8, _left_of_highway(ends[k]), "<< LARKHAVEN     TUNNEL >>" if k == 0 else "<< TUNNEL     VALLEY >>", Vector2(8.0, 1.5), 1.8)
 	# on the way up: how far to the top, on the right-hand side
 	for d in range(500, int(length - top) - 60, 500):
 		_beside(top + d, -1.0, "TOP\n%.1f km" % (d / 1000.0), Vector2(1.5, 1.1))
@@ -935,9 +935,9 @@ func _signs() -> void:
 	# the trail: a board from either side of the fork, one at its mouth, and how far to the peak
 	var brown := Color(0.24, 0.13, 0.05)
 	var far := (peak_s - TRAIL) / 1000.0
-	_beside(fork + 42.0, -1.0, "<< PEAK, OFF-ROAD %.1f km\nCAR PARK, NOORABAD >>" % far, Vector2(5.0, 1.5), brown)
+	_beside(fork + 42.0, -1.0, "<< PEAK, OFF-ROAD %.1f km\nCAR PARK, LARKHAVEN >>" % far, Vector2(5.0, 1.5), brown)
 	_beside(fork - 42.0, 1.0, "PEAK >>\nOFF-ROAD %.1f km" % far, Vector2(3.2, 1.4), brown)
-	_beside(TRAIL + 28.0, 1.0, "JUNOON PEAK  %d m\nOFF-ROAD, SLOW" % roundi(pts[-1].y), Vector2(3.6, 1.4), brown)
+	_beside(TRAIL + 28.0, 1.0, "FALCON PEAK  %d m\nOFF-ROAD, SLOW" % roundi(pts[-1].y), Vector2(3.6, 1.4), brown)
 	for d in [1000, 500]:
 		_beside(peak_s - d, 1.0, "PEAK\n%.1f km" % (d / 1000.0), Vector2(1.5, 1.1), brown)
 	for way: float in [1.0, -1.0]:
@@ -965,7 +965,7 @@ func _no_entry() -> void:
 	body.transform = at
 
 func _name() -> String:
-	return "JUNOON TOP\n%d m" % roundi(pts[Data.TOP].y)
+	return "FALCON PASS\n%d m" % roundi(pts[Data.TOP].y)
 
 func _left_of_highway(s: float) -> Vector2:
 	var f: Vector2 = _main.city.dir_at(_main.city.links[0], s)
@@ -1025,7 +1025,7 @@ func _build_top() -> void:
 	var board: Transform3D = here.call(1.0, 21.6)
 	_sign(board.origin, Vector2(board.basis.z.x, board.basis.z.z), _name(), Vector2(8.0, 2.6), 1.3, Color(0.10, 0.20, 0.34))
 	var name_board := hut * Vector3(0, 2.75, 2.5)
-	_sign(name_board, Vector2(hut.basis.z.x, hut.basis.z.z), "PAHARI CHAI", Vector2(3.6, 0.7), 0.0, Color(0.95, 0.80, 0.20), Color(0.55, 0.08, 0.05))
+	_sign(name_board, Vector2(hut.basis.z.x, hut.basis.z.z), "MOUNTAIN TEA", Vector2(3.6, 0.7), 0.0, Color(0.95, 0.80, 0.20), Color(0.55, 0.08, 0.05))
 	var lamp := OmniLight3D.new()
 	lamp.position = hut * Vector3(0, 2.3, 1.0)
 	lamp.light_color = Color(1.0, 0.75, 0.45)
@@ -1060,7 +1060,7 @@ func _build_peak() -> void:
 		for l: float in [-0.75, 0.75]:
 			_box(out, seat * Transform3D(Basis.IDENTITY, Vector3(l, 0.1, 0)), Vector3(0.1, 0.7, 0.36), Color(0.42, 0.27, 0.14))
 	_surface(out, _paint, "JunoonTopPeak").visibility_range_end = 900.0
-	_sign(point(s, ROUND + 1.0), -ahead, "JUNOON PEAK\n%d m" % roundi(pts[-1].y), Vector2(6.0, 2.2), 1.2, Color(0.10, 0.20, 0.34))
+	_sign(point(s, ROUND + 1.0), -ahead, "FALCON PEAK\n%d m" % roundi(pts[-1].y), Vector2(6.0, 2.2), 1.2, Color(0.10, 0.20, 0.34))
 
 func set_headlights(on: bool) -> void: # called by weather.gd
 	for l in _lamps:

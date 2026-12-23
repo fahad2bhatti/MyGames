@@ -12,8 +12,8 @@ const FRUIT := [Color(0.80, 0.36, 0.05), Color(0.55, 0.08, 0.06), Color(0.80, 0.
 const MAST := 8.2 # height of the street lamp on a traffic light
 const ARM := 8.45      # height of the wires on a power pole...
 const WIRES := [-0.8, -0.35, 0.35, 0.8] # ...and where they hang on its arm
-const COLUMNS := ["KOHSAR ROAD", "BAZAAR STREET", "MASJID ROAD", "CIRCULAR ROAD", "SHAHRAH-E-NOOR", "GARDEN ROAD", "LAKE ROAD", "MILL ROAD"] # names of the streets...
-const ROWS := ["UPPER MALL", "CANAL ROAD", "SCHOOL ROAD", "MAIN BOULEVARD", "MARKET STREET", "STATION ROAD", "RING ROAD"] # ...from west to east and from north to south
+const COLUMNS := ["WILLOW ROAD", "MARKET STREET", "CRESCENT ROAD", "KING STREET", "GRAND AVENUE", "GARDEN ROAD", "LAKESIDE DRIVE", "FOUNDRY ROAD"] # names of the streets...
+const ROWS := ["HILLCREST ROAD", "CANAL ROAD", "MAPLE ROAD", "SKYWAY BOULEVARD", "LANTERN STREET", "STATION ROAD", "SOUTHGATE ROAD"] # ...from west to east and from north to south
 
 static func model(kind: String, signs: Signs) -> ArrayMesh:
 	var g := Kit.Geo.new()
@@ -224,7 +224,7 @@ static func _stop(g: Kit.Geo, text: Kit.Geo, signs: Signs) -> void: # bus shelte
 	for o: float in [1.0, -1.0]: # what it says over the seats, and behind them
 		_write(text, signs, "BUS STOP", Vector3(0, 2.56, 1.66 if o > 0.0 else -0.11), Vector3(0, 0, o), 1.6, 0.13, Signs.WHITE)
 	text.paint(CREAM)
-	_write(text, signs, "NOOR CHAI", Vector3(0.0, 1.45, 0.08), Vector3.BACK, 2.6, 0.55, Signs.RED)
+	_write(text, signs, "LARK TEA", Vector3(0.0, 1.45, 0.08), Vector3.BACK, 2.6, 0.55, Signs.RED)
 
 static func _crate(g: Kit.Geo, at: Vector3, fruit: Color) -> void:
 	g.paint(WOOD * 1.25, 0.7)
