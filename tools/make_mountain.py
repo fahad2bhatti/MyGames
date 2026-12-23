@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lays out the road over JUNOON TOP and the trail to the peak, shapes the mountain under them, and writes scripts/mountain_data.gd.
+"""Lays out the road over FALCON PASS and the trail to the peak, shapes the mountain under them, and writes scripts/mountain_data.gd.
 
     python3 tools/make_mountain.py [picture.png]        needs numpy (and Pillow for the picture)
 

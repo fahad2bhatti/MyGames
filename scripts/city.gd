@@ -1,5 +1,5 @@
 extends Node3D
-# Noorabad, the city on the northern plain, and the road to it: a four-lane highway runs from it through a tunnel under the
+# Larkhaven, the city on the northern plain, and the road to it: a four-lane highway runs from it through a tunnel under the
 # mountains to the ring road in the valley. This file has the land, the highway and the answers for main.gd (where() and
 # guard(), so the car can leave the ring); the streets are in city_roads.gd, laid out by the plan in city_plan.gd.
 # LINKS sets the highway; _new_land() makes the ground north of the Blender map.
@@ -343,7 +343,7 @@ func draw_land(world: Node, mat: Material) -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = "NorthLand%d" % part
 		mi.mesh = mesh
-		mi.visibility_range_end = 3300.0 # all of it from JUNOON PEAK
+		mi.visibility_range_end = 3300.0 # all of it from FALCON PEAK
 		world.add_child(mi)
 
 # ---------------- Clearing what stood here ----------------
@@ -624,7 +624,7 @@ func _link_road(k: int, asphalt: Material, gravel: Material) -> void:
 
 	# City gate, signs over the highway, and a board on the mountain road from each direction.
 	var green := Color(0.05, 0.28, 0.16)
-	for g: Array in [[l.length - 14.0, 0.0, "NOORABAD", 1.0], [l.length - 14.0, 0.0, "MOUNTAIN ROAD", -1.0], [130.0, -5.4, "NOORABAD  %.1f km" % ((l.length - 130.0) / 1000.0), 1.0],
+	for g: Array in [[l.length - 14.0, 0.0, "LARKHAVEN", 1.0], [l.length - 14.0, 0.0, "MOUNTAIN ROAD", -1.0], [130.0, -5.4, "LARKHAVEN  %.1f km" % ((l.length - 130.0) / 1000.0), 1.0],
 			[bore.x - 120.0, -5.4, "TUNNEL  120 m", 1.0], [bore.y + 120.0, 5.4, "TUNNEL  120 m", -1.0], [l.length - 220.0, 5.4, "MOUNTAIN ROAD  %.1f km" % ((l.length - 220.0) / 1000.0), -1.0]]:
 		var f: Vector2 = dir_at(l, g[0])
 		var c: Vector3 = point(l, g[0], g[1])
@@ -731,7 +731,7 @@ func _portal(l: Link, z: float, s: float, way: float, grass: Material) -> void:
 		_quad(st, at.call(20.0 * o, y - 2.0), at.call(20.0 * o, top), e, e, Vector3(o, 0, 0))
 	_mesh(st, _paving(Color(0.50, 0.48, 0.45), 0.12), "Portal", true)
 	_mesh(hill, grass, "Portal slope")
-	_board(Vector3(TUNNEL_X, y + 10.4, z + 0.2 * way), Vector2(0, way), "PAHAAR TUNNEL", Vector2(17.0, 2.2), Color(0.10, 0.14, 0.30), Color(1, 0.95, 0.8))
+	_board(Vector3(TUNNEL_X, y + 10.4, z + 0.2 * way), Vector2(0, way), "FALCON TUNNEL", Vector2(17.0, 2.2), Color(0.10, 0.14, 0.30), Color(1, 0.95, 0.8))
 
 # Pines and broadleaf trees along the highway north of the mountains. Rails keep the car away, so they are not solid.
 func _forest() -> void:

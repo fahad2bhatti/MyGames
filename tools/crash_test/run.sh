@@ -21,9 +21,9 @@ while [ $((SECONDS - T0)) -lt $((limit - 15)) ]; do
 		now=$(a shell pidof $P 2>/dev/null | tr -d '\r')
 		if [ "$now" != "$pid" ]; then
 			timeout 8 adb -s $D get-state > /dev/null 2>&1 || { end="phone gone"; break; }
-			end=$(grep -q DEVICE_LOST $log && echo "GPU FAULT" || echo "ended"); break
+			end=$(grep -qE 'DEVICE_LOST|device was lost' $log && echo "GPU FAULT" || echo "ended"); break
 		fi
-		grep -q "DEVICE_LOST" $log && { sleep 1; end="GPU FAULT"; break; }
+		grep -qE 'DEVICE_LOST|device was lost' $log && { sleep 1; end="GPU FAULT"; break; }
 	done
 	kill $L 2>/dev/null; wait $L 2>/dev/null
 	last=$(grep -oE "GPUTEST t [0-9]+ s, [0-9]+ FPS.*" $log | tail -1)

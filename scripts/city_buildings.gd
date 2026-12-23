@@ -1,14 +1,15 @@
 extends "res://scripts/city_walls.gd"
-# The buildings of Noorabad: one builder for each letter in Plan.BLOCKS.
+# The buildings of Larkhaven: one builder for each letter in Plan.BLOCKS.
 
-const SHOPS := ["NOORABAD BAKERY", "CHAI DHABA", "CITY PHARMACY", "VALLEY TYRES", "BIRYANI HOUSE", "CLOTH MARKET", "MOBILE CORNER", "SWEET PALACE",
-	"PAHAAR TRAVELS", "ROSHAN ELECTRIC", "BOOK CENTRE", "FRUIT SHOP", "LASSI CORNER", "KARAHI POINT", "TAILOR MASTER", "SHOE BAZAAR", "KABAB GHAR",
-	"NAAN SHOP", "MITHAI GHAR", "KARYANA STORE", "DOODH DAHI", "PHOTO STUDIO", "HARDWARE STORE", "PAINT HOUSE", "SPICE MARKET", "TOY SHOP",
-	"WATCH CENTRE", "OPTICS", "BARBER SHOP", "COMPUTER ZONE", "FURNITURE HOUSE", "CARPET PALACE", "CYCLE WORKS", "AUTO PARTS", "BATTERY HOUSE",
-	"JUICE CORNER", "ICE CREAM", "DENTAL CLINIC", "MEDICAL STORE", "STATIONERS", "TIKKA HOUSE", "HALEEM GHAR", "SAMOSA CORNER", "CHAPPAL STORE",
-	"BRIDAL HOUSE", "JEWELLERS", "PERFUME SHOP", "SPORTS SHOP", "KITE SHOP", "GENERAL STORE", "CROCKERY HOUSE", "FLOWER SHOP"]
-const OFFICES := ["NOORABAD BANK", "PAHAAR TELECOM", "JUNOON PLAZA", "ROSHAN HEIGHTS", "HOTEL NOORABAD", "VALLEY TRADE CENTRE", "CITY TOWER", "PAHAAR INSURANCE",
-	"NOORABAD TIMES", "SILK ROUTE HOTEL", "GULSHAN CENTRE", "MARKAZ PLAZA"]
+const SHOPS := ["LARKHAVEN BAKERY", "THE TEA ROOM", "CITY PHARMACY", "VALLEY TYRES", "RICE HOUSE", "CLOTH MARKET", "MOBILE CORNER", "SWEET PALACE",
+	"SUMMIT TRAVEL", "BRIGHT ELECTRIC", "BOOK CENTRE", "FRUIT SHOP", "MILKSHAKE BAR", "CURRY POINT", "MASTER TAILOR", "SHOE MARKET",
+	"GRILL HOUSE", "BREAD OVEN", "CAKE SHOP", "CORNER GROCERY", "FRESH DAIRY", "PHOTO STUDIO", "HARDWARE STORE", "PAINT HOUSE", "SPICE MARKET",
+	"TOY SHOP", "WATCH CENTRE", "OPTICS", "BARBER SHOP", "COMPUTER ZONE", "FURNITURE HOUSE", "CARPET PALACE", "CYCLE WORKS", "AUTO PARTS",
+	"BATTERY HOUSE", "JUICE CORNER", "ICE CREAM", "DENTAL CLINIC", "MEDICAL STORE", "STATIONERS", "BARBECUE HOUSE", "SOUP HOUSE",
+	"SNACK CORNER", "SANDAL STORE", "BRIDAL HOUSE", "JEWELLERS", "PERFUME SHOP", "SPORTS SHOP", "KITE SHOP", "GENERAL STORE", "CROCKERY HOUSE",
+	"FLOWER SHOP"]
+const OFFICES := ["LARKHAVEN BANK", "SUMMIT TELECOM", "HIGHGATE PLAZA", "BRIGHTWATER HEIGHTS", "HOTEL LARKHAVEN", "VALLEY TRADE CENTRE", "HIGHGATE TOWER",
+	"SUMMIT INSURANCE", "LARKHAVEN TIMES", "SILK ROUTE HOTEL", "ROSE CENTRE", "CENTRAL PLAZA"]
 
 func build(main: Node, ground: Dictionary, props: Node3D) -> void: # ground: the materials of the streets
 	add_to_group(&"headlights")
@@ -42,7 +43,7 @@ func build(main: Node, ground: Dictionary, props: Node3D) -> void: # ground: the
 	front.set_shader_parameter("fine", 1.0 if _high else 0.0)
 	letters = signs.material()
 	_mats = [front, letters, Cars.material()]
-	commit(ground.merged({"Front": [front, 2500.0, true], # as far as JUNOON PEAK; from the valley the mountains hide the city
+	commit(ground.merged({"Front": [front, 2500.0, true], # as far as FALCON PEAK; from the valley the mountains hide the city
 		"Sign": [_mats[1], 380.0, false], "Detail": [painted(), 330.0, _high]}, true))
 	_draw_parked(_mats[2])
 
@@ -367,7 +368,7 @@ func _school(b: Plan.Block) -> void:
 	var maroon := Color(0.48, 0.17, 0.13)
 	_new(Color(0.86, 0.78, 0.62))
 	_yard(b, 1.9, [2], maroon)
-	_sign(f.at(w * 0.5 - 8.0, 0.1), f.at(w * 0.5 + 8.0, 0.1), Plan.KERB + 3.6, Plan.KERB + 5.2, "NOORABAD PUBLIC SCHOOL", [maroon, Signs.WHITE], 0.3)
+	_sign(f.at(w * 0.5 - 8.0, 0.1), f.at(w * 0.5 + 8.0, 0.1), Plan.KERB + 3.6, Plan.KERB + 5.2, "HILLCREST SCHOOL", [maroon, Signs.WHITE], 0.3)
 	_posts([f.at(w * 0.5 - 7.0, 0.3), f.at(w * 0.5 + 7.0, 0.3)], 0.35, Plan.KERB, Plan.KERB + 5.6, _c)
 	_lawn(f.rect(3.0, 0.5, w * 0.5 - 6.0, 26.0))
 	_lawn(f.rect(w * 0.5 + 6.0, 0.5, w - 3.0, 26.0))
@@ -511,7 +512,7 @@ func _stadium(b: Plan.Block) -> void:
 	_solid(_oval(m, o + Vector2(3.5, 3.5), 24), 14.0)
 	for k: float in [-1.0, 1.0]:
 		var q := m + Vector2(0, k * (o.y + 1.3))
-		_sign(q + Vector2(-14 * k, 0) * -1.0, q + Vector2(14 * k, 0) * -1.0, 7.4, 10.4, "NOORABAD CRICKET STADIUM", [Color(0.12, 0.26, 0.19), Signs.WHITE], 0.4, 1.2)
+		_sign(q + Vector2(-14 * k, 0) * -1.0, q + Vector2(14 * k, 0) * -1.0, 7.4, 10.4, "EASTFIELD CRICKET STADIUM", [Color(0.12, 0.26, 0.19), Signs.WHITE], 0.4, 1.2)
 
 	for k in 14:
 		shine(m + Vector2.from_angle(TAU * k / 14.0) * (o + Vector2(6.0, 6.0)), 14.0, Color(Light.LAMP, 0.6))
@@ -562,7 +563,7 @@ func _lake(b: Plan.Block) -> void:
 		_hedge(p[k], q - half)
 		_hedge(q + half, p[(k + 1) % 8])
 		_posts([q - half, q + half], 0.45, Plan.KERB, Plan.KERB + 3.4, MARBLE)
-		_sign(q - half, q + half, Plan.KERB + 3.0, Plan.KERB + 4.0, "NOORABAD LAKE PARK", [Color(0.10, 0.28, 0.20), Signs.CREAM], 0.3)
+		_sign(q - half, q + half, Plan.KERB + 3.0, Plan.KERB + 4.0, "SILVER LAKE PARK", [Color(0.10, 0.28, 0.20), Signs.CREAM], 0.3)
 		var path := geo("Paving", q)
 		path.paint(Color(0.72, 0.60, 0.46))
 		var in_ := -half.normalized().orthogonal() * (absf(m.dot(half.normalized().orthogonal()) - q.dot(half.normalized().orthogonal())) - (48.0 if k % 4 == 1 else 112.0) + 2.0)
@@ -650,7 +651,7 @@ func _fuel(b: Plan.Block) -> void:
 	_slab(corners(roof), 5.3, 6.4, Color(0.86, 0.86, 0.83))
 	var e := corners(roof)
 	for k in 4:
-		_sign(e[k], e[(k + 1) % 4], 5.35, 6.45, "NOOR PETROL", [green, Signs.WHITE], 0.12, 1.2)
+		_sign(e[k], e[(k + 1) % 4], 5.35, 6.45, "LARK PETROL", [green, Signs.WHITE], 0.12, 1.2)
 	for u: float in [-9.0, 0.0, 9.0]:
 		for v: float in [-5.5, 5.5]: # lamps under it
 			var q := roof.get_center() + Vector2(v, u)
@@ -681,7 +682,7 @@ func _fuel(b: Plan.Block) -> void:
 		hull(hard, h, -0.5, h, 3.0)
 		_props.parked.append([isle.get_center() + Vector2(1.9 if v > 0.0 else -1.9, 4.5 if v > 0.0 else -0.5), Vector2(0, 1), "sedan" if v > 0.0 else "van", Plan.KERB + 0.03])
 	_new(Color(0.86, 0.85, 0.80))
-	for e2: Array in [[Rect2(x, z - 12.0, 9.0, 24.0), "NOOR MART"], [Rect2(x + 4.0, lot.position.y + 2.0, 26.0, 11.0), "TYRE AND OIL"]]:
+	for e2: Array in [[Rect2(x, z - 12.0, 9.0, 24.0), "LARK MART"], [Rect2(x + 4.0, lot.position.y + 2.0, 26.0, 11.0), "TYRE AND OIL"]]:
 		var r: Rect2 = e2[0]
 		var q := corners(r)
 		var k := 1 if r.size.y > r.size.x else 2 # the side with the shop windows
@@ -692,7 +693,7 @@ func _fuel(b: Plan.Block) -> void:
 		hull(_walls, q, -1.0, q, 6.0)
 	var post := Vector2(lot.end.x - 2.2, z + 26.0) # what it costs
 	_posts([post - Vector2(1.3, 0), post + Vector2(1.3, 0)], 0.12, Plan.KERB, 7.4, IRON * 1.6)
-	for e2: Array in [[6.0, 7.4, "NOOR PETROL", [green, Signs.WHITE]], [4.7, 5.9, "PETROL 278", [TRIM, Signs.BLACK]], [3.4, 4.6, "DIESEL 284", [TRIM, Signs.BLACK]]]:
+	for e2: Array in [[6.0, 7.4, "LARK PETROL", [green, Signs.WHITE]], [4.7, 5.9, "PETROL 278", [TRIM, Signs.BLACK]], [3.4, 4.6, "DIESEL 284", [TRIM, Signs.BLACK]]]:
 		_plate(post - Vector2(1.6, 0), post + Vector2(1.6, 0), e2[0], e2[1], e2[2], e2[3])
 	var foot := corners(Rect2(post - Vector2(1.5, 0.25), Vector2(3.0, 0.5)))
 	hull(hard, foot, -0.5, foot, 3.0)
@@ -754,12 +755,12 @@ func _buses(b: Plan.Block) -> void:
 	_new(Color(0.84, 0.79, 0.68))
 	_yard(b, 1.2, [0, 3], green, 12.0)
 	_asphalt(f.rect(2.5, 2.5, w - 2.5, 98.0))
-	_plate(f.at(w * 0.5 - 7.0, 0.2), f.at(w * 0.5 + 7.0, 0.2), 4.9, 6.6, "NOORABAD BUS ADDA", [green, Signs.WHITE])
+	_plate(f.at(w * 0.5 - 7.0, 0.2), f.at(w * 0.5 + 7.0, 0.2), 4.9, 6.6, "SOUTHGATE BUS STATION", [green, Signs.WHITE])
 	_posts([f.at(w * 0.5 - 6.6, 0.2), f.at(w * 0.5 + 6.6, 0.2)], 0.3, Plan.KERB, 6.9, _c)
 	var hall := f.rect(14, 98, w - 14, 114)
 	var top := _shell(hall, 1, SHOP, 1, ROOMS, 3.6, 0.8)
-	_shops(hall[0], hall[1], ["TICKETS", "LAHORI NASHTA", "CHAI DHABA", "WAITING ROOM", "PAHAAR TRAVELS", "BOOK STALL", "JUICE CORNER", "LUGGAGE", "INQUIRY"])
-	_sign(f.at(w * 0.5 + 6.0, 98), f.at(w * 0.5 + 32.0, 98), top + 0.4, top + 2.8, "NOORABAD BUS TERMINAL", [green, Signs.WHITE], 0.4, 1.2)
+	_shops(hall[0], hall[1], ["TICKETS", "BREAKFAST BAR", "THE TEA ROOM", "WAITING ROOM", "SUMMIT TRAVEL", "BOOK STALL", "JUICE CORNER", "LUGGAGE", "INQUIRY"])
+	_sign(f.at(w * 0.5 + 6.0, 98), f.at(w * 0.5 + 32.0, 98), top + 0.4, top + 2.8, "SOUTHGATE BUS TERMINAL", [green, Signs.WHITE], 0.4, 1.2)
 	_c = green
 	var tower := f.rect(w * 0.5 - 3.0, 95.0, w * 0.5 + 3.0, 101.0)
 	_walls_of(tower, Plan.KERB, 19.0)
@@ -828,7 +829,7 @@ func _sheds(b: Plan.Block) -> void:
 	_new(Color(0.62, 0.58, 0.52))
 	_yard(b, 2.3, [0, 2], Color(0.20, 0.30, 0.36), 12.0)
 	_asphalt(f.rect(2.5, 2.5, w - 2.5, 36.0))
-	var names := ["VALLEY CARGO", "NOORABAD COLD STORE", "PAHAAR CEMENT", "ROSHAN COTTON MILLS", "NOORABAD FLOUR MILL"]
+	var names := ["VALLEY CARGO", "FOUNDRY COLD STORE", "SUMMIT CEMENT", "BRIGHT COTTON MILLS", "LARKHAVEN FLOUR MILL"]
 	var paints := [Color(0.56, 0.60, 0.61), Color(0.72, 0.71, 0.66), Color(0.34, 0.46, 0.48), Color(0.62, 0.42, 0.32), Color(0.74, 0.66, 0.50)]
 	var n := 5
 	for k in n:
@@ -882,5 +883,5 @@ func _outside() -> void: # one row of houses, open where the highway comes in
 		var out: Vector2 = -(e[1] - e[0]).normalized().orthogonal() * 14.0
 		_solid([e[0], e[1], e[1] + out, e[0] + out])
 	# painted on the bare walls beside the highway
-	_sign(Vector2(gate - 11.3, r.end.y + 2.0), Vector2(gate - 11.3, r.end.y + 12.5), 2.6, 5.6, "KHUSH AMDEED", [Color(0.10, 0.34, 0.22), Signs.CREAM], 0.04, 0.4)
-	_sign(Vector2(gate + 11.3, r.end.y + 12.5), Vector2(gate + 11.3, r.end.y + 2.0), 2.6, 5.6, "NOOR CHAI", [Color(0.86, 0.80, 0.64), Signs.RED], 0.04, 0.4)
+	_sign(Vector2(gate - 11.3, r.end.y + 2.0), Vector2(gate - 11.3, r.end.y + 12.5), 2.6, 5.6, "WELCOME", [Color(0.10, 0.34, 0.22), Signs.CREAM], 0.04, 0.4)
+	_sign(Vector2(gate + 11.3, r.end.y + 12.5), Vector2(gate + 11.3, r.end.y + 2.0), 2.6, 5.6, "LARK TEA", [Color(0.86, 0.80, 0.64), Signs.RED], 0.04, 0.4)

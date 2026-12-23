@@ -9,7 +9,7 @@ const JOBS := [ # dist: m from the start (the road is a 5.3 km ring: at most 4.7
 	{"name": "Glassware", "dist": 2000.0, "time": 80.0, "frail": 1.3, "text": "Tea glasses for the lake hotel. They break easily, so keep away from the trucks."},
 	{"name": "Medicine", "dist": 2900.0, "time": 105.0, "frail": 1.0, "text": "The clinic is waiting for this box. There is little time to spare."},
 	{"name": "Wedding cake", "dist": 3800.0, "time": 140.0, "frail": 2.0, "text": "Three floors of cream. One hard knock and there is no cake."},
-	{"name": "Race engine", "dist": 4600.0, "time": 160.0, "frail": 1.0, "text": "Ustad Rafiq needs this engine today. It is a long way, so keep the speed up."},
+	{"name": "Race engine", "dist": 4600.0, "time": 160.0, "frail": 1.0, "text": "Old Rafiq needs this engine today. It is a long way, so keep the speed up."},
 ]
 
 var job := 0
@@ -35,7 +35,7 @@ func _offer() -> void:
 	main._restart()
 	var j: Dictionary = JOBS[job]
 	_show("DELIVERY %d OF %d - %s" % [job + 1, JOBS.size(), j.name.to_upper()], j.text + "\n\nStop at the yellow gate. Every knock breaks some of the cargo.",
-		"%.1f km in %d seconds" % [j.dist / 1000.0, j.time], [["START", Color(0.3, 0.9, 0.4), _close]])
+		"%.1f km in %d seconds" % [j.dist / 1000.0, j.time], [["START", _close]])
 
 # Called by main.gd at the end of every restart.
 func restarted() -> void:
@@ -86,8 +86,8 @@ func _end(good: bool, title: String, body: String) -> void:
 		cfg.load(SAVE)
 		cfg.set_value("delivery", "next", (job + 1) % JOBS.size())
 		cfg.save(SAVE)
-	_show(title, body, "", [["NEXT JOB", Color(0.3, 0.9, 0.4), _offer] if good else ["TRY AGAIN", Color(0.3, 0.9, 0.4), main._restart],
-		["MENU", Color(0.4, 0.8, 1.0), func() -> void: main.menu.open("menu")]])
+	_show(title, body, "", [["NEXT JOB", _offer] if good else ["TRY AGAIN", main._restart],
+		["MENU", func() -> void: main.menu.open("menu")]])
 
 # Negative once past the gate. The road is a ring, so the last tenth of it counts as "past" and the rest as "ahead".
 func metres_left() -> float:

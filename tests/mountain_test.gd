@@ -1,5 +1,5 @@
 extends SceneTree
-# The road over JUNOON TOP and the trail to the peak: asphalt or dirt under every wheel and the ground below it, no step at the
+# The road over FALCON PASS and the trail to the peak: asphalt or dirt under every wheel and the ground below it, no step at the
 # junctions, no gaps in the land beside them and all of the map in sight, nothing in the lanes but the barrier at the north end, rails and banks that hold, a reset that puts the car back in
 # its lane, a parked car that stays on the steepest slope, and an autopilot that drives over the top in both directions and,
 # coming from the city, up the trail to the peak and back.

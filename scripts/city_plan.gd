@@ -1,5 +1,5 @@
 extends RefCounted
-# The street plan of Noorabad. One letter per stretch of street between two crossings and one per block: the surface,
+# The street plan of Larkhaven. One letter per stretch of street between two crossings and one per block: the surface,
 # kerbs, traffic lights, houses and traffic are all worked out from these. Positions are in m from MID; x runs east, z south.
 
 const MID := Vector2(-300, -3150)

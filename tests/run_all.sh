@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-godot}"
 command -v "$GODOT" >/dev/null || { echo "Godot not found. Use: GODOT=/path/to/godot bash tests/run_all.sh"; exit 2; }
-CARS="${CARS:-0 3 4 5 6 7 8}" # 1 and 2 are repaints of car 0
+CARS="${CARS:-0 3 4 5 6 7 8 9 10}" # 1 and 2 are repaints of car 0
 XDG_DATA_HOME="$(mktemp -d)"; export XDG_DATA_HOME
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 UD="$XDG_DATA_HOME/godot/app_userdata/$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)"
@@ -28,10 +28,18 @@ for c in $CARS; do
 done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"
 run "menu" --script res://tests/menu_test.gd
+run "screens on every phone shape" --script res://tests/screens_test.gd
+run "upgrades" --script res://tests/tuning_test.gd
+rm -f "$UD/tuning.cfg"
+run "other players' car" --script res://tests/ghost_test.gd
+out="$(GODOT="$GODOT" bash tests/net_test.sh)"; grep -q '^PASS' <<<"$out" && echo "PASS  multiplayer room" || { echo "FAIL  multiplayer room"; grep -E "FAIL|SCRIPT" <<<"$out"; fails=$((fails + 1)); }
+for t in 0 1 2; do run "race map $t" --fixed-fps 60 --script res://tests/tracks_test.gd -- $t; done
+run "light picture on a slow phone" --script res://tests/gfx_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd
 for p in ground walls lap tour; do run "city $p" --script res://tests/city_test.gd -- "$p"; done
+for c in "0 3 4" "5 6 7" "8 9 10"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
 run "city traffic" --script res://tests/city_traffic_test.gd
 for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
 run "delivery" --script res://tests/delivery_test.gd
