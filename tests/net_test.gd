@@ -67,6 +67,10 @@ func _through_gates() -> void:
 func _to_race(n: int) -> void:
 	await _wait("race %d" % n, func(): return Room.current.round_n == n and current_scene and current_scene.race and Room.current.go_at > 0)
 	_check(current_scene.race.ghosts.size() == Room.current.players.size() - 1, "race %d: %d other cars" % [n, current_scene.race.ghosts.size()])
+	for slot in current_scene.race.ghosts:
+		var g: Node3D = current_scene.race.ghosts[slot]
+		var far: bool = Room.current.players[slot].name == "FAR"
+		_check((g.find_child("Spoiler_3", true, false) != null) == far and g.tune.paint == (5 if far else 0), "race %d: %s drives here with its own parts" % [n, Room.current.players[slot].name])
 	_check(Room.current.track == n - 1 and current_scene.race.line[0].distance_to(current_scene.car.global_position) < 60.0, "race %d is on %s" % [n, Room.Tracks.NAMES[Room.current.track]])
 
 func _ready_up() -> void:
@@ -82,6 +86,9 @@ func _ready_up() -> void:
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
 	Car.set_pick({host = 0, far = 6, near = 8}[role])
+	if role == "far":
+		Car.Tuning.fit(6, "spoiler", 3)
+		Car.Tuning.fit(6, "paint", 5)
 	Room.set_my_name(role.to_upper())
 	change_scene_to_file("res://scenes/main.tscn")
 	await _wait("menu", func(): return current_scene and current_scene.menu)

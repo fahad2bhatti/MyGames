@@ -4,6 +4,7 @@ const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
 const City := preload("res://scripts/city.gd")
 const Mountain := preload("res://scripts/mountain.gd")
+const Look := preload("res://scripts/look.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
@@ -90,6 +91,7 @@ var sfx: Node
 var weather: Node3D
 var _muted := false
 var _pause_ui: CanvasLayer
+var _hud: CanvasLayer # buttons, speed, map: hidden under the pause menu and the story cards
 var _mute_btn: Button
 var _lap_run := false  # timer starts with the first gas
 var _best_lap := -1.0
@@ -526,28 +528,27 @@ func _mk_btn(text: String, accent: Color, pos: Vector2, size_frac: Vector2, font
 	b.custom_minimum_size = Vector2(_ui_size.x * size_frac.x, _ui_size.y * size_frac.y)
 	b.position = Vector2(_ui_size.x * pos.x, _ui_size.y * pos.y)
 	b.size = b.custom_minimum_size
+	var k := _ui_size.y / 390.0
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-		var sb := StyleBoxFlat.new()
 		var down: bool = state == "pressed" or state == "hover_pressed"
-		# Dark ~65% backing keeps labels readable against bright sky and dark road alike.
-		sb.bg_color = Color(accent.r * 0.6, accent.g * 0.6, accent.b * 0.6, 0.92) if down else Color(0.04, 0.05, 0.07, 0.65)
-		sb.set_corner_radius_all(int(_ui_size.y * 0.035))
-		sb.set_border_width_all(8 if down else 3)  # thick bright ring while held, so touch state is obvious
-		sb.border_color = accent.lerp(Color.WHITE, 0.6) if down else Color(accent.r, accent.g, accent.b, 0.95)
-		if state == "focus":
-			sb.draw_center = false
+		# Dark backing keeps labels readable against bright sky and dark road alike; a held button fills with its colour.
+		var sb := Look.box(Color(accent, 0.9) if down else Color(0.04, 0.05, 0.07, 0.6), Color.WHITE if down else Color(accent, 0.55), k, 4.0, false)
+		sb.set_corner_radius_all(roundi(8 * k))
+		sb.set_border_width_all(roundi((2.5 if down else 1.2) * k))
 		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_font_override("font", Look.font())
 	b.add_theme_font_size_override("font_size", int(_ui_size.y * font_frac))
-	for c in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(c, Color.WHITE)
-	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	b.add_theme_constant_override("outline_size", 6)
+	for c in ["font_color", "font_hover_color", "font_focus_color"]:
+		b.add_theme_color_override(c, Look.TEXT)
+	for c in ["font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(c, Look.INK)
 	b.focus_mode = Control.FOCUS_NONE
 	return b
 
 func _build_touch_ui() -> void:
 	_ui_size = Vector2(DisplayServer.window_get_size())
 	var ui := CanvasLayer.new(); add_child(ui)
+	_hud = ui
 	# Faint streaks at the screen edge that grow with speed (drawn first, so behind every button).
 	speed_fx = ColorRect.new()
 	speed_fx.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -743,64 +744,69 @@ func _build_pause_ui() -> void:
 	add_child(_pause_ui)
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0, 0, 0, 0.6)
+	dim.color = Color(0.02, 0.025, 0.035, 0.45)
 	_pause_ui.add_child(dim)
-	var t := _hud_label(0.1, HORIZONTAL_ALIGNMENT_CENTER)
-	t.text = "PAUSED"
-	t.size = Vector2(_ui_size.x, _ui_size.y * 0.14)
-	t.position = Vector2(0, _ui_size.y * 0.1)
-	_pause_ui.add_child(t)
-	var bs := Vector2(0.26, 0.14)
-	var resume := _mk_btn("RESUME", Color(0.3, 0.9, 0.4), Vector2(0.37, 0.29), bs, 0.06)
-	resume.pressed.connect(_set_paused.bind(false))
-	var restart := _mk_btn("RESTART", Color(1.0, 0.75, 0.15), Vector2(0.37, 0.47), bs, 0.06)
-	restart.pressed.connect(_restart)
-	_mute_btn = _mk_btn("SOUND: ON", Color(0.4, 0.8, 1.0), Vector2(0.37, 0.65), bs, 0.06)
-	_mute_btn.pressed.connect(func():
+	_pause_ui.add_child(Look.shade(Vector2(0, 0.5), Vector2(0.75, 0.5), 0.9))
+	var k := _ui_size.y / 390.0
+	var margin := Look.margin(k, 22.0)
+	_pause_ui.add_child(margin)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", roundi(36 * k))
+	margin.add_child(row)
+	var cols: Array[VBoxContainer] = []
+	for w: float in [250.0, 230.0]:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", roundi(9 * k))
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.custom_minimum_size.x = w * k
+		row.add_child(col)
+		cols.append(col)
+	var t := Look.label("PAUSED", 38, Look.TEXT, k)
+	cols[0].add_child(t)
+	cols[1].add_child(Look.label("SETTINGS", 18, Look.YELLOW, k))
+	var add := func(col: int, text: String, act: Callable) -> Button:
+		var b := Look.button(text, 19 if col == 0 else 16, text == "RESUME", k)
+		b.custom_minimum_size.y = roundi((54 if col == 0 else 46) * k)
+		b.pressed.connect(act)
+		cols[col].add_child(b)
+		return b
+	var resume: Button = add.call(0, "RESUME", _set_paused.bind(false))
+	var restart: Button = add.call(0, "RESTART", _restart)
+	add.call(0, "RESET CAR", func():
+		_respawn()
+		_set_paused(false))
+	add.call(0, "MAIN MENU", func(): if menu: menu.open("menu"))
+	_mute_btn = add.call(1, "SOUND: ON", func():
 		_muted = not _muted
 		AudioServer.set_bus_mute(0, _muted)
 		_mute_btn.text = "SOUND: OFF" if _muted else "SOUND: ON")
-	var mapb := _mk_btn("MAP: " + ("OPEN WORLD" if open_world else "CIRCUIT"), Color(0.8, 0.5, 1.0), Vector2(0.37, 0.83), Vector2(0.26, 0.12), 0.05)
-	mapb.pressed.connect(func():
+	var gfxb: Button = add.call(1, "GRAPHICS", func(): # LOW keeps the plain materials if a phone struggles
+		Gfx.set_high(not Gfx.high())
+		get_tree().paused = false
+		get_tree().reload_current_scene())
+	var resb: Button = add.call(1, "RESOLUTION", func():
+		Gfx.next_resolution(mini(get_window().size.x, get_window().size.y))
+		Gfx.apply(self))
+	resb.pressed.connect(func(): resb.text = "PICTURE: " + Gfx.resolution_name())
+	var skyb: Button = add.call(1, "WEATHER", func(): weather.next())
+	var mapb: Button = add.call(1, "MAP: " + ("OPEN WORLD" if open_world else "CIRCUIT"), func():
 		var cfg := ConfigFile.new()
 		cfg.set_value("map", "name", "circuit" if open_world else "open")
 		cfg.save(MAP_FILE)
 		get_tree().paused = false
 		get_tree().reload_current_scene())
-	_pause_ui.add_child(mapb)
-	var reset := _mk_btn("RESET CAR", Color(1.0, 0.45, 0.35), Vector2(0.7, 0.29), bs, 0.05)
-	reset.pressed.connect(func():
-		_respawn()
-		_set_paused(false))
-	_pause_ui.add_child(reset)
-	var gfxb := _mk_btn("GFX: " + ("HIGH" if Gfx.high() else "LOW"), Color(0.45, 0.95, 0.85), Vector2(0.7, 0.47), bs, 0.05)
-	gfxb.pressed.connect(func(): # LOW keeps the plain materials if a phone struggles
-		Gfx.set_high(not Gfx.high())
-		get_tree().paused = false
-		get_tree().reload_current_scene())
-	_pause_ui.add_child(gfxb)
-	var carb := _mk_btn("CAR: " + Car.CARS[Car.pick()].name, Color(1.0, 0.8, 0.35), Vector2(0.7, 0.65), bs, 0.05)
-	carb.pressed.connect(func(): # the model is built at start-up, so reload the scene
-		Car.set_pick(Car.pick() + 1)
-		get_tree().paused = false
-		get_tree().reload_current_scene())
-	_pause_ui.add_child(carb)
-	var home := _mk_btn("MAIN MENU", Color(1.0, 1.0, 1.0), Vector2(0.7, 0.83), Vector2(0.26, 0.12), 0.05)
-	home.pressed.connect(func(): if menu: menu.open("menu"))
-	_pause_ui.add_child(home)
-	var skyb := _mk_btn("WEATHER", Color(0.55, 0.75, 1.0), Vector2(0.04, 0.29), bs, 0.05)
-	skyb.pressed.connect(func():
-		weather.next()
-		skyb.text = "WEATHER: " + weather.mode)
+	skyb.pressed.connect(func(): skyb.text = "WEATHER: " + weather.mode)
 	_pause_ui.visibility_changed.connect(func():
 		skyb.text = "WEATHER: " + weather.mode
-		gfxb.text = "GFX: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
+		resb.text = "PICTURE: " + Gfx.resolution_name()
+		gfxb.text = "GRAPHICS: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
 		t.text = "PAUSED" if race == null else "THE RACE GOES ON"
-		for b in [restart, mapb, gfxb, carb]: # they start over or reload the scene
-			b.visible = race == null)
-	_pause_ui.add_child(skyb)
-	for b in [resume, restart, _mute_btn]:
-		_pause_ui.add_child(b)
+		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
+		for b in [restart, mapb, gfxb]: # they start over or reload the scene
+			b.visible = race == null
+		_hud.visible = not _pause_ui.visible and not (story and story._card)
+		if _pause_ui.visible and not (menu and menu.visible): # the menu pauses too, and has its own focus
+			resume.grab_focus())
 
 func _set_paused(on: bool) -> void:
 	get_tree().paused = on and race == null # the others drive on
@@ -1048,6 +1054,7 @@ func _lap_update(delta: float) -> void:
 func _hud_label(frac: float, align: HorizontalAlignment) -> Label:
 	var l := Label.new()
 	l.horizontal_alignment = align
+	l.add_theme_font_override("font", Look.font())
 	l.add_theme_font_size_override("font_size", int(_ui_size.y * frac))
 	l.add_theme_color_override("font_outline_color", Color.BLACK)
 	l.add_theme_constant_override("outline_size", 5)

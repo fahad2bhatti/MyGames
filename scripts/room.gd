@@ -6,9 +6,10 @@ extends Node
 
 const Net := preload("res://scripts/net.gd")
 const Car := preload("res://scripts/car.gd")
+const Tuning := preload("res://scripts/tuning.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 
-const VERSION := 4       # raise when messages or the race change: only equal versions play together
+const VERSION := 5       # raise when messages or the race change: only equal versions play together
 const MAX := 8
 const NAME_MAX := 12
 const LOAD_TIME := 60000 # ms a phone may take to load the map
@@ -33,7 +34,7 @@ var hosting := false
 var me := 0              # my slot, 1 = host; 0 until the host let me in
 var code := ""
 var phase := "lobby"     # "lobby", "load", "race"
-var players := {}        # slot -> {name, car, ready, racing, loaded, gone, time}; time in ms, 0 = not finished
+var players := {}        # slot -> {name, car, look (upgrades, see tuning.gd), ready, racing, loaded, gone, time}; time in ms, 0 = not finished
 var results: Array = []  # [slot, name, ms] in finishing order, 0 ms = did not finish
 var round_n := 0         # races started
 var track := 0           # of Tracks.NAMES, the host picks it
@@ -42,6 +43,7 @@ var entered := 0         # the last race whose map we loaded (net_menu.gd)
 var why := ""            # set when the room is over for us
 var _name := ""
 var _car := 0
+var _look := 0
 var _slots := {}         # host: peer -> slot
 var _rtt := {}           # host: peer -> quickest round trip, ms
 var _token := randi()    # guest: proves to the host that it is us again
@@ -103,13 +105,14 @@ func start_host(player_name: String, car: int) -> bool:
 	me = 1
 	for i in 5:
 		code += LETTERS[randi() % LETTERS.length()]
-	players[1] = _player(player_name, car)
+	players[1] = _player(player_name, car, _my_look(car))
 	net.about = func(): return [code, VERSION, players[1].name, players.size(), phase == "lobby" and players.size() < MAX]
 	return true
 
 func join(address: String, player_name: String, car: int, port := Net.PORT) -> bool:
 	_name = player_name
 	_car = car
+	_look = _my_look(car)
 	_address = address
 	_port = port
 	return net.join(address, port)
@@ -120,9 +123,13 @@ func set_ready(on: bool) -> void:
 
 func set_car(i: int) -> void:
 	_car = i
+	_look = _my_look(i)
 	if hosting:
-		players[1].car = i
+		players[1].merge({car = i, look = _look}, true)
 	_tell()
+
+func _my_look(car: int) -> int:
+	return Tuning.pack(Tuning.of(car))
 
 func set_track(i: int) -> void:
 	if hosting and phase == "lobby":
@@ -178,12 +185,12 @@ func _tell() -> void:
 	var now := Time.get_ticks_msec()
 	if not hosting:
 		if me:
-			net.send(1, var_to_bytes(["me", _seq, _car, _ready_for, _loaded, _done_in, _done_ms, _host_t + now - _host_at]), false)
+			net.send(1, var_to_bytes(["me", _seq, _car, _ready_for, _loaded, _done_in, _done_ms, _host_t + now - _host_at, _look]), false)
 		return
 	var list := []
 	for s in players:
 		var p: Dictionary = players[s]
-		list.append([s, p.name, p.car, int(p.ready) | int(p.racing) << 1 | int(p.loaded) << 2 | int(p.gone) << 3, p.time])
+		list.append([s, p.name, p.car, int(p.ready) | int(p.racing) << 1 | int(p.loaded) << 2 | int(p.gone) << 3, p.time, p.look])
 	for peer in _slots:
 		var to_go: int = go_at - now - mini(_rtt.get(peer, 0), 1000) / 2 if phase == "race" else 0
 		net.send(peer, var_to_bytes(["room", _seq, now, _slots[peer], code, phase, round_n, track, to_go, list, results]), false)
@@ -209,11 +216,11 @@ func _call_again() -> void:
 
 func _came(_peer: int) -> void:
 	if not hosting:
-		net.send(1, var_to_bytes(["hi", VERSION, _name, _car, _token]))
+		net.send(1, var_to_bytes(["hi", VERSION, _name, _car, _token, _look]))
 
 # ---------------- Host ----------------
-func _player(n: Variant, car: Variant) -> Dictionary:
-	return {name = clean(n), car = clampi(int(car), 0, Car.CARS.size() - 1), ready = false, racing = false, loaded = false, gone = false, time = 0}
+func _player(n: Variant, car: Variant, look: int = 0) -> Dictionary:
+	return {name = clean(n), car = clampi(int(car), 0, Car.CARS.size() - 1), look = Tuning.pack(Tuning.unpack(look)), ready = false, racing = false, loaded = false, gone = false, time = 0}
 
 func _gone(peer: int) -> void:
 	if not hosting:
@@ -241,7 +248,7 @@ func _forget(peer: int) -> void:
 func _greet(peer: int, m: Array) -> void:
 	var no := ""
 	var again = null # the slot it had
-	if m.size() != 5 or m[0] != "hi" or not (m[1] is int and m[2] is String and m[3] is int and m[4] is int) or m[1] != VERSION:
+	if m.size() != 6 or m[0] != "hi" or not (m[1] is int and m[2] is String and m[3] is int and m[4] is int and m[5] is int) or m[1] != VERSION:
 		no = "Update the game on both phones"
 	else:
 		again = _tokens.find_key(m[4])
@@ -265,13 +272,13 @@ func _greet(peer: int, m: Array) -> void:
 			if not players.has(s):
 				_slots[peer] = s
 				_tokens[s] = m[4]
-				players[s] = _player(m[2], m[3])
+				players[s] = _player(m[2], m[3], m[5])
 				break
 	_tell()
 
 # A guest's own account of itself.
 func _hear(peer: int, slot: int, m: Array) -> void:
-	if m.size() != 8 or m[0] != "me" or not m.slice(1).all(func(v): return v is int) or m[1] <= _heard.get(peer, 0):
+	if m.size() != 9 or m[0] != "me" or not m.slice(1).all(func(v): return v is int) or m[1] <= _heard.get(peer, 0):
 		return
 	_heard[peer] = m[1]
 	var now := Time.get_ticks_msec()
@@ -281,6 +288,7 @@ func _hear(peer: int, slot: int, m: Array) -> void:
 	var was := str(p)
 	if phase == "lobby":
 		p.car = clampi(m[2], 0, Car.CARS.size() - 1)
+		p.look = Tuning.pack(Tuning.unpack(m[8]))
 		p.ready = m[3] == round_n + 1
 	elif phase == "load" and m[4] == round_n:
 		p.loaded = true
@@ -366,9 +374,9 @@ func _got(peer: int, data: PackedByteArray) -> void:
 func _copy(slot: int, c: String, ph: String, n: int, ps: Array, res: Array) -> bool:
 	var theirs := {}
 	for p in ps:
-		if not (p is Array and p.size() == 5 and p[0] is int and p[0] >= 1 and p[0] <= MAX and p[2] is int and p[3] is int and p[4] is int):
+		if not (p is Array and p.size() == 6 and p[5] is int and p[0] is int and p[0] >= 1 and p[0] <= MAX and p[2] is int and p[3] is int and p[4] is int):
 			return false
-		theirs[p[0]] = _player(p[1], p[2])
+		theirs[p[0]] = _player(p[1], p[2], p[5])
 		theirs[p[0]].merge({ready = p[3] & 1 > 0, racing = p[3] & 2 > 0, loaded = p[3] & 4 > 0, gone = p[3] & 8 > 0, time = maxi(p[4], 0)}, true)
 	for r in res:
 		if not (r is Array and r.size() == 3 and r[0] is int and r[2] is int):

@@ -64,7 +64,7 @@ func _head(col: BoxContainer, back: String, text: String) -> Array: # [row, titl
 	var top: BoxContainer = _menu._stack(false, 10)
 	col.add_child(top)
 	var b: Button = _menu._button(back, 18)
-	b.custom_minimum_size = Vector2(_menu._px(90), _menu._px(44))
+	b.custom_minimum_size = Vector2(_menu._px(110), _menu._px(44))
 	b.pressed.connect(func(): _menu._back())
 	top.add_child(b)
 	var l: Label = _menu._label(text, 24)
@@ -73,15 +73,18 @@ func _head(col: BoxContainer, back: String, text: String) -> Array: # [row, titl
 	return [top, l]
 
 func _build_find() -> Control:
-	var s: Array = _menu._screen(Vector2(0.2, 0.5))
+	var s: Array = _menu._screen([[Vector2(0.5, 1), Vector2(0.5, -0.6), 0.95]])
 	var col: BoxContainer = _menu._stack(true, 12)
 	s[1].add_child(col)
-	var top: Array = _head(col, "BACK", "MULTIPLAYER")
+	var top: Array = _head(col, "◀ BACK", "MULTIPLAYER")
 	top[0].add_child(_menu._label("Your name", 15, _menu.SUB))
 	_name = LineEdit.new()
 	_name.max_length = Room.NAME_MAX
 	_name.custom_minimum_size.x = _menu._px(170)
 	_name.add_theme_font_size_override("font_size", _menu._px(18))
+	_name.add_theme_font_override("font", _menu.Look.font())
+	for d: Array in [["normal", _menu.EDGE], ["focus", _menu.AMBER]]:
+		_name.add_theme_stylebox_override(d[0], _menu._box(_menu.SLATE, d[1], 9))
 	_name.text_changed.connect(Room.set_my_name)
 	top[0].add_child(_name)
 	var row: BoxContainer = _menu._stack(false, 12)
@@ -90,6 +93,8 @@ func _build_find() -> Control:
 	var host: Array = _menu._card("HOST A RACE", "Up to %d players" % Room.MAX, true)
 	host_btn = host[0]
 	host_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN # a tall slab leans too far
+	host_btn.custom_minimum_size.y = _menu._px(84)
 	host_btn.pressed.connect(_host)
 	row.add_child(host_btn)
 	var panel := PanelContainer.new()
@@ -148,19 +153,20 @@ func _fill_list() -> void:
 
 # ---------------- In the room ----------------
 func _build_room() -> Control:
-	var s: Array = _menu._screen(Vector2(0.8, 0.5))
+	var s: Array = _menu._screen([[Vector2(0.5, 1), Vector2(0.5, -0.6), 0.95]])
 	var col: BoxContainer = _menu._stack(true, 7)
 	s[1].add_child(col)
 	var top: Array = _head(col, "LEAVE", "ROOM")
 	_title = top[1]
+	_title.add_theme_font_size_override("font_size", _menu._px(19))
 	for step: int in [-1, 1]:
-		var b: Button = _menu._button("<" if step < 0 else ">", 18)
+		var b: Button = _menu._button("◀" if step < 0 else "▶", 18)
 		b.custom_minimum_size = Vector2(_menu._px(52), _menu._px(44))
 		b.pressed.connect(func(): Room.current.set_track(Room.current.track + step))
 		top[0].add_child(b)
 		_map_btns.append(b)
-	_map = _menu._label("", 18, _menu.AMBER)
-	_map.custom_minimum_size.x = _menu._px(210)
+	_map = _menu._label("", 15, _menu.AMBER)
+	_map.custom_minimum_size.x = _menu._px(180)
 	_map.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top[0].add_child(_map)
 	top[0].move_child(_map, _map_btns[1].get_index())
@@ -175,7 +181,7 @@ func _build_room() -> Control:
 	var row: BoxContainer = _menu._stack(false, 10)
 	col.add_child(row)
 	for step: int in [-1, 1]:
-		var b: Button = _menu._button("<" if step < 0 else ">", 20)
+		var b: Button = _menu._button("◀" if step < 0 else "▶", 20)
 		b.custom_minimum_size = Vector2(_menu._px(52), _menu._px(52))
 		b.pressed.connect(func():
 			Car.set_pick(posmod(Car.pick() + step, Car.CARS.size()))
@@ -187,7 +193,7 @@ func _build_room() -> Control:
 	row.add_child(_car)
 	row.move_child(_car, 1)
 	start_btn = _menu._button("START", 24, true)
-	start_btn.custom_minimum_size = Vector2(_menu._px(220), _menu._px(52))
+	start_btn.custom_minimum_size = Vector2(_menu._px(190), _menu._px(52))
 	start_btn.pressed.connect(func():
 		var r := Room.current
 		if r.hosting:
@@ -218,11 +224,11 @@ func _fill_room(r: Node) -> void:
 		line.add_theme_stylebox_override("panel", _menu._box(_menu.SLATE, _menu.AMBER if s == r.me else _menu.EDGE, 5))
 		var h: BoxContainer = _menu._stack(false, 10)
 		line.add_child(h)
-		var who: Label = _menu._label("%s  ·  %s" % [p.name, Car.CARS[p.car].name], 16)
+		var who: Label = _menu._label("%s  ·  %s" % [p.name, Car.CARS[p.car].name], 14)
 		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		who.clip_text = true
 		h.add_child(who)
-		h.add_child(_menu._label("HOST" if s == 1 else ("READY" if p.ready else "..."), 16, _menu.AMBER if s == 1 or p.ready else _menu.SUB))
+		h.add_child(_menu._label("HOST" if s == 1 else ("READY" if p.ready else "..."), 14, _menu.AMBER if s == 1 or p.ready else _menu.SUB))
 		_grid.add_child(line)
 	if r.hosting:
 		start_btn.text = "START"

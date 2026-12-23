@@ -69,7 +69,7 @@ const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
 	{name = "SOLAR", paint = Color(0.95, 0.72, 0.05)},
-	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0, grip_front = 2.65, grip_rear = 2.82, gravel_grip = 0.55, grass_grip = 0.45}, # the fastest road car, sharp and balanced
+	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0, grip_front = 2.65, grip_rear = 2.82, gravel_grip = 0.55, grass_grip = 0.45}, # sharp and balanced
 	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
 		mass = 1250.0, force = 5450.0, top_kmh = 240.0, ride = 0.02, grip_front = 2.4, grip_rear = 2.7, gravel_grip = 0.6, downforce = 5.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
@@ -81,7 +81,9 @@ const CARS := [
 	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
 		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 60.0},
 ]
-var spec := spec_of(pick())
+const Tuning := preload("res://scripts/tuning.gd")
+var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
+var spec := Tuning.tuned(spec_of(pick()), tune)
 static func spec_of(i: int) -> Dictionary:
 	return BASE.merged({} if CARS[i].has("model") else F1, true).merged(CARS[i], true)
 const CAR_FILE := "user://car.cfg"
@@ -135,6 +137,7 @@ func _ready() -> void:
 	var model: Node3D = load(spec.model).instantiate()
 	add_child(model)
 	body = model
+	Tuning.dress(model, spec, tune)
 
 	var wheels: Array[Node3D] = []
 	_find_wheels(model, wheels)
@@ -156,8 +159,9 @@ func _ready() -> void:
 		vw.use_as_steering = front
 		vw.use_as_traction = not front
 		add_child(vw)
+		var turn := global_basis.inverse() * w.global_basis # some models have one wheel mesh, turned round for the other side
 		w.reparent(vw, false)
-		w.transform = Transform3D.IDENTITY # at the wheel node's origin: engine seats it at the hub and spins it
+		w.transform = Transform3D(turn, Vector3.ZERO) # at the wheel node's origin: engine seats it at the hub and spins it
 		if not front:
 			rear_wheels.append(vw)
 		_hub_y[vw] = p.y
@@ -175,21 +179,13 @@ func _polish(n: Node) -> void:
 			var bm := mi.get_active_material(s) as BaseMaterial3D
 			if bm == null:
 				continue
-			if bm.resource_name == "F1Red" and spec.paint != null:
-				bm = bm.duplicate()
-				bm.albedo_color = spec.paint
-				mi.set_surface_override_material(s, bm)
 			if "Body" in nm or "Roof" in nm or bm.resource_name == "F1Red":
 				# Roof cap/scoop gets its own softer copy: its tight rear-lip curvature turned a mirror coat into a hard hotspot.
 				var roof := "Roof" in nm
 				if roof:
 					bm = bm.duplicate()
 					mi.set_surface_override_material(s, bm)
-				bm.metallic = 0.9
-				bm.roughness = 0.34 if roof else 0.14
-				bm.clearcoat_enabled = true
-				bm.clearcoat = 0.6 if roof else 1.0
-				bm.clearcoat_roughness = 0.3 if roof else 0.02
+				shine(bm, roof)
 			elif "Canopy" in nm or "Glass" in nm:
 				bm.albedo_color = Color(0.02, 0.03, 0.05, 1.0)
 				bm.metallic = 0.3
@@ -205,6 +201,13 @@ func _polish(n: Node) -> void:
 			_add_tail_glow(mi)
 	for c in n.get_children():
 		_polish(c)
+
+static func shine(bm: BaseMaterial3D, roof: bool) -> void: # clear-coated paint
+	bm.metallic = 0.9
+	bm.roughness = 0.34 if roof else 0.14
+	bm.clearcoat_enabled = true
+	bm.clearcoat = 0.6 if roof else 1.0
+	bm.clearcoat_roughness = 0.3 if roof else 0.02
 
 # Cheap fake bloom: an additive soft-edged quad just behind the LED bar (full-screen glow cost too much on mobile).
 func _add_tail_glow(mi: MeshInstance3D) -> void:

@@ -2,6 +2,7 @@ extends Node3D
 # One multiplayer race on a route of net_tracks.gd, driven by main.gd: the grid, the other cars, countdown, position and results.
 
 const Room := preload("res://scripts/room.gd")
+const Look := preload("res://scripts/look.gd")
 const Ghost := preload("res://scripts/ghost_car.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 const AHEAD := 20         # points: a phone that stands still for 2 s at full speed misses no gate
@@ -49,7 +50,8 @@ func setup(m: Node) -> void:
 	for s in grid:
 		if s != _room.me:
 			var g := Ghost.new()
-			g.spec = Ghost.spec_of(_room.players[s].car)
+			g.tune = Ghost.Tuning.unpack(_room.players[s].look)
+			g.spec = Ghost.Tuning.tuned(Ghost.spec_of(_room.players[s].car), g.tune)
 			g.visible = false # until its first state
 			add_child(g)
 			g.label(_room.players[s].name)
@@ -282,19 +284,36 @@ func _arch(i: int, text: String, color: Color, half: float) -> void:
 
 func _show_results() -> void:
 	_big.text = ""
-	var size: Vector2 = _main._ui_size
+	_main._hud.visible = false
+	var k: float = _main._ui_size.y / 390.0
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.04, 0.07, 0.93)
-	dim.size = size
+	dim.color = Color(0.03, 0.035, 0.05, 0.9)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_ui.add_child(dim)
-	var l: Label = _main._hud_label(0.055, HORIZONTAL_ALIGNMENT_CENTER)
-	l.text = "RESULTS\n"
+	var margin := Look.margin(k, 18.0)
+	_ui.add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", roundi(4 * k))
+	margin.add_child(col)
+	col.add_child(Look.label("RESULTS", 30, Look.TEXT, k))
 	for i in _room.results.size():
 		var r: Array = _room.results[i]
-		l.text += "\n%s%d.  %s   %s" % ["> " if r[0] == _room.me else "", i + 1, r[1], _main._fmt_time(r[2] / 1000.0) if r[2] else "did not finish"]
-	l.size = Vector2(size.x, size.y * 0.75)
-	l.position.y = size.y * 0.06
-	_ui.add_child(l)
-	var b: Button = _main._mk_btn("BACK TO ROOM", Color(0.3, 0.9, 0.4), Vector2(0.35, 0.82), Vector2(0.3, 0.13), 0.05)
+		var mine: bool = r[0] == _room.me
+		var line := PanelContainer.new()
+		line.add_theme_stylebox_override("panel", Look.box(Look.YELLOW if mine else Look.COAL, Look.LINE, k, 3.0))
+		var row := HBoxContainer.new()
+		line.add_child(row)
+		for d: Array in [["%d" % (i + 1), 46.0], [r[1], 0.0], [_main._fmt_time(r[2] / 1000.0) if r[2] else "did not finish", 130.0]]:
+			var l := Look.label(d[0], 16, Look.INK if mine else Look.TEXT, k)
+			l.custom_minimum_size.x = d[1] * k
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if d[1] == 46.0 else HORIZONTAL_ALIGNMENT_LEFT
+			if d[1] == 0.0:
+				l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(l)
+		col.add_child(line)
+	var b := Look.button("BACK TO ROOM", 20, true, k)
+	b.custom_minimum_size = Vector2(220, 46) * k
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	b.pressed.connect(func(): _main.menu.open("room"))
-	_ui.add_child(b)
+	col.add_child(b)
