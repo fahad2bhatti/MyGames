@@ -7,7 +7,7 @@ extends RefCounted
 #  - a light colour grade
 # Every texture is generated at start-up, so nothing has to be downloaded. Optional CC0 photo textures are used
 # instead when present: res://assets/textures/grass.jpg, rock.jpg, asphalt.jpg (see the upgrade notes).
-# GFX LOW (pause menu) keeps the plain materials and only applies the lake fix and the backdrop.
+# GFX LOW (pause menu, or by itself on a slow phone) keeps the plain materials, draws fewer pixels and no sun shadow, at 30 FPS.
 
 const GFX_FILE := "user://gfx.cfg"
 const TEX_DIR := "res://assets/textures/"
@@ -30,6 +30,16 @@ static func set_high(on: bool) -> void:
 	var c := ConfigFile.new()
 	c.set_value("gfx", "high", on)
 	c.save(GFX_FILE)
+
+# On a phone that manages 24 FPS, frames cover 2 or 3 physics steps by turns and the road jerks past. At a steady 30 each covers 2.
+static func apply(main: Node) -> void:
+	var on := high()
+	main.get_viewport().scaling_3d_scale = 0.6 if on else 0.45 # 3D below screen resolution; the UI stays crisp
+	main._sun.shadow_enabled = on
+	if not on:
+		Engine.max_fps = 30
+	elif Engine.max_fps == 30:
+		Engine.max_fps = 0
 
 # ---------------- Generated textures ----------------
 # One RGB texture holds three tileable noises: R broad blotches, G fine grain, B cells (pebbles, cracks).

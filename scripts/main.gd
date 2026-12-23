@@ -74,6 +74,9 @@ var _close_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
+const SLOW_FPS := 30.0 # less than this over 10 s of driving: the phone gets GFX LOW, unless the player chose
+var _fps_t := 0.0
+var _fps_n := 0
 # Lap timing: the start line is wherever the car spawns; a lap is one full forward turn around the ring.
 const BEST_FILE := "user://best_lap.cfg"
 var lap_label: Label
@@ -107,7 +110,6 @@ var menu: CanvasLayer # null when a test builds this scene by hand
 func _ready() -> void:
 	# Godot's Android vsync locks to 30 when it misses the 60Hz beat; OS compositor still paces to 60, so disable it for a steady 60.
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	get_viewport().scaling_3d_scale = 0.6 # render 3D at 60% res, upscale; UI stays crisp
 	var cfg := ConfigFile.new()
 	cfg.load(MAP_FILE)
 	open_world = cfg.get_value("map", "name", "open") == "open"
@@ -122,6 +124,7 @@ func _ready() -> void:
 			_trk.append(Vector2(pts[2 * i], pts[2 * i + 1]))
 	_build_track()
 	_build_sky()
+	Gfx.apply(self)
 
 	car = load("res://scripts/car.gd").new()
 	add_child(car)
@@ -284,7 +287,6 @@ func _build_sky() -> void:
 	sun.rotation_degrees = Vector3(-32, 40, 0) # a little lower, so the sun glow can show near the horizon
 	sun.light_energy = 1.25
 	sun.light_color = Color(1.0, 0.95, 0.88)
-	sun.shadow_enabled = true
 	sun.light_angular_distance = 1.0 # softer penumbra
 	sun.shadow_blur = 1.6
 	sun.directional_shadow_max_distance = 110.0
@@ -791,6 +793,7 @@ func _build_pause_ui() -> void:
 		skyb.text = "WEATHER: " + weather.mode)
 	_pause_ui.visibility_changed.connect(func():
 		skyb.text = "WEATHER: " + weather.mode
+		gfxb.text = "GFX: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
 		t.text = "PAUSED" if race == null else "THE RACE GOES ON"
 		for b in [restart, mapb, gfxb, carb]: # they start over or reload the scene
 			b.visible = race == null)
@@ -1082,7 +1085,23 @@ func _input(event: InputEvent) -> void:
 		orbit_yaw -= rel.x * 0.006
 		orbit_pitch = clampf(orbit_pitch - rel.y * 0.006, 0.05, 0.9) # never straight down onto the roof
 
+func _watch_fps(delta: float) -> void:
+	if car.linear_velocity.length() < 5.0:
+		return
+	_fps_t += delta
+	if _fps_t < 5.0: # new shaders make the first seconds slow on any phone
+		return
+	_fps_n += 1
+	if _fps_t < 15.0:
+		return
+	if _fps_n / 10.0 < SLOW_FPS and not FileAccess.file_exists(Gfx.GFX_FILE):
+		Gfx.set_high(false)
+		Gfx.apply(self)
+	_fps_t = 5.0
+	_fps_n = 0
+
 func _process(delta: float) -> void:
+	_watch_fps(delta)
 	if open_world and _sun:
 		# slow day arc (~6 min): sun drifts from high noon to a warm low sun and back
 		_day += delta / 360.0 * TAU
