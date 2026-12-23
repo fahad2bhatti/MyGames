@@ -7,9 +7,11 @@ extends RefCounted
 #  - a light colour grade
 # Every texture is generated at start-up, so nothing has to be downloaded. Optional CC0 photo textures are used
 # instead when present: res://assets/textures/grass.jpg, rock.jpg, asphalt.jpg (see the upgrade notes).
-# GFX LOW (pause menu) keeps the plain materials and only applies the lake fix and the backdrop.
+# GFX LOW (pause menu, or by itself on a slow phone) keeps the plain materials and no sun shadow, at 30 FPS.
+# RESOLUTION is a choice of its own: 480p, 720p, 1080p or AUTO.
 
 const GFX_FILE := "user://gfx.cfg"
+const HEIGHTS: Array[int] = [480, 720, 1080]
 const TEX_DIR := "res://assets/textures/"
 const WATER_Y := 40.4
 const LAKE := Rect2(-1092.4, 65.7, 645.0, 248.4) # Blender water sheet: x, z, width, depth
@@ -20,16 +22,60 @@ static var _detail: ImageTexture
 static var _bump: ImageTexture
 static var _shaders := {}
 
-static func high() -> bool:
+static func _read(key: String, default: Variant) -> Variant:
 	var c := ConfigFile.new()
-	if c.load(GFX_FILE) != OK:
-		return true
-	return c.get_value("gfx", "high", true)
+	c.load(GFX_FILE)
+	return c.get_value("gfx", key, default)
+
+static func _write(key: String, value: Variant) -> void:
+	var c := ConfigFile.new()
+	c.load(GFX_FILE) # keep the other choices
+	c.set_value("gfx", key, value)
+	c.save(GFX_FILE)
+
+static func high() -> bool:
+	return _read("high", true)
 
 static func set_high(on: bool) -> void:
-	var c := ConfigFile.new()
-	c.set_value("gfx", "high", on)
-	c.save(GFX_FILE)
+	_write("high", on)
+
+static func chosen() -> bool: # HIGH or LOW is settled, by the player or by a slow phone
+	return _read("high", null) != null
+
+# Lines of the 3D picture. 0 = AUTO: the most this phone keeps up with (found by slower()).
+static func resolution() -> int:
+	return _read("res", 0)
+
+static func lines() -> int:
+	var r := resolution()
+	return r if r > 0 else (int(_read("auto", HEIGHTS[-1])) if high() else HEIGHTS[0])
+
+static func next_resolution(screen: int) -> void: # AUTO, then each size this screen can show
+	var all := [0] + HEIGHTS.filter(func(h: int) -> bool: return h <= maxi(screen, HEIGHTS[0]))
+	_write("res", all[(all.find(resolution()) + 1) % all.size()])
+	_write("auto", HEIGHTS[-1]) # choosing AUTO again starts the search again
+
+static func slower() -> void: # AUTO only: one size down
+	if resolution() == 0:
+		_write("auto", HEIGHTS[maxi(HEIGHTS.find(lines()) - 1, 0)])
+
+static func resolution_name() -> String:
+	return ("AUTO (%dp)" if resolution() == 0 else "%dp") % lines()
+
+static func scale(screen: Vector2i) -> float: # of the 3D picture; the UI stays crisp
+	return clampf(float(lines()) / mini(screen.x, screen.y), 0.25, 1.0)
+
+# On a phone that manages 24 FPS, frames cover 2 or 3 physics steps by turns and the road jerks past. At a steady 30 each covers 2.
+static func apply(main: Node) -> void:
+	var on := high()
+	var vp: Viewport = main.get_viewport()
+	vp.scaling_3d_scale = scale(main.get_window().size)
+	vp.msaa_3d = Viewport.MSAA_2X if on else Viewport.MSAA_DISABLED # 0.3 ms on a Pixel 7a
+	main._sun.shadow_enabled = on
+	if not on:
+		Engine.max_fps = 30
+	elif Engine.max_fps == 30:
+		Engine.max_fps = 0
 
 # ---------------- Generated textures ----------------
 # One RGB texture holds three tileable noises: R broad blotches, G fine grain, B cells (pebbles, cracks).

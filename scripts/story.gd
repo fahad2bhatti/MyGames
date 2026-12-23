@@ -3,6 +3,7 @@ extends CanvasLayer
 # Chapters 1-4 use the open-world gate race, 5-6 the circuit. main.gd still runs the race; this only tells the
 # story, sets the goal and saves progress (user://story.cfg). Edit CHAPTERS to change text or goals.
 
+const Look := preload("res://scripts/look.gd")
 const SAVE := "user://story.cfg"
 const MAP_FILE := "user://map.cfg" # same file main.gd reads: "open" or "circuit"
 const CHAPTERS := [
@@ -60,10 +61,10 @@ func setup(m: Node, open_world: bool) -> void:
 	if CHAPTERS[nxt]["map"] == here:
 		chapter = nxt
 		_show(CHAPTERS[nxt]["title"], "\n\n".join(CHAPTERS[nxt]["lines"]), "GOAL: " + CHAPTERS[nxt]["goal_text"],
-			[["START", Color(0.3, 0.9, 0.4), _close]])
+			[["START", _close]])
 	else:
 		_show(CHAPTERS[nxt]["title"], "This chapter is on the %s." % ("valley road" if CHAPTERS[nxt]["map"] == "open" else "Larkhaven Ring circuit"), "",
-			[["GO THERE", Color(0.3, 0.9, 0.4), _switch_map.bind(CHAPTERS[nxt]["map"])], ["FREE DRIVE", Color(0.4, 0.8, 1.0), _close]])
+			[["GO THERE", _switch_map.bind(CHAPTERS[nxt]["map"])], ["FREE DRIVE", _close]])
 
 # Called by main.gd.
 func gate_passed(gates: int) -> void:
@@ -92,9 +93,9 @@ func _check(kind: String, value: int) -> void:
 	cfg.load(SAVE)
 	cfg.set_value("story", "next", maxi(_next(), chapter + 1))
 	cfg.save(SAVE)
-	var buttons := [["KEEP DRIVING", Color(0.4, 0.8, 1.0), _close]]
+	var buttons := [["KEEP DRIVING", _close]]
 	if chapter + 1 < CHAPTERS.size():
-		buttons.push_front(["NEXT CHAPTER", Color(0.3, 0.9, 0.4), _switch_map.bind(CHAPTERS[chapter + 1]["map"])])
+		buttons.push_front(["NEXT CHAPTER", _switch_map.bind(CHAPTERS[chapter + 1]["map"])])
 	_show("CHAPTER COMPLETE", CHAPTERS[chapter]["done"], "", buttons)
 
 func _next() -> int:
@@ -120,37 +121,39 @@ func _show(title: String, body: String, goal: String, buttons: Array) -> void:
 	if _card:
 		_card.queue_free()
 	get_tree().paused = true
-	var ui: Vector2 = main._ui_size
+	var k: float = main._ui_size.y / 390.0
 	var root := ColorRect.new()
-	root.color = Color(0.02, 0.03, 0.05, 0.82)
+	root.color = Color(0.02, 0.025, 0.035, 0.4)
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(root)
 	_card = root
-	var t := _label(title, 0.07, Color(1.0, 0.8, 0.25))
-	t.position = Vector2(ui.x * 0.1, ui.y * 0.08); t.size = Vector2(ui.x * 0.8, ui.y * 0.1)
-	root.add_child(t)
-	var b := _label(body, 0.042, Color(0.95, 0.96, 1.0))
-	b.position = Vector2(ui.x * 0.12, ui.y * 0.21); b.size = Vector2(ui.x * 0.76, ui.y * 0.46)
+	main._hud.visible = false
+	root.tree_exiting.connect(func():
+		if _card == null or _card == root: # not when another card took its place
+			main._hud.visible = not main._pause_ui.visible)
+	root.add_child(Look.shade(Vector2(0, 1), Vector2(0.55, -0.4), 0.95))
+	var margin := Look.margin(k, 26.0)
+	root.add_child(margin)
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_END
+	col.add_theme_constant_override("separation", roundi(10 * k))
+	margin.add_child(col)
+	if " - " in title: # "CHAPTER 1 - THE RED ARROW"
+		col.add_child(Look.label(title.get_slice(" - ", 0), 17, Look.YELLOW, k))
+	col.add_child(Look.label(title.get_slice(" - ", 1) if " - " in title else title, 34, Look.TEXT, k))
+	var b := Look.label(body, 15.5, Look.TEXT, k)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root.add_child(b)
+	b.add_theme_constant_override("line_spacing", 0)
+	col.add_child(b)
 	if goal != "":
-		var g := _label(goal, 0.045, Color(0.45, 1.0, 0.6))
-		g.position = Vector2(ui.x * 0.1, ui.y * 0.68); g.size = Vector2(ui.x * 0.8, ui.y * 0.07)
-		root.add_child(g)
-	for i in buttons.size():
-		var d: Array = buttons[i]
-		var x := 0.5 - 0.13 * buttons.size() + 0.26 * i + 0.01
-		var btn: Button = main._mk_btn(d[0], d[1], Vector2(x, 0.8), Vector2(0.24, 0.13), 0.05)
-		btn.pressed.connect(d[2])
-		root.add_child(btn)
-
-func _label(text: String, frac: float, col: Color) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", int(main._ui_size.y * frac))
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", 6)
-	return l
+		col.add_child(Look.label(goal, 18, Look.YELLOW, k))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", roundi(12 * k))
+	col.add_child(row)
+	for d: Array in buttons:
+		var btn := Look.button(d[0], 21, d == buttons[0], k)
+		btn.custom_minimum_size = Vector2(190, 52) * k
+		btn.pressed.connect(d[1])
+		row.add_child(btn)
+	(row.get_child(0) as Button).grab_focus()

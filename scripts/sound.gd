@@ -1,5 +1,5 @@
 extends Node
-# Every sound in the game, synthesized at start-up (no audio files). main.gd calls update() each frame and one() for events.
+# Every sound in the game: engines and tyres from real CC0 recordings (tools/make_engines.py), the rest and two engines computed at start-up. main.gd calls update() each frame and one() for events.
 # All loops are periodic by construction and never stop while audible: a loop with a bad join, or one that is restarted
 # many times a second, is heard as ticking.
 
@@ -10,21 +10,20 @@ const IDLE_REF := 1.4      # the idle loop is made near idle speed: a fast loop 
 # fire: when each cylinder fires, as a share of the two-turn cycle; uneven = the V8 burble and the rally boxer's off-beat.
 # tone: exhaust resonances in Hz at `ref` rpm. rough: noise in each bang. turbo / pops: 0..1 loudness.
 # soft: treble cut in Hz at `ref` rpm, for engines whose 2-5 kHz rasp hurt the ears on a phone (0 = none).
-const V10 := {fire = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], idle = 4200.0, red = 15000.0, ref = 9000.0,
-	tone = [750.0, 1500.0, 2900.0], ring = 0.0025, rough = 0.06, db = -9.5, turbo = 0.0, pops = 0.2, soft = 700.0}
+const V10 := {file = "f1", bands = [4286.0, 7141.0, 8048.0], idle = 3900.0, red = 11800.0, db = -1.5, turbo = 0.0, pops = 0.3, soft = 700.0} # the three F1s
 const V8 := {fire = [0.0, 0.105, 0.25, 0.395, 0.5, 0.605, 0.77, 0.875], idle = 650.0, red = 6400.0, ref = 3200.0,
 	tone = [85.0, 230.0, 620.0], ring = 0.012, rough = 0.3, db = -6.0, turbo = 0.0, pops = 0.5, soft = 0.0} # big V8
+# Those with `file` are real recordings held at the engine speeds in `bands` (rpm), made by tools/make_engines.py; the others are computed at start-up.
 const ENGINES := {
-	"SAPPHIRE": {fire = [0.0, 0.2, 0.4, 0.6, 0.8], idle = 900.0, red = 7200.0, ref = 4200.0, # turbo five: warbling growl
-		tone = [210.0, 540.0, 1250.0], ring = 0.006, rough = 0.1, db = -8.5, turbo = 0.25, pops = 0.2, soft = 900.0},
-	"STREET COUPE": {fire = [0.0, 0.25, 0.5, 0.75], idle = 800.0, red = 6800.0, ref = 3800.0, # small four: smooth and quiet
-		tone = [180.0, 420.0, 900.0], ring = 0.007, rough = 0.06, db = -11.0, turbo = 0.0, pops = 0.0, soft = 1200.0},
-	"JDM DRIFT": {fire = [0.0, 0.1667, 0.3333, 0.5, 0.6667, 0.8333], idle = 950.0, red = 8200.0, ref = 4800.0, # turbo straight six
-		tone = [260.0, 780.0, 1700.0], ring = 0.005, rough = 0.08, db = -8.5, turbo = 0.35, pops = 0.3, soft = 1000.0},
+	"SAPPHIRE": {file = "sapphire", bands = [1087.0, 1657.0, 4342.0], idle = 900.0, red = 6700.0, db = -1.0, turbo = 0.35, pops = 0.3, soft = 900.0}, # turbo five: warbling growl
+	"STREET COUPE": {file = "coupe", bands = [1000.0, 2560.0, 6210.0], idle = 850.0, red = 6800.0, db = -3.5, turbo = 0.0, pops = 0.0, soft = 1200.0}, # small four: smooth and quiet
+	"JDM DRIFT": {file = "jdm", bands = [757.0, 1419.0, 3530.0, 7037.0], idle = 850.0, red = 7900.0, db = -1.0, turbo = 0.45, pops = 0.5, soft = 1000.0}, # turbo straight six
 	"MUSCLE GT": V8,
-	"RETRO GT": V8,
+	"RETRO GT": {file = "retro", bands = [805.0, 1444.0, 2265.0, 6478.0], idle = 720.0, red = 6300.0, db = -2.0, turbo = 0.0, pops = 0.5, soft = 0.0}, # old V8: an uneven burble
 	"WRC RALLY": {fire = [0.0, 0.21, 0.5, 0.71], idle = 1100.0, red = 7600.0, ref = 4400.0, # turbo boxer
 		tone = [150.0, 480.0, 1400.0], ring = 0.008, rough = 0.26, db = -7.0, turbo = 0.8, pops = 1.0, soft = 0.0},
+	"SHAHEEN V12": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1300.0, red = 8000.0, db = -1.0, turbo = 0.0, pops = 0.7, soft = 900.0},
+	"SULTAN W16": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 850.0, red = 6600.0, db = -2.5, turbo = 0.7, pops = 0.3, soft = 1000.0},
 }
 
 var car: VehicleBody3D
@@ -56,20 +55,32 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	_rng.seed = 5
 	if AudioServer.get_bus_effect_count(0) == 0: # the bus outlives a scene reload
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
-	_loop("engine_on", engine_loop(spec.ref, 1.0))
-	_loop("engine_off", engine_loop(spec.ref, 0.4))
-	_loop("engine_idle", engine_loop(spec.idle * IDLE_REF, 0.7))
-	if spec.turbo > 0.0:
+	if spec.has("bands"):
+		for k in spec.bands.size():
+			for way in ["on", "off"]:
+				_file("engine_%s_%d" % [way, k], "%s_%d_%s" % [spec.file, k, way])
+	else:
+		_loop("engine_on", engine_loop(spec.ref, 1.0))
+		_loop("engine_off", engine_loop(spec.ref, 0.4))
+		_loop("engine_idle", engine_loop(spec.idle * IDLE_REF, 0.7))
+	if spec.turbo > 0.0 and not spec.has("bands"): # the player disliked its whistle; the others keep the sigh on lift-off
 		_loop("turbo", _tone_loop([2400.0, 4810.0], [0.7, 0.2], 0.05))
-	_loop("road", _noise(1.0, 0.07, 0.0))
 	_loop("gravel", _crunch())
 	_loop("rain", _noise(1.7, 0.3, 0.08))
 	_loop("wind", _noise(1.5, 0.22, 0.03))
-	_loop("squeal", _tone_loop([930.0, 1410.0, 1870.0], [0.5, 0.25, 0.12], 0.25))
+	if spec.has("bands"):
+		_file("road", "tyre_roll")
+		_file("squeal", "tyre_squeal")
+	else:
+		_loop("road", _noise(1.0, 0.07, 0.0))
+		_loop("squeal", _tone_loop([930.0, 1410.0, 1870.0], [0.5, 0.25, 0.12], 0.25))
 	_loop("brake", _noise(0.7, 0.55, 0.35))
 	_loop("scrape", _scrape())
 	_shot("shift", _hit(0.09, 520.0, 260.0, 60.0, 0.8, 0.7))
-	_shot("pop", _hit(0.16, 480.0, 170.0, 34.0, 1.8, 0.55))
+	if spec.has("bands"):
+		_shots["pop"] = _player(load("res://assets/sound/backfire.wav"))
+	else:
+		_shot("pop", _hit(0.16, 480.0, 170.0, 34.0, 1.8, 0.55))
 	_shot("blowoff", _whoosh(0.32, 0.75, 26.0))
 	_shot("thud", _hit(0.3, 330.0, 110.0, 16.0, 1.3, 0.5))
 	_shot("crash", _crash())
@@ -139,13 +150,13 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 			one("pop", _rng.randf_range(-19.0, -11.0), _rng.randf_range(0.8, 1.25))
 	_load = move_toward(_load, 0.0 if _cut > 0.0 else absf(car.throttle_override), delta * (14.0 if _cut > 0.0 else 7.0))
 	_boost = move_toward(_boost, _load * revs, delta * (1.2 if on else 4.0))
-	var turns: float = lerpf(spec.idle, spec.red, revs) / spec.ref
+	var turning := lerpf(spec.idle, spec.red, revs) # rpm
 	var loud := lerpf(0.55, 1.0, revs)
-	var low := 1.0 - smoothstep(0.05, 0.4, revs) # how much of the idle loop is heard
-	_mix("engine_idle", low * (0.6 + 0.4 * _load), spec.db - 1.0, turns * spec.ref / (spec.idle * IDLE_REF), delta)
-	_mix("engine_on", (1.0 - low) * _load * loud, spec.db, turns, delta)
-	_mix("engine_off", (1.0 - low) * (1.0 - 0.75 * _load) * loud * 0.8, spec.db - 1.0, turns, delta)
-	if spec.turbo > 0.0:
+	if spec.has("bands"):
+		_mix_bands(turning, loud, delta)
+	else:
+		_mix_loops(turning, revs, loud, delta)
+	if _loops.has("turbo"):
 		_mix("turbo", _boost * spec.turbo, -23.0, 0.7 + 0.9 * _boost, delta)
 	# ground, air and brakes
 	var roll := clampf(kmh / 200.0, 0.0, 1.0) if grounded else 0.0
@@ -173,6 +184,23 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 			_bird = _rng.randf_range(3.0, 9.0)
 			one("bird", _rng.randf_range(-30.0, -22.0), _rng.randf_range(0.8, 1.3))
 
+func _mix_loops(turning: float, revs: float, loud: float, delta: float) -> void:
+	var turns: float = turning / spec.ref
+	var low := 1.0 - smoothstep(0.05, 0.4, revs) # how much of the idle loop is heard
+	_mix("engine_idle", low * (0.6 + 0.4 * _load), spec.db - 1.0, turns * spec.ref / (spec.idle * IDLE_REF), delta)
+	_mix("engine_on", (1.0 - low) * _load * loud, spec.db, turns, delta)
+	_mix("engine_off", (1.0 - low) * (1.0 - 0.75 * _load) * loud * 0.8, spec.db - 1.0, turns, delta)
+
+func _mix_bands(turning: float, loud: float, delta: float) -> void: # the two recordings nearest to this engine speed, by equal power
+	var at := 0.0
+	for k in range(1, spec.bands.size()):
+		at += clampf(inverse_lerp(spec.bands[k - 1], spec.bands[k], turning), 0.0, 1.0)
+	for k in spec.bands.size():
+		var near := cos(minf(absf(at - k), 1.0) * PI / 2.0)
+		var pitch: float = turning / spec.bands[k]
+		_mix("engine_on_%d" % k, near * _load * loud, spec.db, pitch, delta)
+		_mix("engine_off_%d" % k, near * (1.0 - 0.75 * _load) * loud * 0.8, spec.db - 1.0, pitch, delta)
+
 func rail_hit(power: float) -> void:
 	one("thud", clampf(-16.0 + power * 0.9, -16.0, -2.0), _rng.randf_range(0.9, 1.1), 0.5)
 	if power > 9.0:
@@ -180,10 +208,17 @@ func rail_hit(power: float) -> void:
 
 # ---------------- players ----------------
 func _loop(nm: String, data: PackedFloat32Array) -> void:
-	data.append(data[0]) # the engine plays the frame at loop_end too: without this it reads past the data and can crash
+	data.append(data[0]) # the engine plays the frame at loop_end and goes on at the second one: this keeps the loop its full length
 	var w := _wav(data)
 	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	w.loop_end = data.size() - 1
+	w.loop_end = data.size() - 1 # the last frame, see _file
+	_loops[nm] = _player(w)
+	_vol[nm] = 0.0
+
+func _file(nm: String, file: String) -> void:
+	var w: AudioStreamWAV = load("res://assets/sound/%s.wav" % file)
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = w.data.size() / 2 - 1 # 16 bit, one channel; the engine plays this frame too: one more is outside the memory and crashed the phone
 	_loops[nm] = _player(w)
 	_vol[nm] = 0.0
 

@@ -5,7 +5,7 @@ const Delivery := preload("res://scripts/delivery.gd")
 var d: Node
 
 func _title() -> String:
-	return d._card.get_child(0).text if d._card else ""
+	return d._card.find_children("*", "Label", true, false)[0].text if d._card else ""
 
 func _run() -> void:
 	await process_frame
