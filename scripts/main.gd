@@ -9,6 +9,7 @@ const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
 const Weather := preload("res://scripts/weather.gd")
+const NetRace := preload("res://scripts/net_race.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -100,6 +101,7 @@ var orbit_dist := 7.0
 var _ui_size := Vector2(1920, 1080)
 var _ring_mat: ShaderMaterial # distant mountains: haze colour follows the day cycle
 var story: Node
+var race: Node3D # multiplayer race, else null
 var menu: CanvasLayer # null when a test builds this scene by hand
 
 func _ready() -> void:
@@ -147,7 +149,7 @@ func _ready() -> void:
 		menu = Menu.new()
 		add_child(menu)
 		menu.setup(self)
-		if open_world:
+		if open_world and race == null:
 			add_child(Traffic.new())
 			city.traffic()
 	else:
@@ -682,6 +684,9 @@ func _draw_rpm() -> void:
 func _draw_map() -> void:
 	var sz := map_ctl.size.x
 	var c := Vector2(sz, sz) * 0.5
+	if race:
+		race.draw_map(map_ctl)
+		return
 	if open_world: # north-up radar: the road within 500 m of the car
 		var kk := (sz * 0.5 - 8.0) / 500.0
 		var me := Vector2(car.global_position.x, car.global_position.z)
@@ -784,13 +789,17 @@ func _build_pause_ui() -> void:
 	skyb.pressed.connect(func():
 		weather.next()
 		skyb.text = "WEATHER: " + weather.mode)
-	_pause_ui.visibility_changed.connect(func(): skyb.text = "WEATHER: " + weather.mode)
+	_pause_ui.visibility_changed.connect(func():
+		skyb.text = "WEATHER: " + weather.mode
+		t.text = "PAUSED" if race == null else "THE RACE GOES ON"
+		for b in [restart, mapb, gfxb, carb]: # they start over or reload the scene
+			b.visible = race == null)
 	_pause_ui.add_child(skyb)
 	for b in [resume, restart, _mute_btn]:
 		_pause_ui.add_child(b)
 
 func _set_paused(on: bool) -> void:
-	get_tree().paused = on
+	get_tree().paused = on and race == null # the others drive on
 	_pause_ui.visible = on
 	if on: # a held button never gets its release while paused
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
@@ -891,10 +900,24 @@ func _move_gate() -> void:
 	_gate.position = Vector3(_trk[i].x, _trk_y[i], _trk[i].y)
 	_gate.rotation.y = atan2(t.x, t.y)
 
+func start_race() -> void: # by menu.gd, on a scene loaded for it
+	race = NetRace.new()
+	add_child(race)
+	race.setup(self)
+
+func end_race() -> void:
+	if race:
+		race.queue_free()
+		race = null
+		car.frozen = free_cam
+
 func _race_update(delta: float) -> void:
 	lap_label.visible = true
 	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
 	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
+	if race:
+		race.tick()
+		return
 	if story and story.drop >= 0:
 		story.tick(delta)
 		return

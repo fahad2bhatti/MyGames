@@ -28,6 +28,8 @@ for c in $CARS; do
 done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"
 run "menu" --script res://tests/menu_test.gd
+run "other players' car" --script res://tests/ghost_test.gd
+out="$(GODOT="$GODOT" bash tests/net_test.sh)"; grep -q '^PASS' <<<"$out" && echo "PASS  multiplayer room" || { echo "FAIL  multiplayer room"; grep -E "FAIL|SCRIPT" <<<"$out"; fails=$((fails + 1)); }
 run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd

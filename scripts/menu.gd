@@ -4,6 +4,8 @@ extends CanvasLayer
 const Car := preload("res://scripts/car.gd")
 const Story := preload("res://scripts/story.gd")
 const Delivery := preload("res://scripts/delivery.gd")
+const Room := preload("res://scripts/room.gd")
+const NetMenu := preload("res://scripts/net_menu.gd")
 
 const AMBER := Color("e0ac4c")
 const SLATE := Color("141a29")
@@ -12,8 +14,8 @@ const TEXT := Color("eef2f8")
 const SUB := Color("aeb8ca")
 const INK := Color("141021")
 
-static var page := "start" # "start", "menu", "garage" or "" (driving); static so it survives a scene reload
-static var mode := "story" # what DRIVE started: "story", "delivery" or "" (free drive)
+static var page := "start" # "start", "menu", "garage", "mp", "room" or "" (driving); static so it survives a scene reload
+static var mode := "story" # what DRIVE started: "story", "delivery", "net" or "" (free drive)
 
 var main: Node
 var _k := 1.0 # the design is 390 high
@@ -38,6 +40,8 @@ var _garage_next: Button
 var _garage_name: Label
 var _garage_count: Label
 var _garage_holder: Node3D
+var net_menu := NetMenu.new()
+var _net_btn: Button
 var _bold := FontVariation.new()
 
 func setup(m: Node) -> void:
@@ -50,6 +54,8 @@ func setup(m: Node) -> void:
 	_start = _build_start()
 	_menu = _build_menu()
 	_garage = _build_garage()
+	add_child(net_menu)
+	net_menu.setup(self)
 	open(page)
 
 func open(p: String) -> void:
@@ -58,10 +64,16 @@ func open(p: String) -> void:
 	_start.visible = p == "start"
 	_menu.visible = p == "menu"
 	_garage.visible = p == "garage"
+	if p != "" and p != "room":
+		Room.drop()
+	main.end_race()
+	net_menu.show_page(p)
 	if p == "":
 		main.roam = mode == "" and main.open_world
 		main._restart()
-		if mode != "":
+		if mode == "net":
+			main.start_race()
+		elif mode != "":
 			_add_story()
 		return
 	main._set_paused(true)
@@ -72,7 +84,7 @@ func open(p: String) -> void:
 	elif p == "garage":
 		_refresh()
 		_garage_next.grab_focus()
-	else:
+	elif p == "start":
 		_start_btn.grab_focus()
 
 func _add_story() -> void:
@@ -88,8 +100,8 @@ func _next_chapter() -> int:
 
 # Start a fresh run. The scene is only reloaded when the car or the map differs from what is already built.
 func _drive(what: String) -> void:
+	var reload: bool = what == "net" or mode == "net" or main.car.spec.name != Car.CARS[Car.pick()].name
 	mode = what
-	var reload: bool = main.car.spec.name != Car.CARS[Car.pick()].name
 	var next := _next_chapter()
 	if what != "story" or next < Story.CHAPTERS.size():
 		var map_name: String = Story.CHAPTERS[next]["map"] if what == "story" else "open"
@@ -113,8 +125,10 @@ func _back() -> void:
 		get_tree().quit()
 	elif page == "menu":
 		open("start")
-	elif page == "garage":
+	elif page == "garage" or page == "mp":
 		open("menu")
+	elif page == "room":
+		open("mp")
 	elif main.story and main.story._card:
 		open("menu")
 	else:
@@ -352,17 +366,20 @@ func _build_menu() -> Control:
 		c.size_flags_stretch_ratio = ratio
 		columns.append(c)
 
-	# left: modes. Settings is plan step 2.3, multiplayer is phase 6.
+	# left: modes. Settings is plan step 2.3.
 	row.add_child(columns[0])
 	var free := _card("SINGLE PLAYER", "Free drive · Noorabad city")
 	_free_btn = free[0]
 	_free_btn.pressed.connect(_drive.bind(""))
 	columns[0].add_child(_free_btn)
-	for d: Array in [["MULTIPLAYER", "Coming soon"], ["GARAGE", "Zuki Motors"], ["SETTINGS", "Coming soon"]]:
+	for d: Array in [["MULTIPLAYER", "Same Wi-Fi or hotspot"], ["GARAGE", "Zuki Motors"], ["SETTINGS", "Coming soon"]]:
 		var card := _card(d[0], d[1])
 		if d[0] == "GARAGE":
 			_garage_btn = card[0]
 			_garage_btn.pressed.connect(open.bind("garage"))
+		elif d[0] == "MULTIPLAYER":
+			_net_btn = card[0]
+			_net_btn.pressed.connect(open.bind("mp"))
 		else:
 			card[0].disabled = true
 			card[1].add_theme_color_override("font_color", SUB)

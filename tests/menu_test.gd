@@ -78,6 +78,24 @@ func _run() -> void:
 	await _frames(3)
 	_check(main.story == null and main.roam, "free drive after a delivery: back in the city")
 	menu.open("menu")
+	menu._net_btn.pressed.emit()
+	_check(menu.page == "mp" and root.gui_get_focus_owner() == menu.net_menu.host_btn, "MULTIPLAYER opens its page")
+	menu.net_menu.host_btn.pressed.emit()
+	var room = menu.Room.current
+	for s in range(2, 9):
+		room.players[s] = room._player("WWWWWWWWWWWWWW", 4)
+	root.size = Vector2i(1280, 720)
+	screen.size = Vector2(root.size)
+	await _frames(5)
+	var cut := 0
+	for c: Control in menu.net_menu.pages.room.find_children("*", "Button", true, false) + menu.net_menu._grid.get_children():
+		if not screen.encloses(c.get_global_rect()):
+			cut += 1
+	_check(menu.page == "room" and cut == 0 and menu.net_menu._grid.get_child_count() == 8, "a full room fits the screen")
+	menu._back()
+	_check(menu.page == "mp" and menu.Room.current == null, "back in the room leaves it")
+	menu._back()
+	_check(menu.page == "menu", "back on MULTIPLAYER returns to the menu")
 	menu._back()
 	_check(menu.page == "start", "back on the menu returns to start")
 	print("PASS" if ok else "FAIL")
