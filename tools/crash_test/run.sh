@@ -26,6 +26,8 @@ while [ $((SECONDS - T0)) -lt $((limit - 15)) ]; do
 		grep -qE 'DEVICE_LOST|device was lost' $log && { sleep 1; end="GPU FAULT"; break; }
 	done
 	kill $L 2>/dev/null; wait $L 2>/dev/null
+	# OpenGL does not die of a GPU fault: the picture stops for good while the app lives on. drive.gd writes a line every 5 s.
+	if [ "$end" = "still alive" ] && ! a logcat -d -v brief --pid=$pid -t "$(a shell "date -d @\$((\$(date +%s) - 20)) '+%m-%d %H:%M:%S.000'" | tr -d '\r')" | grep -q 'GPUTEST t'; then end="FROZEN"; fi
 	last=$(grep -oE "GPUTEST t [0-9]+ s, [0-9]+ FPS.*" $log | tail -1)
 	echo "$(date +%H:%M) $label [$words] run $n: $end after $((SECONDS - start)) s | $last" | tee -a $S/logs/runs.txt
 	case "$end" in "still alive"|"phone gone"|"ended") break;; esac

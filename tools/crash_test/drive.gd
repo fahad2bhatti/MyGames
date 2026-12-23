@@ -203,6 +203,8 @@ func _process(delta: float) -> void:
 				print("GPUTEST by hand t %.0f s, %d FPS, at %s, %.0f km/h, weather %s, car %s, paused %s, in menu %s, video %.0f MB" % [(Time.get_ticks_msec() - began) / 1000.0, Engine.get_frames_per_second(), m.car.global_position.snappedf(1.0), m.car.linear_velocity.length() * 3.6, sky, m.car.spec.name if "spec" in m.car else "?", get_tree().paused, m.menu != null and is_instance_valid(m.menu), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0])
 		return
 	if car and is_instance_valid(car):
+		main._fps_t = 0.0 # the game must not change its picture by itself: that would switch the shadow on or off
+		main._sun.shadow_enabled = not words.has("noshadow")
 		if words.has("stillsun"):
 			main._day = 0.0
 		if words.has("nodecal"):
@@ -220,4 +222,4 @@ func _process(delta: float) -> void:
 					extra[n].set_instance_transform((frames * 7 + k) % 300, Transform3D(Basis().scaled(Vector3.ONE * 0.1), o + Vector3(k * 0.1 - 3.0, 0, n * 0.2 - 4.0)))
 	if secs - said >= 5.0:
 		said = secs
-		print("GPUTEST t %.0f s, %d FPS, frame %d, at %s, leg %d point %d, put back %d times, video %.0f MB" % [(Time.get_ticks_msec() - began) / 1000.0, Engine.get_frames_per_second(), frames, car.global_position.snappedf(1.0) if car and is_instance_valid(car) else Vector3.ZERO, leg, at, puts, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0])
+		print(("GPUTEST t %.0f s, %d FPS, frame %d, at %s, leg %d point %d, put back %d times, video %.0f MB, shadow " + str(is_instance_valid(main) and main._sun.shadow_enabled) + ", picture %.2f") % [(Time.get_ticks_msec() - began) / 1000.0, Engine.get_frames_per_second(), frames, car.global_position.snappedf(1.0) if car and is_instance_valid(car) else Vector3.ZERO, leg, at, puts, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0, get_viewport().scaling_3d_scale])
