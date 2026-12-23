@@ -2,7 +2,7 @@ extends RefCounted
 # Graphics upgrade for both maps, built to stay cheap on the Mobile renderer:
 #  - world-space detail shaders (the Blender meshes have no UVs): terrain with slope rock, snow, lake beach;
 #    asphalt with grain and aggregate; gravel shoulders; rocks; leaf colour variation; animated lake
-#  - a ring of distant mountains behind the 3 km map, hazed into the sky
+#  - a ring of distant mountains behind the map, hazed into the sky
 #  - lake fix: the water sheet floated above a hollow on its north side (dark strip); the bank is raised under it
 #  - a light colour grade
 # Every texture is generated at start-up, so nothing has to be downloaded. Optional CC0 photo textures are used
@@ -156,6 +156,7 @@ uniform float rough_lo = 0.7;
 uniform float rough_hi = 0.95;
 uniform float bump_amt = 0.2;
 uniform float tri = 0.0;
+uniform float tint = 0.0; // 1: base times the vertex colour
 varying vec3 wp;
 varying vec3 wn;
 
@@ -179,7 +180,7 @@ void fragment() {
 		bb = texture(bump, wp.xz * scale * 3.0).rg;
 	}
 	vec3 big = texture(detail, wp.xz * 0.012).rgb;
-	vec3 col = base * mix(1.0 - vary, 1.0 + vary, d.r) * mix(1.0 - patch_amt, 1.0 + patch_amt, big.g);
+	vec3 col = base * mix(vec3(1.0), COLOR.rgb, tint) * mix(1.0 - vary, 1.0 + vary, d.r) * mix(1.0 - patch_amt, 1.0 + patch_amt, big.g);
 	col += vec3(0.16, 0.155, 0.15) * step(1.0 - speck * 0.3, d.g) * near;
 	if (use_photo > 0.5) {
 		col = mix(col, texture(photo, wp.xz * photo_scale).rgb * mix(0.85, 1.15, big.r), near * 0.9);
@@ -222,6 +223,8 @@ render_mode unshaded, fog_disabled, cull_disabled;
 uniform vec3 haze : source_color = vec3(0.62, 0.72, 0.84);
 uniform vec3 sun_dir = vec3(0.4, 0.6, 0.5);
 uniform float peak = 700.0;
+uniform float dim = 1.0;
+uniform float mist = 0.0;
 varying vec3 wp;
 varying vec3 wn;
 
@@ -237,7 +240,7 @@ void fragment() {
 	vec3 rock = vec3(0.30, 0.33, 0.37) * lit;
 	vec3 col = mix(rock, vec3(0.93, 0.95, 1.0) * mix(0.75, 1.0, lit), snow);
 	float h = clamp(wp.y / peak, 0.0, 1.0);
-	ALBEDO = mix(haze, col, mix(0.38, 0.62, h)); // lower slopes sink into the haze, peaks stand out
+	ALBEDO = mix(haze, col * dim, mix(0.38, 0.62, h) * (1.0 - mist)); // lower slopes sink into the haze, peaks stand out
 }
 """
 
@@ -261,6 +264,16 @@ static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, 
 		m.set_shader_parameter("use_photo", 1.0)
 		m.set_shader_parameter("photo_scale", photo_scale)
 	return m
+
+# The roadside gravel's material as earth, coloured by the vertices.
+static func dirt(gravel: Material) -> Material:
+	if gravel is ShaderMaterial:
+		var m := _surface_mat(Color.WHITE, 0.35, 0.4, 0.2, 0.12, 0.85, 1.0, 0.6, false)
+		m.set_shader_parameter("tint", 1.0)
+		return m
+	var plain := StandardMaterial3D.new()
+	plain.vertex_color_use_as_albedo = true
+	return plain
 
 static func _terrain_mat(open_world: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -394,7 +407,7 @@ static func fix_lake(world: Node) -> void:
 	water.transform = Transform3D.IDENTITY
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-# Distant ranges beyond the 3 km map (open world only): one unshaded mesh, peaks dusted with snow.
+# Distant ranges beyond the map (open world only): one unshaded mesh, peaks dusted with snow.
 static func build_backdrop(parent: Node) -> ShaderMaterial:
 	const SEG := 240
 	const PEAK := 700.0
@@ -402,7 +415,8 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 	nz.seed = 7
 	nz.frequency = 0.9
 	nz.fractal_octaves = 5
-	var rows := [[2350.0, -60.0, 0.0], [2600.0, 0.0, 0.55], [2850.0, 0.0, 1.0], [3150.0, 0.0, 0.7], [3300.0, -80.0, 0.0]]
+	# the first row is a plain from under the edge of the map to the foot of these mountains: JUNOON TOP looks down on it
+	var rows := [[1350.0, 10.0, 0.0], [2350.0, -60.0, 0.0], [2600.0, 0.0, 0.55], [2850.0, 0.0, 1.0], [3150.0, 0.0, 0.7], [3300.0, -80.0, 0.0]]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pts := []
@@ -414,7 +428,7 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 		var col := []
 		for r in rows:
 			var y: float = r[1] + r[2] * PEAK * (0.25 + 0.75 * pow(h if r[0] < 3000.0 else h2, 1.6))
-			col.append(dir * r[0] + Vector3.UP * y)
+			col.append(Vector3(dir.x * r[0], y, dir.z * (r[0] + 1500.0) - 1500.0)) # an oval: the map is 3 x 6 km, z -4500 to 1500
 		pts.append(col)
 	for k in SEG:
 		for j in rows.size() - 1:
@@ -431,7 +445,7 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-3400, -100, -3400), Vector3(6800, 900, 6800))
+	mi.custom_aabb = AABB(Vector3(-3400, -100, -6400), Vector3(6800, 900, 9800))
 	parent.add_child(mi)
 	return m
 

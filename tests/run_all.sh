@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-godot}"
 command -v "$GODOT" >/dev/null || { echo "Godot not found. Use: GODOT=/path/to/godot bash tests/run_all.sh"; exit 2; }
-CARS="${CARS:-0 3 4 5 6 7}" # 1 and 2 are repaints of car 0
+CARS="${CARS:-0 3 4 5 6 7 8}" # 1 and 2 are repaints of car 0
 XDG_DATA_HOME="$(mktemp -d)"; export XDG_DATA_HOME
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 UD="$XDG_DATA_HOME/godot/app_userdata/$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)"
@@ -29,6 +29,13 @@ done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"
 run "menu" --script res://tests/menu_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
+run "sounds" --script res://tests/sound_test.gd
+run "traffic" --script res://tests/traffic_test.gd
+for p in ground walls lap tour; do run "city $p" --script res://tests/city_test.gd -- "$p"; done
+run "city traffic" --script res://tests/city_traffic_test.gd
+for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
+run "delivery" --script res://tests/delivery_test.gd
+run "weather" --script res://tests/weather_test.gd
 run "guardrails" --script res://tests/barrier_test.gd
 run "ground under road" --script res://tests/ground_test.gd
 run "road clear of grass" --script res://tests/road_clear.gd

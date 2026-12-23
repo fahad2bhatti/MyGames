@@ -7,7 +7,13 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 ## Files
 - `scripts/car.gd`: car physics (VehicleBody3D), `CARS` list, lights. Physics yahin hai.
 - `scripts/main.gd`: track, camera, HUD, touch buttons, pause menu, gates/laps, audio, selftest. `_ready` mein circuit ke points ki bohat lambi line hai: poori file mat padho, `grep -n '^func'` se function dhoondo.
+- `scripts/traffic.gd`: valley road ka traffic (truck, rickshaw, cars; models code se). Sirf menu se shuru hui drive mein banta hai, purane physics tests mein nahi.
+- `scripts/weather.gd`: mausam (CLEAR/RAIN/FOG/NIGHT, pause menu ka button) aur headlights. Sirf nazar aur awaaz; tyre grip nahi badalti.
 - `scripts/story.gd`: 6 chapters, goals, save.
+- `scripts/city.gd`: Noorabad city ki jagah (shumali maidan, z -3150), 4-lane highway aur tunnel ring ke sample 229 tak; map ka shumali aadha hissa (`_new_land`). Zameen ka grid `main.GRID` (3 x 6 km) hai, Blender wala map uska janoobi aadha. `where()` batata hai car city/link/ring par hai. Free drive (`main.roam`) yahin se shuru, baghair gates.
+- `scripts/city_plan.gd`: shehar ka naqsha (1050 x 900 m): sarkein, crossings, blocks, signal kahan hain. Naqsha yahin badlo, baqi sab isi se bante hain: `city_roads` (asphalt aur lakeerein, asli 13 cm footpath, flyover, nehar, chowk), `city_props` + `city_things` (khambe, taar, signal ke pole, thela, bike, cone; `KINDS` mein wazan aur `hold` = tootne ki taqat, joule), `city_signals`, `city_traffic` + `city_cars` (48 gaariyan jo signal maanti hain, aur parked gaariyan; sirf menu se shuru drive mein), `city_walls` + `city_buildings` (har block ki imaratein), `city_signs` (boards ki likhai), `city_light` (raat: lamp ki roshni ek naqshe par, 600 asli lights nahi), `city_kit` (sab ka sanjha).
+- `scripts/mountain.gd`: pahar ka rasta: shehar -> highway -> tunnel ke baad mor -> pakki sarak (hairpins, chattan, rail) -> 422 m par FORK -> kacha rasta (1.25 km) -> JUNOON PEAK (552 m). Pakki sarak (7.5 km) JUNOON TOP (432 m, parking, chai ka khokha) se ho kar shehar ki taraf utarti hai; us siray se charhna band hai (NO ENTRY). Dono lines ek hi `pts` mein hain: sarak 0 se `first`-1, kacha rasta `first` se; kachay ka `s` `TRAIL` (20000) se shuru hota hai. Sarak ki line aur pahar ki shakal `scripts/mountain_data.gd` mein hai jo `tools/make_mountain.py` banata hai (haath se mat badlo). Sarak ke paas zameen 5 m ke khaanon ki hai aur apna collider rakhti hai; bara heightfield wahan 250 m neeche utar jata hai, is liye thos zameen phir bhi ek hi hai. `main.gd` pehle isay poochta hai, phir `city.gd` ko.
+- `scripts/delivery.gd`: delivery missions (`JOBS`), story.gd ka card istemal karta hai; menu se shuru.
 - `scripts/gfx.gd`: shaders, pahar, jheel, HIGH/LOW quality.
 - `scripts/world_data.gd`: valley road ke points (generated, haath se mat badlo).
 - `assets/*.glb`: Blender se export. Yahan se model edit nahi hote; model badalna ho to user ko batao kya chahiye.
@@ -32,7 +38,7 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - Car ka collision shape aage/peeche se dhalwan hull hai. Isay seedha box mat banao: box road ke joron mein atak kar car ko side par phenkta tha.
 - Downforce ground normal par sirf tab lagti hai jab pahiye zameen par hon.
 - Parked car 27% dhalan par ruki rehni chahiye (`_parked`).
-- Har car ki settings `car.gd` ke `CARS` mein hain; jo na likha ho wo `BASE` se aata hai. Tyre grip `grip_front`/`grip_rear` road cars par 1.6-1.9, F1 par 2.2-2.4 hai (user ko tez mor chahiye) aur har pahiya apni surface (road / bajri / ghaas) ke hisab se pakarta hai. Purani 3.5-5.0 par car patri par chalti thi (150 km/h par 5 g).
+- Har car ki settings `car.gd` ke `CARS` mein hain; jo na likha ho wo `BASE` se aata hai. Tyre grip `grip_front`/`grip_rear` 1.6-2.82, F1 par 3.0-3.3 hai, dono axle hamesha ek hi nisbat se badlein warna car ghoom jati hai (user ko tez mor chahiye; MUSCLE GT aur WRC RALLY ki feel user ko pasand hai, mat chhero) aur har pahiya apni surface (road / bajri / ghaas) ke hisab se pakarta hai. Purani 3.5-5.0 par car patri par chalti thi (150 km/h par 5 g).
 - Steering ki had (`steer_lock`) speed aur grip se nikalti hai; `STEER_TIME` 0.12 s user ki pasand hai (tez, sharp mor ke liye). Autopilot/AI isi se scale karein.
 - Open map mein sirf ek zameen thos ho (heightfield). GLB ka Terrain trimesh hataya jata hai.
 - `KICK_MAX` / `GROUND_DECEL` achanak speed badalne ko radd karte hain. Multiplayer mein car-car takkar ke liye isay badalna parega.

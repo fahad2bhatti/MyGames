@@ -40,6 +40,7 @@ var _prev_p := Vector3.ZERO
 var _wall_last := true
 const DRIFT_HOLD := 0.3      # s of held steering before the tail steps out, so quick taps keep full grip
 const DRIFT_LOSS := 0.4      # share of rear grip a drift car gives up at the start of a slide
+const TURN_MAX := 78.0       # m/s^2 of cornering the steering may ask for: beyond it the outer side of the body hits the road and the turn breaks
 const STEER_TIME := 0.12     # s from straight to full lock: quick, for the sharp bends (the buttons are on/off)
 var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
 var _grip := 1.0            # average of the four
@@ -59,23 +60,26 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
 	spring = 70.0,         # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road; softer without it
 	steer = 0.45,          # rad, full lock when slow
-	brake = 40.0,
+	brake = 56.0,          # per wheel: 1.2 g, 100-0 km/h in about 31 m
+	ride = 0.04,           # m the body sits above its modelled height, so dips in the road never cut into it
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
-const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, grip_front = 2.2, grip_rear = 2.4, gravel_grip = 0.5, grass_grip = 0.4} # most grip on asphalt, worst off it
+const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, ride = 0.075, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
 	{name = "SOLAR", paint = Color(0.95, 0.72, 0.05)},
-	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0}, # the fastest road car: BASE grip and downforce
+	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0, grip_front = 2.65, grip_rear = 2.82, gravel_grip = 0.55, grass_grip = 0.45}, # the fastest road car, sharp and balanced
 	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
-		mass = 1250.0, force = 5450.0, top_kmh = 240.0, grip_front = 1.6, grip_rear = 1.8, gravel_grip = 0.75, downforce = 2.0, spring = 45.0},
+		mass = 1250.0, force = 5450.0, top_kmh = 240.0, ride = 0.02, grip_front = 2.4, grip_rear = 2.7, gravel_grip = 0.6, downforce = 5.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
-		mass = 1250.0, force = 5900.0, top_kmh = 250.0, grip_front = 1.7, grip_rear = 1.9, downforce = 2.0, spring = 45.0, drift = 18.0},
+		mass = 1250.0, force = 5900.0, top_kmh = 250.0, ride = 0.085, grip_front = 2.44, grip_rear = 2.72, gravel_grip = 0.6, downforce = 5.0, spring = 45.0, drift = 18.0},
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
 		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 50.0},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
-		mass = 1300.0, force = 6300.0, top_kmh = 226.0, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0},
+		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 40.0},
+	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
+		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 60.0},
 ]
 var spec := spec_of(pick())
 static func spec_of(i: int) -> Dictionary:
@@ -91,6 +95,7 @@ static func set_pick(i: int) -> void:
 var _held := 0.0            # s the steering has been held one way (signed)
 var _loose := 0.0           # 0..1: how far a drift car's rear tyres have let go
 var guard := Callable()     # set by main on the valley road: position -> [left direction, offset from centre, rail offset]
+var body: Node3D            # the drawn car without its wheels
 var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
@@ -129,6 +134,7 @@ func _ready() -> void:
 
 	var model: Node3D = load(spec.model).instantiate()
 	add_child(model)
+	body = model
 
 	var wheels: Array[Node3D] = []
 	_find_wheels(model, wheels)
@@ -307,6 +313,9 @@ func _physics_process(delta: float) -> void:
 	var fast := clampf((140.0 - fv * 3.6) / 30.0, 0.0, 1.0) # fades out from 110 km/h, none at 140: a slide there leaves the road
 	_loose = move_toward(_loose, fast * clampf(1.0 - slide / spec.drift, 0.0, 1.0) if spec.drift > 0.0 and absf(_held) > DRIFT_HOLD else 0.0, delta * 5.0)
 	_grip = 0.0
+	# Downforce squeezes the springs (15 cm at 290 km/h: the tail went through the road). Only the drawn body is raised by
+	# as much; longer springs would change how the car drives. 1.45: measured.
+	body.position.y = spec.ride + minf(1.45 * spec.downforce * linear_velocity.length_squared() / (4.0 * spec.spring * mass), 0.25)
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
 			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)
@@ -322,7 +331,7 @@ func _physics_process(delta: float) -> void:
 		brake = 12.0
 	# Full lock asks for slightly more than the tyres can give at this speed: more only scrubs, less feels numb.
 	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
-	steer_lock = minf(spec.steer, 1.15 * _wheelbase * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass) / spd2)
+	steer_lock = minf(spec.steer, _wheelbase * minf(1.15 * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass), TURN_MAX) / spd2)
 	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * (1.0 if s != 0.0 else 1.6))
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
 	if _tipped_time > 1.5:
@@ -443,11 +452,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	_roll_set = roll_rate
 	var yaw_rate := av.dot(b.y)
-	# Yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~60 m/s^2; a clamp, because easing towards it
+	# Yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~75 m/s^2; a clamp, because easing towards it
 	# damped every normal turn too and made the steering feel slow) plus extra damping off the asphalt,
 	# so touching the curb or gravel bleeds off rotation instead of snapping the car round.
 	var spd := state.linear_velocity.length()
-	var w_max := clampf(60.0 / maxf(spd, 1.0), 0.9, 3.0)
+	var w_max := clampf(75.0 / maxf(spd, 1.0), 1.2, 3.0)
 	yaw_rate = clampf(yaw_rate, -w_max, w_max)
 	if align != 0.0:
 		yaw_rate = lerpf(yaw_rate, align, 0.3)

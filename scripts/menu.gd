@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const Car := preload("res://scripts/car.gd")
 const Story := preload("res://scripts/story.gd")
+const Delivery := preload("res://scripts/delivery.gd")
 
 const AMBER := Color("e0ac4c")
 const SLATE := Color("141a29")
@@ -11,8 +12,8 @@ const TEXT := Color("eef2f8")
 const SUB := Color("aeb8ca")
 const INK := Color("141021")
 
-static var page := "start" # "start", "menu" or "" (driving); static so it survives a scene reload
-static var story_on := true
+static var page := "start" # "start", "menu", "garage" or "" (driving); static so it survives a scene reload
+static var mode := "story" # what DRIVE started: "story", "delivery" or "" (free drive)
 
 var main: Node
 var _k := 1.0 # the design is 390 high
@@ -21,6 +22,8 @@ var _menu: Control
 var _start_btn: Button
 var _story_btn: Button
 var _free_btn: Button
+var _delivery_btn: Button
+var _delivery_sub: Label
 var _story_title: Label
 var _story_sub: Label
 var _progress: ProgressBar
@@ -29,6 +32,12 @@ var _car_name: Label
 var _car_count: Label
 var _stats: Array = [] # [value label, bar] for speed, grip, off-road
 var _car_holder: Node3D
+var _garage: Control
+var _garage_btn: Button
+var _garage_next: Button
+var _garage_name: Label
+var _garage_count: Label
+var _garage_holder: Node3D
 var _bold := FontVariation.new()
 
 func setup(m: Node) -> void:
@@ -40,6 +49,7 @@ func setup(m: Node) -> void:
 	_k = maxf(get_viewport().get_visible_rect().size.y, 360.0) / 390.0
 	_start = _build_start()
 	_menu = _build_menu()
+	_garage = _build_garage()
 	open(page)
 
 func open(p: String) -> void:
@@ -47,8 +57,11 @@ func open(p: String) -> void:
 	visible = p != ""
 	_start.visible = p == "start"
 	_menu.visible = p == "menu"
+	_garage.visible = p == "garage"
 	if p == "":
-		if story_on:
+		main.roam = mode == "" and main.open_world
+		main._restart()
+		if mode != "":
 			_add_story()
 		return
 	main._set_paused(true)
@@ -56,12 +69,15 @@ func open(p: String) -> void:
 	if p == "menu":
 		_refresh()
 		(_free_btn if _story_btn.disabled else _story_btn).grab_focus()
+	elif p == "garage":
+		_refresh()
+		_garage_next.grab_focus()
 	else:
 		_start_btn.grab_focus()
 
 func _add_story() -> void:
 	if main.story == null:
-		main.story = Story.new()
+		main.story = Delivery.new() if mode == "delivery" else Story.new()
 		main.add_child(main.story)
 		main.story.setup(main, main.open_world)
 
@@ -71,12 +87,12 @@ func _next_chapter() -> int:
 	return cfg.get_value("story", "next", 0)
 
 # Start a fresh run. The scene is only reloaded when the car or the map differs from what is already built.
-func _drive(with_story: bool) -> void:
-	story_on = with_story
+func _drive(what: String) -> void:
+	mode = what
 	var reload: bool = main.car.spec.name != Car.CARS[Car.pick()].name
 	var next := _next_chapter()
-	if with_story and next < Story.CHAPTERS.size():
-		var map_name: String = Story.CHAPTERS[next]["map"]
+	if what != "story" or next < Story.CHAPTERS.size():
+		var map_name: String = Story.CHAPTERS[next]["map"] if what == "story" else "open"
 		if (map_name == "open") != main.open_world:
 			var cfg := ConfigFile.new()
 			cfg.set_value("map", "name", map_name)
@@ -90,7 +106,6 @@ func _drive(with_story: bool) -> void:
 	if main.story:
 		main.story.free()
 		main.story = null
-	main._restart()
 	open("")
 
 func _back() -> void:
@@ -98,6 +113,8 @@ func _back() -> void:
 		get_tree().quit()
 	elif page == "menu":
 		open("start")
+	elif page == "garage":
+		open("menu")
 	elif main.story and main.story._card:
 		open("menu")
 	else:
@@ -165,7 +182,7 @@ func _card(title: String, sub: String, solid: bool = false) -> Array:
 	v.offset_left = _px(12) # side padding only: top and bottom padding pushed the text out of short cards
 	v.offset_right = -_px(8)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	var t := _label(title, 19 if solid else 21, INK if solid else TEXT)
+	var t := _label(title, 18 if solid else 21, INK if solid else TEXT)
 	var s := _label(sub, 14, INK if solid else SUB)
 	for l: Label in [t, s]:
 		l.clip_text = true
@@ -241,7 +258,7 @@ func _safe_insets() -> Array:
 	return [maxi(safe.position.x, 0), maxi(safe.position.y, 0), maxi(win.x - safe.end.x, 0), maxi(win.y - safe.end.y, 0)]
 
 # The real 3D car, turned to show its side, in its own little world.
-func _car_view() -> Array:
+func _car_view(fit: bool = true) -> Array:
 	var box := SubViewportContainer.new()
 	box.stretch = true
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -254,6 +271,8 @@ func _car_view() -> Array:
 	var cam := Camera3D.new()
 	# Keep the whole car in view: about 6.2 m across or 2.7 m high at this distance, whichever side is tighter.
 	box.resized.connect(func():
+		if not fit:
+			return
 		var wide := box.size.x > box.size.y * 2.3
 		cam.keep_aspect = Camera3D.KEEP_HEIGHT if wide else Camera3D.KEEP_WIDTH
 		cam.fov = 13.0 if wide else 29.0)
@@ -264,6 +283,7 @@ func _car_view() -> Array:
 		var light := DirectionalLight3D.new()
 		light.rotation_degrees = d[0]
 		light.light_energy = d[1]
+		light.light_specular = 1.0 if d[1] > 1.0 else 0.0 # the low back light glares white off flat roofs
 		vp.add_child(light)
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -273,7 +293,7 @@ func _car_view() -> Array:
 	vp.add_child(we)
 	var holder := Node3D.new()
 	vp.add_child(holder)
-	return [box, holder]
+	return [box, holder, cam]
 
 func _show_car(holder: Node3D, i: int) -> void:
 	for c in holder.get_children():
@@ -332,16 +352,20 @@ func _build_menu() -> Control:
 		c.size_flags_stretch_ratio = ratio
 		columns.append(c)
 
-	# left: modes. Garage and settings are plan steps 2.2 / 2.3, multiplayer is phase 6.
+	# left: modes. Settings is plan step 2.3, multiplayer is phase 6.
 	row.add_child(columns[0])
-	var free := _card("SINGLE PLAYER", "Free drive")
+	var free := _card("SINGLE PLAYER", "Free drive · Noorabad city")
 	_free_btn = free[0]
-	_free_btn.pressed.connect(_drive.bind(false))
+	_free_btn.pressed.connect(_drive.bind(""))
 	columns[0].add_child(_free_btn)
-	for d: Array in [["MULTIPLAYER", "Coming soon"], ["GARAGE", "Coming soon"], ["SETTINGS", "Coming soon"]]:
+	for d: Array in [["MULTIPLAYER", "Coming soon"], ["GARAGE", "Zuki Motors"], ["SETTINGS", "Coming soon"]]:
 		var card := _card(d[0], d[1])
-		card[0].disabled = true
-		card[1].add_theme_color_override("font_color", SUB)
+		if d[0] == "GARAGE":
+			_garage_btn = card[0]
+			_garage_btn.pressed.connect(open.bind("garage"))
+		else:
+			card[0].disabled = true
+			card[1].add_theme_color_override("font_color", SUB)
 		columns[0].add_child(card[0])
 
 	# middle: story
@@ -352,8 +376,13 @@ func _build_menu() -> Control:
 	_story_sub = cta[2]
 	_story_btn.size_flags_vertical = Control.SIZE_FILL
 	_story_btn.custom_minimum_size.y = _px(110)
-	_story_btn.pressed.connect(_drive.bind(true))
+	_story_btn.pressed.connect(_drive.bind("story"))
 	columns[1].add_child(_story_btn)
+	var delivery := _card("DELIVERY", "")
+	_delivery_btn = delivery[0]
+	_delivery_sub = delivery[2]
+	_delivery_btn.pressed.connect(_drive.bind("delivery"))
+	columns[1].add_child(_delivery_btn)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _box(SLATE, EDGE))
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -382,20 +411,9 @@ func _build_menu() -> Control:
 	var view := _car_view()
 	_car_holder = view[1]
 	columns[2].add_child(view[0])
-	var pick := _stack(false, 12)
-	pick.alignment = BoxContainer.ALIGNMENT_CENTER
-	for step: int in [-1, 1]:
-		var b := _button("<" if step < 0 else ">", 20)
-		b.custom_minimum_size = Vector2(_px(44), _px(40))
-		b.pressed.connect(func():
-			Car.set_pick(posmod(Car.pick() + step, Car.CARS.size()))
-			_refresh())
-		pick.add_child(b)
-	_car_count = _label("", 15, SUB)
-	_car_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	pick.add_child(_car_count)
-	pick.move_child(_car_count, 1)
-	columns[2].add_child(pick)
+	var pick := _picker()
+	_car_count = pick[1]
+	columns[2].add_child(pick[0])
 	for n in ["Speed", "Grip", "Off-road"]:
 		var line := _stack(false, 4)
 		var name_l := _label(n, 13, SUB)
@@ -409,18 +427,86 @@ func _build_menu() -> Control:
 		_stats.append([value, bar])
 	return s[0]
 
+# "<  03 / 09  >": returns [row, count label, ">" button].
+func _picker() -> Array:
+	var row := _stack(false, 12)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var buttons: Array[Button] = []
+	for step: int in [-1, 1]:
+		var b := _button("<" if step < 0 else ">", 20)
+		b.custom_minimum_size = Vector2(_px(44), _px(40))
+		b.pressed.connect(func():
+			Car.set_pick(posmod(Car.pick() + step, Car.CARS.size()))
+			_refresh())
+		row.add_child(b)
+		buttons.append(b)
+	var count := _label("", 15, SUB)
+	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(count)
+	row.move_child(count, 1)
+	return [row, count, buttons[1]]
+
+# The baked Zuki Motors room (models/garage.py) with the chosen car in its 6 x 3 m space.
+func _build_garage() -> Control:
+	var s := _screen(Vector2(0.5, 0.5))
+	var view := _car_view(false)
+	var box: SubViewportContainer = view[0]
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	s[0].add_child(box)
+	s[0].move_child(box, s[1].get_index()) # behind the buttons
+	_garage_holder = view[1]
+	_garage_holder.rotation_degrees.y = 62.0
+	var room: Node3D = load("res://assets/garage.glb").instantiate()
+	for mi: MeshInstance3D in room.find_children("*", "MeshInstance3D", true, false):
+		(mi.get_active_material(0) as BaseMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED # light is in the texture
+	_garage_holder.get_parent().add_child(room)
+	var cam: Camera3D = view[2] # same framing as the Blender preview at 16:9; wider phones see more of the sides
+	cam.fov = 35.1
+	cam.look_at_from_position(Vector3(0, 2.7, 9.2), Vector3(0, 1.25, -0.6)) # the camera is already in the tree here
+
+	var col := _stack(true, 6)
+	s[1].add_child(col)
+	var top := _stack(false, 8)
+	col.add_child(top)
+	var back := _button("BACK", 18)
+	back.custom_minimum_size = Vector2(_px(90), _px(44))
+	back.pressed.connect(open.bind("menu"))
+	top.add_child(back)
+	_garage_name = _label("", 24)
+	_garage_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_garage_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_garage_name)
+	var balance := Control.new() # as wide as BACK, so the name sits in the middle
+	balance.custom_minimum_size.x = back.custom_minimum_size.x
+	top.add_child(balance)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(gap)
+	var pick := _picker()
+	_garage_count = pick[1]
+	_garage_next = pick[2]
+	col.add_child(pick[0])
+	return s[0]
+
 func _refresh() -> void:
 	var i: int = Car.pick()
 	var spec: Dictionary = Car.spec_of(i)
 	_car_name.text = spec.name
 	_car_count.text = "%02d / %02d" % [i + 1, Car.CARS.size()]
 	_show_car(_car_holder, i)
-	var grip: float = (spec.grip_front + spec.grip_rear) * 0.5 / 2.3 # 2.3 = the F1 cars, the grippiest
-	var values := [["%d km/h" % spec.top_kmh, spec.top_kmh / 320.0], ["%d / 5" % roundi(grip * 5.0), grip],
+	_garage_name.text = spec.name
+	_garage_count.text = _car_count.text
+	_show_car(_garage_holder, i)
+	var grip: float = (spec.grip_front + spec.grip_rear) * 0.5 / 3.15 # 3.15 = the F1 cars, the grippiest
+	# top_kmh is where the drive fades to nothing; air drag settles every car about 6.5 % below it (drive_test measures it).
+	var values := [["%d km/h" % roundi(spec.top_kmh * 0.935), spec.top_kmh / 320.0], ["%d / 5" % roundi(grip * 5.0), grip],
 		["%d%%" % roundi(spec.gravel_grip * 100.0), spec.gravel_grip]]
 	for k in 3:
 		_stats[k][0].text = values[k][0]
 		_stats[k][1].value = values[k][1] * 100.0
+	var job := Delivery.next_job()
+	_delivery_sub.text = "Job %d · %s" % [job + 1, Delivery.JOBS[job].name]
 	var next := _next_chapter()
 	var done := next >= Story.CHAPTERS.size()
 	_story_btn.disabled = done

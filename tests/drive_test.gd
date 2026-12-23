@@ -61,6 +61,7 @@ const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); with
 	"MUSCLE GT": [3.2, 250.0],
 	"WRC RALLY": [3.4, 210.0],
 	"SAPPHIRE": [2.8, 270.0],
+	"RETRO GT": [3.6, 245.0],
 }
 
 # Measured on a flat asphalt pad high above the map, so hills and bends don't matter.
@@ -94,6 +95,7 @@ func _target_test() -> void:
 	car.throttle_override = 0.0
 	if car.spec.drift > 0.0:
 		await _drift_test()
+	await _brake_test()
 	road.queue_free()
 	car.guard = guard
 	var want: Array = TARGETS[car.spec.name]
@@ -107,6 +109,27 @@ func _target_test() -> void:
 		var mine: float = car.spec.grip_front * car.spec.gravel_grip
 		_check("best car on gravel", mine > other * 1.2, "grip %.2f, next best %.2f" % [mine, other])
 	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
+
+# From exactly 100 km/h on the flat pad: on the maps' straights the car has slowed down before the test brakes, or runs downhill.
+func _brake_test() -> void:
+	car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1000.5, -3900))
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	await _frames(60)
+	car.global_position.z += 20.0 # a jump, so the kick guard accepts the new speed
+	car.linear_velocity = Vector3(0, 0, 100.0 / 3.6)
+	await physics_frame
+	var z0 := car.global_position.z
+	var f := 0
+	car.brake_override = 1.0
+	while car.linear_velocity.length() > 0.3 and f < 360:
+		main._off_t = 0.0
+		main._cp_t = 60.0
+		await physics_frame
+		f += 1
+	car.brake_override = 0.0
+	var dist := car.global_position.z - z0
+	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, f / 60.0])
 
 # A drift car must slide while the button is held, hold that angle instead of spinning, and straighten on release.
 func _drift_test() -> void:
@@ -177,10 +200,11 @@ func _straight_line_tests() -> void:
 	_check("0-100 km/h", t100 > 2.0 and t100 < 5.0, "%.2f s" % t100)
 	_check("0-200 km/h", t200 < 0.0 or t200 < 12.0, "%.2f s" % t200 if t200 > 0.0 else "straight too short")
 	_check("no sudden speed loss while accelerating", max_drop < 3.0, "worst drop in one tick %.2f km/h" % max_drop)
-	# braking 100 -> 0
+	# braking on the road: straight, no spin (_brake_test() measures the distance)
 	await _reset(s, 100.0 / 3.6)
 	car.brake_override = 1.0
 	var p0 := car.global_position
+	var v0 := car.linear_velocity.length() * 3.6
 	var h0 := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z) # not the road's: the drop in _reset may land a little askew
 	var bt := 0.0
 	var min_skid := 1.0
@@ -191,8 +215,7 @@ func _straight_line_tests() -> void:
 			min_skid = minf(min_skid, w.get_skidinfo())
 	var dist := car.global_position.distance_to(p0)
 	var heading_err: float = rad_to_deg(absf(Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).angle_to(h0)))
-	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, bt])
-	_check("brakes keep the car straight", heading_err < 4.0, "heading change %.1f deg" % heading_err)
+	_check("brakes keep the car straight", heading_err < 4.0 and bt < 6.0, "heading change %.1f deg, stopped from %.0f km/h in %.1f m" % [heading_err, v0, dist])
 	car.brake_override = 0.0
 
 # Touch buttons steer full left/right at once: a quick swerve at 140 km/h must not spin the car, and it must be
@@ -235,6 +258,9 @@ func _steer_to_road() -> void:
 # Pure-pursuit autopilot round the real road: full throttle, braking for bends from the curvature ahead.
 func _autopilot(seconds: float) -> void:
 	await _reset(2, 0.0)
+	var points := _low_points()
+	var road: TriangleMesh = (main.find_child("Road", true, false) as MeshInstance3D).mesh.generate_triangle_mesh() if main.open_world else null
+	var low := INF
 	var n: int = main._trk.size()
 	var t := 0.0
 	var max_off := 0.0
@@ -272,6 +298,8 @@ func _autopilot(seconds: float) -> void:
 			car.brake_override = 0.0
 			car.throttle_override = 1.0 if v < vmax - 1.0 else 0.3
 		await physics_frame
+		if main.open_world:
+			low = minf(low, _clearance(points, road))
 		t += 1.0 / Engine.physics_ticks_per_second
 		var np := car.global_position
 		if np.distance_to(prev_p) > 4.0:
@@ -292,6 +320,8 @@ func _autopilot(seconds: float) -> void:
 	car.throttle_override = 0.0
 	car.steer_override = 0.0
 	var road_half: float = main.ROAD_HALF
+	if main.open_world:
+		_check("body stays above the road", low > 0.0, "lowest point %.3f m over it" % low)
 	_check("autopilot stays on the road", max_off < road_half + 1.0, "max offset %.2f m (road half-width %.1f)" % [max_off, road_half])
 	_check("no crashes or physics kicks", shocks == 0 and resp == 0, "%d hard kicks, %d respawns" % [shocks, resp])
 	print("        biggest vertical jolt %.0f m/s^2 (kerbs, road edges, crests)" % max_jolt)
@@ -329,3 +359,35 @@ func _world_edges_test() -> void:
 	car.linear_velocity = Vector3.ZERO
 	await _frames(90)
 	_check("lake puts the car back on the road", absf(main._radial_off(car.global_position)) < 6.0, "offset %.1f m" % absf(main._radial_off(car.global_position)))
+
+# The lowest visible body points (wheels left out) of the nose and the tail, in the body's space.
+func _low_points() -> Array:
+	var cells := {}
+	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
+		var p: Node = mi
+		while p != car and not p is VehicleWheel3D:
+			p = p.get_parent()
+		if p != car or not mi.visible or mi.mesh is QuadMesh:
+			continue
+		var x: Transform3D = car.body.global_transform.affine_inverse() * mi.global_transform
+		for s in mi.mesh.get_surface_count():
+			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var q := x * v
+				var k := Vector2i(roundi(q.x * 4.0), roundi(q.z * 4.0))
+				if absf(q.z) > 1.0 and (not cells.has(k) or cells[k].y > q.y):
+					cells[k] = q
+	var out := []
+	for tail in [true, false]:
+		var end: Array = cells.values().filter(func(q: Vector3) -> bool: return (q.z < 0.0) == tail)
+		end.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.y < b.y)
+		out.append_array(end.slice(0, 10))
+	return out
+
+func _clearance(points: Array, road: TriangleMesh) -> float:
+	var low := INF
+	for p: Vector3 in points:
+		var g: Vector3 = car.body.global_transform * p
+		var h := road.intersect_segment(g + Vector3.UP * 3.0, g + Vector3.DOWN * 3.0)
+		if not h.is_empty():
+			low = minf(low, g.y - h.position.y)
+	return low
