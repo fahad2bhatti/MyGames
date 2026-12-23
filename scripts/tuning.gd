@@ -53,6 +53,9 @@ static func tuned(spec: Dictionary, tune: Dictionary) -> Dictionary:
 	s.force *= POWER[tune.engine]
 	s.top_kmh *= TOP[tune.engine]
 	s.brake *= BRAKE[tune.brakes]
+	# More speed is more downforce. At top speed it may use up 13 of the springs' 16 cm: once they are flat the floor drags, catches a seam of the road and the car flies.
+	if tune.engine:
+		s.spring = maxf(s.spring, (9.8 + s.downforce * pow(s.top_kmh / 3.6, 2.0) / s.mass) / (4.0 * 0.13))
 	s.ride += 0.005 * tune.engine # only the drawn body: more speed presses it closer to the road
 	if tune.paint:
 		s.paint = PAINTS[tune.paint]

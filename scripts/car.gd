@@ -64,7 +64,7 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	ride = 0.04,           # m the body sits above its modelled height, so dips in the road never cut into it
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
-const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, ride = 0.075, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
+const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
@@ -156,7 +156,9 @@ func _ready() -> void:
 		vw.wheel_rest_length = REST_LEN
 		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
 		vw.suspension_stiffness = spec.spring
-		vw.suspension_max_force = 20000.0 # default 6000 bottomed out the loaded outer wheels in hard turns
+		# Default 6000 bottomed out the loaded outer wheels in hard turns. Twice the load at top speed: with less, weight and
+		# downforce push a heavy fast car's floor onto the road, which throws it into the air (SULTAN with STAGE 3, 316 km/h).
+		vw.suspension_max_force = maxf(20000.0, (mass * 9.8 + spec.downforce * pow(spec.top_kmh / 3.6, 2.0)) / 4.0 * 2.0)
 		vw.damping_compression = 0.586 * sqrt(spec.spring) # 29 % of critical
 		vw.damping_relaxation = 0.705 * sqrt(spec.spring)
 		vw.wheel_roll_influence = 0.02 # tyre side-force barely rolls the body (default 0.1 tipped it over in fast turns)
