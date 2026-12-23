@@ -11,6 +11,49 @@ func _frames(n: int) -> void:
 	for i in n:
 		await process_frame
 
+func _touch(b: Button, finger: int, down: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.position = b.get_global_rect().get_center()
+	e.index = finger
+	e.pressed = down
+	Input.parse_input_event(e)
+	await _frames(3)
+
+# A pedal or arrow held while the game pauses, and let go on the pause screen, must work at the first press afterwards.
+func _held_buttons(main: Node) -> void:
+	var at := {}
+	for b: Button in main.find_children("*", "Button", true, false):
+		if b.text in ["GAS", "BRK", "REV", "\u25C0", "II", "RESUME"]:
+			at[b.text] = b
+			b.position = Vector2(150 + 180 * at.size(), 300) # headless lays them out for a 64 px window, on top of each other
+	await _frames(2)
+	for steering: bool in [false, true]: # the pedal is then the second finger
+		for k: Array in [["GAS", "throttle_override", 1.0], ["BRK", "brake_override", 1.0], ["REV", "throttle_override", -1.0]]:
+			var f := int(steering)
+			if steering:
+				await _touch(at["\u25C0"], 0, true)
+			await _touch(at[k[0]], f, true)
+			var first: float = main.car.get(k[1])
+			await _touch(at["II"], f + 1, true)
+			await _touch(at["II"], f + 1, false)
+			var stopped := paused
+			await _touch(at[k[0]], f, false)
+			if steering:
+				await _touch(at["\u25C0"], 0, false)
+			await _touch(at["RESUME"], 0, true)
+			await _touch(at["RESUME"], 0, false)
+			var stuck: bool = at[k[0]].is_pressed()
+			if steering:
+				await _touch(at["\u25C0"], 0, true)
+			await _touch(at[k[0]], f, true)
+			var again: float = main.car.get(k[1])
+			var turn: float = main.car.steer_override
+			await _touch(at[k[0]], f, false)
+			if steering:
+				await _touch(at["\u25C0"], 0, false)
+			_check(first == k[2] and stopped and not paused and not stuck and again == k[2] and turn == float(steering) and main.car.get(k[1]) == 0.0,
+				"%s held into a pause%s works again: %s, stuck %s, then %s, steer %s" % [k[0], " while steering" if steering else "", first, stuck, again, turn])
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -59,6 +102,7 @@ func _run() -> void:
 	await _frames(3)
 	_check(menu.page == "" and not paused and main.story == null, "free drive: running, no story")
 	_check(main.roam and not main._gate.visible and main.city.where(main.car.global_position).x == main.city.TOWN, "free drive starts in the city, no gates")
+	await _held_buttons(main)
 	menu._back()
 	_check(paused and main._pause_ui.visible, "back while driving pauses")
 	menu._back()

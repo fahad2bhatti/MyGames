@@ -572,6 +572,7 @@ func _build_touch_ui() -> void:
 		var b := _mk_btn(d[0], d[3], d[4], d[5], d[6])
 		b.button_down.connect(func(): car.set(d[1] + "_override", d[2]))
 		b.button_up.connect(func(): car.set(d[1] + "_override", 0.0))
+		b.process_mode = Node.PROCESS_MODE_ALWAYS # let go on the pause screen: a button that misses it ignores the next press
 		ui.add_child(b)
 
 	# CAM cycles chase -> high chase -> hood -> free orbit (car held still while orbiting).
@@ -792,7 +793,7 @@ func _build_pause_ui() -> void:
 func _set_paused(on: bool) -> void:
 	get_tree().paused = on
 	_pause_ui.visible = on
-	if on: # a held button never gets its release while paused
+	if on: # pedals held into the pause are off until pressed again
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
 
 # Solid heightfield instead of a trimesh: a fast chassis can't get wedged into steep banks (trimesh left it ~0.7 m inside).
