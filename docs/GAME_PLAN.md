@@ -53,6 +53,11 @@ Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, 
 - [ ] **1.5 [AAP] Phone par feel check**
   - Har car 3 minute, dono maps. Har car ke liye likhein: steering tez/dheemi, grip zyada/kam, brake, kya bura laga.
   - Claude in notes se values badle. Aap "theek hai" kahein to physics lock.
+- [ ] **1.6 Phone par GPU crash (Pixel 7a, `VK_ERROR_DEVICE_LOST`)**
+  - Wajah abhi maloom nahi. 11 crash, ausatan 51 minute khelne par ek; is liye thori der crash na aana saboot nahi.
+  - `tools/crash_test/build.sh` alag app "GPU TEST" banata hai. `run.sh` isay khud chalata hai, `listen.sh` user ke khelte waqt log leta hai.
+  - Agla qadam: `run.sh sky crumbs 300 s_sky`, phir `s_shadow`, `s_decal`, `s_mm`, `s_ui`, `s_smoke`, `s_resize`, `s_reload` ek ek kar ke. Jo jaldi crash kare, usay band kar ke tasdeeq.
+  - Done: wajah saboot ke saath maloom ho, aur ilaaj ke baad phone par lambi drive mein crash na aaye.
 
 ## Phase 2: Game jaisa flow
 
