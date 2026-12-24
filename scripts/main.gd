@@ -5,6 +5,7 @@ const Story := preload("res://scripts/story.gd")
 const City := preload("res://scripts/city.gd")
 const Mountain := preload("res://scripts/mountain.gd")
 const Desert := preload("res://scripts/desert.gd")
+const North := preload("res://scripts/north.gd")
 const Look := preload("res://scripts/look.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
@@ -70,6 +71,8 @@ var _guard_face := PackedFloat32Array() # rail offset per road sample (valley ro
 var _off_label: Label
 var city: Node3D            # valley map only
 var mountain: Node3D # the road over FALCON PASS
+var own: Node3D      # the desert or the northern road, whichever is loaded
+var north: Node3D
 var desert: Node3D   # its own map: open, but without the city, the mountain, gates and traffic
 var map_name := "open"
 var roam := false          # free drive: starts in the city, no gates and no clock (set by menu.gd)
@@ -124,7 +127,14 @@ func _ready() -> void:
 		desert = Desert.new()
 		desert.name = "Desert"
 		add_child(desert)
+		own = desert
 		desert.build(self) # fills _trk
+	elif map_name == "north":
+		north = North.new()
+		north.name = "North"
+		add_child(north)
+		own = north
+		north.build(self)
 	elif open_world:
 		var wp: PackedFloat32Array = preload("res://scripts/world_data.gd").pts()
 		for i in wp.size() / 3:
@@ -141,12 +151,12 @@ func _ready() -> void:
 	car = load("res://scripts/car.gd").new()
 	add_child(car)
 	if open_world:
-		car.guard = desert.guard if desert else _guard_at
+		car.guard = own.guard if own else _guard_at
 	_place_car_at_road_start()
 	_build_contact_shadow()
 	_build_fx()
-	if desert:
-		desert.dress()
+	if own:
+		own.dress()
 	sfx = Sound.new()
 	add_child(sfx)
 	sfx.setup(car, open_world)
@@ -169,7 +179,7 @@ func _ready() -> void:
 		if city and race == null:
 			add_child(Traffic.new())
 			city.traffic()
-	elif desert == null:
+	elif own == null:
 		story = Story.new()
 		add_child(story)
 		story.setup(self, open_world)
@@ -806,7 +816,7 @@ func _build_pause_ui() -> void:
 		Gfx.apply(self))
 	resb.pressed.connect(func(): resb.text = "PICTURE: " + Gfx.resolution_name())
 	var skyb: Button = add.call(1, "WEATHER", func(): weather.next())
-	var mapb: Button = add.call(1, "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT"}[map_name], func():
+	var mapb: Button = add.call(1, "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH"}[map_name], func():
 		var cfg := ConfigFile.new()
 		cfg.set_value("map", "name", "circuit" if map_name == "open" else "open")
 		cfg.save(MAP_FILE)
@@ -942,8 +952,8 @@ func end_race() -> void:
 		car.frozen = free_cam
 
 func _race_update(delta: float) -> void:
-	lap_label.visible = desert == null
-	if desert:
+	lap_label.visible = own == null
+	if own:
 		return
 	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
 	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
@@ -1163,15 +1173,15 @@ func _process(delta: float) -> void:
 		var on := _place(car.global_position)
 		var o := 0.0 if on else absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
-			_off_t = _off_t + delta if (desert.lost(car.global_position) if desert else o > OFF_ROAD) else 0.0
-			if desert == null and Gfx.under_water(car.global_position):
+			_off_t = _off_t + delta if (own.lost(car.global_position) if own else o > OFF_ROAD) else 0.0
+			if own == null and Gfx.under_water(car.global_position):
 				_off_t = OFF_TIME
 			_off_label.visible = _off_t > 0.0
 			_off_label.text = "OFF TRACK  %d" % ceili(OFF_TIME - _off_t)
 			if _off_t >= OFF_TIME:
 				_respawn()
 		# Safety net on both maps: whatever threw the car off, it never drops into the void.
-		var road_y: float = desert.ground(car.global_position) if desert else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
+		var road_y: float = own.ground(car.global_position) if own else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
@@ -1574,7 +1584,7 @@ func _build_world_details() -> void:
 	_mm(cap_mesh, caps, true, colors)
 
 func _build_track() -> void:
-	if desert:
+	if own:
 		_gate = Node3D.new() # never shown
 		add_child(_gate)
 		return

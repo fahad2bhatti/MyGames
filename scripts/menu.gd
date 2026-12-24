@@ -54,6 +54,7 @@ var _story_btn: Button
 var _free_btn: Button
 var _city_btn: Button
 var _desert_btn: Button
+var _north_btn: Button
 var _delivery_btn: Button
 var _garage_btn: Button
 var _net_btn: Button
@@ -115,7 +116,7 @@ func open(p: String) -> void:
 	if p == "menu":
 		(_free_btn if _story_btn.disabled else _story_btn).grab_focus()
 	elif p == "free":
-		(_desert_btn if main.desert else _city_btn).grab_focus()
+		(_north_btn if main.north else _desert_btn if main.desert else _city_btn).grab_focus()
 	elif p == "garage":
 		_garage_next.grab_focus()
 	elif p == "start":
@@ -394,7 +395,7 @@ func _build_menu() -> Control:
 	left.add_child(_logo(25))
 	left.add_child(_gap())
 	var cards: Array[Button] = []
-	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, mountain or desert", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Upgrades, paint and parts", false, 48]]:
+	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, desert or the north", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Upgrades, paint and parts", false, 48]]:
 		var c := _card(d[0], d[1], d[2])
 		c[0].custom_minimum_size.y = _px(d[3])
 		left.add_child(c[0])
@@ -431,7 +432,7 @@ func _build_free() -> Control:
 	col.add_child(_label("FREE DRIVE", 34))
 	col.add_child(_gap())
 	var cards: Array[Button] = []
-	for d: Array in [["CITY", "Streets, highway and mountain"], ["DESERT", "Dunes, canyon, salt lake, oasis"]]:
+	for d: Array in [["CITY", "Streets, highway and mountain"], ["DESERT", "Dunes, canyon, salt lake, oasis"], ["NORTHERN ROAD", "Three mountains: forest, rock, snow"]]:
 		var c := _card(d[0], d[1], d[0] == "DESERT")
 		c[0].custom_minimum_size = Vector2(_px(300), _px(66))
 		c[0].size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -441,6 +442,8 @@ func _build_free() -> Control:
 	_desert_btn = cards[1]
 	_city_btn.pressed.connect(_drive.bind(""))
 	_desert_btn.pressed.connect(_drive.bind("", "desert"))
+	_north_btn = cards[2]
+	_north_btn.pressed.connect(_drive.bind("", "north"))
 	col.add_child(_gap())
 	var back := _button("BACK", 17)
 	back.custom_minimum_size = Vector2(_px(120), _px(44))

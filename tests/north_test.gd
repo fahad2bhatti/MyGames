@@ -1,7 +1,8 @@
 extends SceneTree
 # Drives the northern road, one mountain per run, from its valley to the next one: the car must get over every pass without
 # falling off, being put back or sticking anywhere, and nothing may stand in the road or reach through it.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/north_test.gd -- 0      (or 1, 2)
+#   godot --headless --fixed-fps 60 --path . --script res://tests/north_test.gd -- 0      (or 1, 2; life: what stands beside
+#   the road keeps off it, and the weather changes on the way up)
 var main: Node
 var car: RigidBody3D
 var land: Node3D
@@ -25,6 +26,11 @@ func _run() -> void:
 	paused = false
 	car = main.car
 	land = main.own
+	if OS.get_cmdline_user_args()[0] == "life":
+		await _life()
+		print("PASS" if ok else "FAIL")
+		quit()
+		return
 	var part := int(OS.get_cmdline_user_args()[0])
 	var feet: Array = land.Data.FEET
 	var from: int = maxi(feet[part], land.ENDS + 6)
@@ -83,3 +89,47 @@ func _run() -> void:
 	_check(kick < 60.0, "no kicks: at most %.0f m/s2" % kick)
 	print("PASS" if ok else "FAIL")
 	quit()
+
+func _life() -> void:
+	var road := {} # 20 m squares -> road points
+	for i in main._trk.size():
+		var k := Vector2i((main._trk[i] / 20.0).floor())
+		if not road.has(k):
+			road[k] = []
+		road[k].append(i)
+	var total := 0
+	var bad := []
+	for mm: MultiMeshInstance3D in main.find_children("*", "MultiMeshInstance3D", true, false):
+		var box := mm.multimesh.mesh.get_aabb()
+		var mat := mm.multimesh.mesh.surface_get_material(0)
+		if mat != land.life.paint and mat != land.life.leaf: # rails, mist, birds, rain
+			continue
+		for j in mm.multimesh.instance_count:
+			var t := mm.multimesh.get_instance_transform(j)
+			var q := Vector2(t.origin.x, t.origin.z)
+			var wide := maxf(box.size.x, box.size.z) * 0.5 * t.basis.get_scale().x if t.origin.y < 9000.0 else 0.0
+			total += 1
+			var c := Vector2i((q / 20.0).floor())
+			for dz in [-1, 0, 1]:
+				for dx in [-1, 0, 1]:
+					for i: int in road.get(c + Vector2i(dx, dz), []):
+						if main._trk[i].distance_to(q) - wide < 5.2 and absf(main._trk_y[i] - t.origin.y) < 8.0:
+							bad.append([i, snappedf(main._trk[i].distance_to(q) - wide, 0.1), box.size])
+	_check(total > 5000 and bad.is_empty(), "%d plants, stones and boards, %d reach onto the asphalt %s" % [total, bad.size(), str(bad.slice(0, 4))])
+	for w: Array in [[300, 0.0, 0.0, false], [1150, 1.0, 0.0, true], [1880, 0.0, 0.0, false], [3560, 0.0, 0.0, true], [5200, 0.0, 0.55, true], [6150, 0.0, 1.0, true]]:
+		main._put_car(w[0], 0.0, 0.0, 0.0)
+		for i in 4:
+			await process_frame
+		var rain: float = main.sfx.rain
+		var snow: float = main.weather._look.get("snow", 0.0)
+		_check(absf(rain - w[1]) < 0.02 and absf(snow - w[2]) < 0.02 and main.weather._lamp.visible == w[3], "weather at point %d: rain %.2f, snow %.2f, headlights %s" % [w[0], rain, snow, main.weather._lamp.visible])
+	for m in ["CLEAR", "RAIN", "CLOUDS", "SNOW", "NIGHT", "CLIMB"]:
+		main.weather.next()
+		await process_frame
+		_check(main.weather.mode == m, "the button gives " + m)
+	main.weather.apply("CLIMB")
+	main._put_car(3600, 0.0, 0.0, 0.0)
+	await process_frame
+	main._respawn()
+	await physics_frame
+	_check(absf(main._nearest(main.car.global_position).x - 3600.0) < 3.0, "back on the road at the same place")

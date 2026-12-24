@@ -187,6 +187,13 @@ func _run() -> void:
 	_check(main._pause_ui.find_children("*", "Button", true, false).any(func(b): return b.text == "MAP: DESERT"), "the pause screen names the map")
 	menu.open("free")
 	_check(root.gui_get_focus_owner() == menu._desert_btn, "back at the choice, DESERT is the one in use")
+	menu._north_btn.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.north != null and main.city == null and main.story == null and main.roam and absf(main._radial_off(main.car.global_position)) < 6.0, "NORTHERN ROAD loads the mountains and drives")
+	menu.open("free")
+	_check(root.gui_get_focus_owner() == menu._north_btn, "back at the choice, NORTHERN ROAD is the one in use")
 	menu.open("menu")
 	menu._story_btn.pressed.emit()
 	await _frames(8)

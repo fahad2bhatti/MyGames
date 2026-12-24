@@ -267,6 +267,57 @@ small = (noise(24, 5, X, Z) - 0.5) * 5 + (noise(11, 6, X, Z) - 0.5) * 2
 H += small * np.clip((d5 - 14) / 30, 0, 1)
 t = np.clip((d5 - 11.5) / 13, 0, 1)
 t = t * t * (3 - 2 * t)
+# the lake: the second valley's river, widened
+line, level = rivers[1]
+mid = line[np.argmin(np.abs(line[:, 1] - (c[at[flat[1]], 1] + c[at[flat[1] + 1], 1]) / 2 + 0 * line[:, 0]) + (line[:, 0] < -WIDE / 3) * 1e6)]
+LAKE = (mid[0] - 40, mid[1], 105.0, 190.0)
+r5 = np.hypot((X - LAKE[0]) / LAKE[2], (Z - LAKE[1]) / LAKE[3])
+r5 += (noise(70, 41, X, Z) - 0.5) * 0.3
+m = np.clip((1.35 - r5) / 0.35, 0, 1) * np.clip((d5 - 14) / 20, 0, 1)
+H = H * (1 - m) + np.minimum(H, level[0] + np.clip((r5 - 1) * 60, -5, 9)) * m
+
+# waterfalls: where the road runs straight below a slope with nothing else near, a cliff is cut and a basin at its foot
+turn = np.abs(np.gradient(heading(c)))
+FALLS = []
+
+
+def cliffs(a, b, count):
+    found = []
+    for i in range(a + 90, b - 20, 4):
+        if turn[i - 8:i + 9].max() > 0.05:                # radians per point: a radius of 60 m
+            continue
+        f = c[i + 1] - c[i - 1]
+        f /= np.hypot(*f)
+        for side in (1, -1):                              # 1: left of the way north, as north.gd counts
+            o = np.array([f[1], -f[0]]) * side
+            q = c - c[i]
+            u, v = q @ f, q @ o
+            if ((np.abs(u) < 45) & (v > 11) & (v < 95)).any():
+                continue
+            e = c[i] + o * 58
+            if np.abs(e[0]) > WIDE - 330:
+                continue
+            up = H[int((e[1] - Z0) / CELL), int((e[0] + WIDE) / CELL)] - y[i]
+            found.append((up, i, side))
+    for up, i, side in sorted(found, reverse=True):
+        if all(abs(i - g[0]) > 250 for g in FALLS) and count:
+            FALLS.append((i, side, float(np.clip(up * 0.9, 20, 38))))
+            count -= 1
+
+
+for k, count in ((0, 2), (1, 1), (2, 2)):
+    cliffs(at[flat[k]], at[flat[k + 1]], count)
+for i, side, tall in FALLS:
+    f = c[i + 1] - c[i - 1]
+    f /= np.hypot(*f)
+    o = np.array([f[1], -f[0]]) * side
+    u, v = (X - c[i, 0]) * f[0] + (Z - c[i, 1]) * f[1], (X - c[i, 0]) * o[0] + (Z - c[i, 1]) * o[1]
+    ragged = (noise(17, 50 + i, X, Z) - 0.5)
+    m = np.clip((38 + 14 * ragged - np.abs(u)) / 16, 0, 1) * np.clip((v - 11.5) / 4, 0, 1) * np.clip((105 - v) / 40, 0, 1)
+    wall = 24 + 0.012 * u * u + 7 * ragged                # a bay in the rock, the water in its middle
+    want = np.where(v < wall, y[i] - 1.7 + np.clip((np.abs(u) - 9) / 9, 0, 1) * 1.6, np.maximum(y[i] + tall + 5 * ragged + 0.02 * np.abs(u) * 10, H * (np.abs(u) > 6)))
+    H = H * (1 - m) + want * m
+
 jj, ii = np.mgrid[0:fz, 0:fx]                        # the land falls away to its border, or its edge shows as a sheer wall
 rim = np.clip(np.minimum(np.minimum(ii, fx - 1 - ii), np.minimum(jj, fz - 1 - jj)) * CELL / 280, 0, 1)
 H = 16 + (H - 16) * (0.05 + 0.95 * rim * rim * (3 - 2 * rim))
@@ -280,6 +331,7 @@ steep = np.degrees(np.arctan(np.hypot(gx, gz)))
 print('road %.1f km, steepest %.1f %%, tightest radius %.1f m, legs at least %.0f m apart' % (length / 1000, grade.max() * 100, 1 / curve.max(), legs))
 for m, i in zip(MOUNTAINS, [k for k, q in enumerate(marks) if q[1] in [m['top'] for m in MOUNTAINS]]):
     print('  %s: %.1f km up to %d m, %.1f km down' % (m['name'], (s[at[i]] - s[at[i - 1]]) / 1000, y[at[i]], (s[at[i + 1]] - s[at[i]]) / 1000))
+print('falls', [(i, side, round(tall, 1)) for i, side, tall in FALLS])
 print('land %d x %d m, %d x %d heights, %.0f to %.0f m; beside the road (15-40 m) half is steeper than %.0f deg, worst tenth %.0f deg'
       % (2 * WIDE, Z1 - Z0, fx, fz, H.min(), H.max(), *np.percentile(steep[(d5 > 15) & (d5 < 40)], [50, 90])))
 if len(sys.argv) > 1:
@@ -315,6 +367,8 @@ open(os.path.join(HERE, '..', 'scripts', 'north_data.gd'), 'w').write('''# The n
 const NAMES := [%s]
 const PASSES := [%s] # road point at the top of each mountain
 const FEET := [%s] # ...and where each valley begins; the last one is the end of the road
+const FALLS := [%s] # waterfalls: road point, side (1: left), m from the road to the lip
+const LAKE := Vector4(%.1f, %.1f, %.1f, %.1f) # x, z, half width, half length; its water is the second river's
 const STEP := %.1f # m between the road's points
 # ground heights in assets/north_land.bin: 32 bit floats, row by row from the north-west corner
 const AT := Vector2(%.1f, %.1f)
@@ -329,5 +383,5 @@ static func road() -> PackedFloat32Array:
 # the same for each river's water
 static func rivers() -> Array[PackedFloat32Array]:
 	return [%s]
-''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), STEP, -WIDE, Z0, fx, fz, CELL, table(spans),
+''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), ', '.join('Vector3(%d, %d, %.1f)' % g for g in FALLS), *LAKE, STEP, -WIDE, Z0, fx, fz, CELL, table(spans),
        table(np.c_[c, y].ravel()), ',\n\t\t'.join('PackedFloat32Array([%s])' % table(np.c_[l[::4], v[::4]].ravel()) for l, v in rivers)))
