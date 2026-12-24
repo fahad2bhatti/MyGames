@@ -60,7 +60,7 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
 	spring = 70.0,         # stiff enough that 250 km/h of downforce in a dip keeps the floor off the road; softer without it
 	steer = 0.45,          # rad, full lock when slow
-	brake = 56.0,          # per wheel: 1.2 g, 100-0 km/h in about 31 m
+	brake = 64.5,          # per wheel: 1.4 g, 100-0 km/h in about 27 m
 	ride = 0.04,           # m the body sits above its modelled height, so dips in the road never cut into it
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
@@ -75,15 +75,15 @@ const CARS := [
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
 		mass = 1250.0, force = 5900.0, top_kmh = 250.0, ride = 0.085, grip_front = 2.44, grip_rear = 2.72, gravel_grip = 0.6, downforce = 5.0, spring = 45.0, drift = 18.0},
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
-		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 50.0},
+		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 57.5},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
-		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 40.0},
+		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 46.0},
 	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
-		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 60.0},
+		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 69.0},
 	{name = "SHAHEEN V12", model = "res://assets/shaheen.glb", wheel_f = 0.345, wheel_r = 0.36, # wedge hypercar: the sharpest road car in a bend
-		mass = 1500.0, force = 9150.0, top_kmh = 302.0, grip_front = 2.68, grip_rear = 2.85, gravel_grip = 0.5, grass_grip = 0.4, downforce = 7.0, brake = 67.0},
+		mass = 1500.0, force = 9150.0, top_kmh = 302.0, grip_front = 2.68, grip_rear = 2.85, gravel_grip = 0.5, grass_grip = 0.4, downforce = 7.0, brake = 77.0},
 	{name = "SULTAN W16", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
-		mass = 1950.0, force = 12600.0, top_kmh = 320.0, grip_front = 2.35, grip_rear = 2.5, gravel_grip = 0.5, grass_grip = 0.4, downforce = 8.0, brake = 84.0},
+		mass = 1950.0, force = 12600.0, top_kmh = 320.0, grip_front = 2.35, grip_rear = 2.5, gravel_grip = 0.5, grass_grip = 0.4, downforce = 8.0, brake = 96.5},
 ]
 const Tuning := preload("res://scripts/tuning.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
