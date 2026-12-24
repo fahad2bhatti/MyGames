@@ -31,6 +31,9 @@ BOXES = []    # what a car cannot pass: x, foot, z, yaw, wide, high, deep
 LAMPS = []    # x, y, z: light falls from here
 GLOW = []     # those of them that are lanterns
 SIGNS = []    # text, x, y, z, yaw, height of the letters
+FOLK = []     # who stands or sits: kind, x, y, z, yaw, size
+WALKS = []    # ways of those who walk: points 4 m apart
+deco = np.random.default_rng(11)  # for the details, so that they never move a house
 OUT = {}      # (layer, square) -> Bits
 
 
@@ -294,6 +297,10 @@ def house(a, w, d, floors, shop=False):
                 a.lathe(x, z0 + 0.5, [(0.13, 0.34), (0.25, 0.52), (0.24, 0.66), (0.10, 0.80), (0.14, 0.88)], np.array([0.42, 0.16, 0.07]), 8, (0, 1), "Bits")
             else:
                 a.lathe(x, z0 + 0.5, [(0.22, 0.34), (0.27, 0.55), (0.24, 0.80), (0.05, 0.84)], np.array([0.5, 0.40, 0.26]), 7, (0, 1), "Bits")
+        shelves(a, o, face)
+        if deco.random() < 0.6:  # the shopkeeper behind his goods
+            q = a.p(deco.uniform(-0.3, 0.3) * o, 0.34, face + 0.32)
+            FOLK.append(("Man", *q, a.yaw + deco.uniform(-0.4, 0.4), 0.97))
         n, cl = 8, CLOTHS[rng.integers(6)]
         wide = min(w - 0.4, 8.5)
         v = [a.p(-wide / 2 + wide * i / n, 2.60 - 0.55 * j / 2 - 0.10 * math.sin(math.pi * i / n) * j / 2, z0 + 0.1 + 0.95 * j) for j in range(3) for i in range(n + 1)]
@@ -313,6 +320,11 @@ def house(a, w, d, floors, shop=False):
         elif rng.random() < 0.18:
             q = a.p(x + 2.4 * rng.choice([-1, 1]), 0, z0 + 0.75)
             prop("Charpai", q[0], q[2], a.yaw + math.pi / 2)
+        elif deco.random() < 0.4:  # a painted band
+            n = int(w / 0.5)
+            for k in range(n):
+                u, m = -x0 + (k + 0.5) * w / n, face + 0.035
+                a.on("Bits").add([a.p(u - 0.2, 0.86, m), a.p(u, 0.72, m), a.p(u + 0.2, 0.86, m), a.p(u, 1.0, m)], [(0, 1, 2, 3)], (LIME, trim)[k % 2] if wall[2] < 0.35 else (trim, MUD)[k % 2], (0, 1))
     for f in range(1, floors):
         y = f * 3.1 + 0.95
         zf = z0 - 0.02 * y + 0.0
@@ -359,8 +371,82 @@ def house(a, w, d, floors, shop=False):
             v = [a.p(x, h + 1.85, 0.4), a.p(x + s, h + 1.85, 0.4), a.p(x + s, h + 0.75, 0.4), a.p(x, h + 0.75, 0.4)]
             a.on("Cloth").add(v, [(0, 3, 2, 1)], CLOTHS[rng.integers(6)] if rng.random() < 0.6 else LIME)
             x += s + 0.12
+    dressed(a, w, d, h, trim)
     a.block(0, 0.45 if shop else 0, w, rim + 0.5, d + (0.9 if shop else 0))
     return h
+
+
+def shelves(a, wide, z):  # what one sees behind the counter: planks full of goods, flat against the dark
+    b = a.on("Goods")
+    for y in (1.12, 1.60, 2.08):
+        a.box(0, y, z + 0.07, wide - 0.2, 0.04, 0.10, WOOD * 1.6, layer="Goods", skip="bk")
+        x = -wide / 2 + 0.25
+        while x < wide / 2 - 0.4:
+            s, h = deco.uniform(0.14, 0.34), deco.uniform(0.16, 0.36)
+            if deco.random() < 0.85:
+                c = CLOTHS[deco.integers(6)] * deco.uniform(0.6, 1.3) if deco.random() < 0.7 else LIME * deco.uniform(0.5, 1.0)
+                m, t = z + 0.11, s * deco.choice([0.5, 0.32])  # boxes and jars
+                b.add([a.p(x, y + 0.04, m), a.p(x + s, y + 0.04, m), a.p(x + s, y + 0.04 + h * 0.75, m), a.p(x + s / 2 + t, y + 0.04 + h, m), a.p(x + s / 2 - t, y + 0.04 + h, m), a.p(x, y + 0.04 + h * 0.75, m)], [(0, 1, 2, 3, 4, 5)], c, (0, 1))
+            x += s + 0.05
+
+
+def carpet(a, x, y, z, w, h):  # hangs on a wall: border, field, a row of medallions, fringe
+    b = a.on("Bits")
+    c = [CLOTHS[k] for k in deco.permutation(6)[:3]]
+    for k, (inset, col) in enumerate(((0, c[0]), (0.10, LIME * 0.9), (0.14, c[1] * 0.8))):
+        m = z + 0.01 * k
+        b.add([a.p(x - w / 2 + inset, y + inset, m), a.p(x + w / 2 - inset, y + inset, m), a.p(x + w / 2 - inset, y + h - inset, m), a.p(x - w / 2 + inset, y + h - inset, m)], [(0, 1, 2, 3)], col, (0, 1))
+    n = max(1, int((h - 0.4) / 0.6))
+    for k in range(n):
+        v, r, m = y + 0.2 + (k + 0.5) * (h - 0.4) / n, min(w / 2 - 0.22, 0.36), z + 0.03
+        for q, col, e in ((r, c[2], 0), (r * 0.55, LIME, 0.01)):
+            b.add([a.p(x - q, v, m + e), a.p(x, v - q * 0.8, m + e), a.p(x + q, v, m + e), a.p(x, v + q * 0.8, m + e)], [(0, 1, 2, 3)], col, (0, 1))
+
+
+def dressed(a, w, d, h, trim):  # what people hang on their houses and keep on their roofs
+    for turn, wide, deep in ((math.pi / 2, d, w), (-math.pi / 2, d, w)):  # the two sides
+        r = deco.random()
+        q = a.p(0, 0, 0)
+        s = At(q[0], q[2], a.yaw + turn, a.y)
+        s.square = a.square
+        z = deep / 2 + 0.01
+        if r < 0.22:
+            for x in np.arange(-wide / 2 + 1.3, wide / 2 - 0.9, 1.9):
+                carpet(s, x, 0.75, z, 1.35, 1.9)
+        elif r < 0.36:  # a ladder to the roof
+            x = deco.uniform(-0.2, 0.2) * wide
+            for e in (-0.22, 0.22):
+                s.sheet((x + e - 0.03, 0, z + 0.75), (x + e + 0.03, 0, z + 0.75), (x + e + 0.03, h + 0.9, z), (x + e - 0.03, h + 0.9, z), WOOD * 2.2, uv=(0, 1), layer="Bits")
+            for y in np.arange(0.35, h + 0.7, 0.36):
+                s.box(x, y, z + 0.75 * (1 - y / (h + 0.9)), 0.46, 0.05, 0.05, WOOD * 2.4, skip="bk")
+        elif r < 0.50:  # firewood under a small roof
+            s.box(0, 0, z + 0.35, 2.4, 0.95, 0.7, WOOD * 1.3, skip="bk")
+            for k in range(18):
+                s.box(-1.05 + 0.26 * (k % 9), 0.12 + 0.42 * (k // 9), z + 0.72, 0.17, 0.17, 0.06, WOOD * deco.uniform(2.0, 3.4), skip="bk")
+            s.box(0, 1.35, z + 0.45, 2.9, 0.09, 1.1, (0.42, 0.30, 0.13), skip="k")
+    x1, z1 = w / 2 - 0.6, d / 2 - 0.6
+    r = deco.random()
+    if r < 0.16:  # dish
+        x, z = -x1 + 0.4, z1 - 0.5
+        a.box(x, h, z, 0.07, 1.1, 0.07, DARK * 6, skip="b")
+        c, u, v = np.array([x, h + 1.25, z + 0.1]), np.array([1.0, 0, 0]), np.array([0, 0.8, -0.6])
+        ring = [a.p(*(c + (u * math.cos(k * math.pi / 5) + v * math.sin(k * math.pi / 5)) * 0.62 + np.array([0, 0.09, 0.12]))) for k in range(10)]
+        a.on("Bits").add([a.p(*c)] + ring, [(0, k + 1, (k + 1) % 10 + 1) for k in range(10)] + [(0, (k + 1) % 10 + 1, k + 1) for k in range(10)], LIME * 0.8, (0, 1))
+    elif r < 0.30:  # sun panels
+        for k in range(2):
+            x = -0.7 + 1.35 * k
+            a.sheet((x, h + 0.25, z1 - 0.6), (x + 1.2, h + 0.25, z1 - 0.6), (x + 1.2, h + 1.25, z1 - 2.0), (x, h + 1.25, z1 - 2.0), np.array([0.02, 0.05, 0.14]), 1, 1, (0, 1), "Bits")
+            a.sheet((x + 1.2, h + 0.25, z1 - 0.62), (x, h + 0.25, z1 - 0.62), (x, h + 1.25, z1 - 2.02), (x + 1.2, h + 1.25, z1 - 2.02), DARK * 5, 1, 1, (0, 1), "Bits")
+    elif r < 0.44:  # chillies and dates dry on sheets
+        for k, c in enumerate(((0.50, 0.03, 0.015), (0.22, 0.09, 0.03))):
+            x = -1.3 + 2.4 * k
+            a.sheet((x - 0.95, h + 0.04, 1.0), (x + 0.95, h + 0.04, 1.0), (x + 0.95, h + 0.04, -1.0), (x - 0.95, h + 0.04, -1.0), LIME * 0.9, 1, 1, (0, 1), "Bits")
+            a.box(x, h + 0.04, 0, 1.6, 0.07, 1.7, np.array(c), lean=0.12)
+    elif r < 0.52:  # pigeon loft
+        a.box(x1 - 1.2, h, 0, 1.7, 1.5, 1.2, trim, skip="b")
+        for k in range(12):
+            a.box(x1 - 1.2 - 0.6 + 0.4 * (k % 4), h + 0.15 + 0.45 * (k // 4), 0.61, 0.26, 0.28, 0.03, DARK, skip="bk")
+        a.box(x1 - 1.2, h + 1.5, 0.1, 2.0, 0.08, 1.7, WOOD * 1.8, skip="")
 
 
 class Free:
@@ -661,7 +747,8 @@ def bazaar():
                 if k % 2 == 0:
                     side = 1 if k % 4 else -1
                     q = p[s] + np.array([t[s][1], -t[s][0]]) * side * (PAVED + 0.9)
-                    lamp_post(q[0], q[1], math.atan2(t[s][1] * -side, -t[s][0] * -side))
+                    if float(np.ravel(street(np.array([q[0]]), np.array([q[1]]))[0])[0]) > 0.0:  # not in the mouth of a lane
+                        lamp_post(q[0], q[1], math.atan2(t[s][1] * -side, -t[s][0] * -side))
                 k += 1
             s += 6 if n < 1 or n > 1 else 7
         # poles with the electric wire: outside the walls too, on one side of the road
@@ -697,6 +784,131 @@ def clutter(free):
             if not want:
                 break
     print("town: things in the yards", 150 - want)
+
+
+def details(free):  # the things of daily life, near the streets
+    size = {"Motorbike": 2.4, "Handpump": 2.4, "Bricks": 2.4, "Trough": 2.6, "Tyres": 1.8, "Wagon0": 5.4, "Wagon1": 5.4, "Pickup": 5.4, "Plot": 9.0, "Tandoor": 2.2, "Table": 3.0}
+    kinds = ["Motorbike", "Handpump", "Plot", "Bricks", "Motorbike", "Table", "Trough", "Pickup", "Tyres", "Plot", "Tandoor", "Wagon0", "Motorbike", "Wagon1"]
+    n = 0
+    for k in range(20000):
+        kind = kinds[n % len(kinds)]
+        x, z = deco.uniform(-850, -430), deco.uniform(-80, 280)
+        e = float(free.edge[int((z - free.Z) * 2), int((x - free.X) * 2)])
+        if not (size[kind] / 2 + 0.6 < e < (40 if kind == "Plot" else 9 + size[kind])) or k % 7 and kind == "Plot" and e < 14:
+            continue
+        a = At(x, z, deco.uniform(0, 6.28))
+        if free.take(a, size[kind], size[kind], 0.5):
+            prop(kind, x, z, a.yaw, 1.0)
+            if kind in ("Handpump", "Tandoor", "Table") or kind == "Plot" and deco.random() < 0.6:
+                q = a.p(0.2, 0, size[kind] / 2 - 0.1)
+                FOLK.append((("Woman", "Man")[int(deco.integers(2))], *q, a.yaw + math.pi, float(deco.uniform(0.92, 1.03))))
+            n += 1
+            if n == 110:
+                break
+    print("town: details", n)
+    for x, z in ((-770, 200), (-770, 215), (-640, 205), (-560, 200), (-480, 190), (-660, -10), (-720, 200)):  # the water tower
+        a = At(x, z, 0.3)
+        if free.take(a, 8.0, 8.0, 0.5):
+            tower(a)
+            print("town: water tower at", x, z)
+            break
+    else:
+        raise AssertionError("no room for the water tower")
+
+
+def tower(a):
+    grey = np.array([0.50, 0.44, 0.36])
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            v = np.array([(sx * 2.6, -0.4, sz * 2.6), (sx * 1.9, 13.0, sz * 1.9)])
+            for k in range(3):  # legs in three lengths, so that light and dark follow them
+                lo, hi = (v[0] * (1 - t) + v[1] * t for t in (k / 3, (k + 1) / 3))
+                rim = [(-0.25, 0.25), (0.25, 0.25), (0.25, -0.25), (-0.25, -0.25)]
+                for (x0, z0), (x1, z1) in zip(rim, rim[1:] + rim[:1]):
+                    a.sheet(lo + (x0, 0, z0), lo + (x1, 0, z1), hi + (x1, 0, z1), hi + (x0, 0, z0), grey)
+    for y, r in ((4.2, 2.38), (8.6, 2.15)):
+        for s in (-1, 1):
+            a.box(0, y, s * r, 2 * r, 0.35, 0.3, grey, (0, 0), "Town", skip="")
+            a.box(s * r, y, 0, 0.3, 0.35, 2 * r, grey, (0, 0), "Town", skip="")
+    a.lathe(0, 0, [(0.4, 12.6), (3.4, 13.4), (3.6, 13.6), (3.6, 16.6), (3.75, 16.7), (3.75, 17.0), (1.4, 18.1), (0.5, 18.3), (0.01, 18.7)], np.array([0.62, 0.55, 0.44]), 18)
+    a.lathe(0, 0, [(3.63, 14.6), (3.63, 15.6)], np.array([0.04, 0.25, 0.28]), 18, (0, 1), "Bits")
+    a.box(0, 0, 0, 0.35, 13.2, 0.35, grey * 0.7, (0, 0), "Town", skip="bt")
+    for y in np.arange(0.5, 13.4, 0.5):
+        a.box(0.5, y, 0, 0.5, 0.05, 0.05, WOOD)
+    m = a.p(0, 15.1, 3.72)
+    SIGNS.append(("SEHRABAD", *m, a.yaw, 0.62))
+    a.block(0, 0, 6.0, 13, 6.0)
+
+
+def adda():  # the stand of the desert cars, by the road outside the south gate
+    x0, z0 = -575.0, 320.0
+    a = At(x0, z0, -math.pi / 2)  # looks at the road
+    a.y = max(float(G["solid"](*np.array(a.p(u, 0, v))[[0, 2]])) for u in (-9, 0, 9) for v in (-3, 0, 4)) + 0.05
+    for u in (-8.5, -2.8, 2.8, 8.5):  # an open shed: posts, tin roof, back wall
+        for v in (-3.2, 3.6):
+            a.box(u, -1.5, v, 0.2, 4.7 + (0.5 if v > 0 else 0), 0.2, WOOD * 1.8, skip="b", step=1.5)
+    a.box(0, -1.2, -3.5, 18.0, 4.3, 0.35, WALLS[2], (0, 0), "Town", skip="b", step=2.4)
+    for k in range(30):  # ribs of the roof
+        u, c = -9.3 + 18.6 * k / 30, (np.array([0.30, 0.13, 0.07]) if deco.random() < 0.3 else np.array([0.36, 0.33, 0.30])) * (1 if k % 2 else 0.8)
+        for up in (0, 1):
+            q = [(u, 3.72, 4.4), (u + 0.62, 3.72, 4.4), (u + 0.62, 3.12, -3.9), (u, 3.12, -3.9)]
+            a.sheet(*(q if up else [(x, y - 0.05, z) for x, y, z in (q[1], q[0], q[3], q[2])]), c if up else c * 0.5, 1, 3, (0, 1), "Town")
+    a.box(0, 3.75, 4.42, 9.0, 0.95, 0.12, np.array([0.04, 0.27, 0.29]), layer="Town", skip="")
+    SIGNS.append(("SEHRA 4X4 ADDA", *a.p(0, 4.22, 4.50), a.yaw, 0.6))
+    carpet(a, -6, 0.6, -3.31, 1.6, 2.1)
+    carpet(a, 6.4, 0.6, -3.31, 1.6, 2.1)
+    a.block(0, -3.5, 18, 4, 0.4, -1.5)
+    ground = lambda u, v: float(G["solid"](*np.array(a.p(u, 0, v))[[0, 2]]))
+    for kind, u, v, turn in (("Wagon0", -5.6, 0.2, 0.0), ("Wagon1", 0.0, 0.0, 0.05), ("Pickup", 12.6, 1.5, -0.5), ("Wagon0", -13.5, 2.5, 0.6), ("Tyres", 4.6, -2.4, 0.4), ("Tyres", 5.9, -2.2, 1.4), ("Tyres", -9.9, 3.0, 2.0),
+                             ("Drum", 7.6, -2.5, 0.0), ("Drum", 8.0, -1.8, 1.0), ("Drum", 10.4, 4.0, 2.0), ("Table", 6.4, 1.2, 0.0), ("Fuel", -9.6, 6.6, 0.0), ("Motorbike", 9.9, 5.4, 0.9), ("Flag", 11.2, 7.0, 1.2), ("Flag", -12.0, 7.2, 1.2)):
+        q = a.p(u, 0, v)
+        prop(kind, q[0], q[2], a.yaw + turn, 1.0, ground(u, v) - 0.02)
+    for kind, u, v, turn in (("Man", 2.6, 2.9, -0.9), ("Man", 3.6, 3.6, 2.2), ("Man", -8.6, 5.6, 0.6), ("Man", -2.9, 3.0, -1.2)):
+        q = a.p(u, 0, v)
+        FOLK.append((kind, q[0], ground(u, v), q[2], a.yaw + turn, float(deco.uniform(0.95, 1.04))))
+    for s in (-1, 1):
+        sit(a, 6.4 + s * 0.45, 1.2 + s * 0.78, math.pi if s > 0 else 0.0, ground(6.4, 1.2))
+
+
+def sit(a, x, z, turn, y):
+    q = a.p(x, 0, z)
+    FOLK.append(("Sitter", q[0], y, q[2], a.yaw + turn, 1.0))
+
+
+def folk():  # who stands about, and where people walk
+    x, z, r = CHOWK
+    foot = float(floor(x, z)) + LIFT
+    for ang, rad, n in ((0.3, 11.5, 3), (1.9, 13.5, 2), (3.1, 12.0, 4), (4.6, 14.0, 3)):  # talking in small rings
+        for k in range(n):
+            b = 2 * math.pi * k / n + ang
+            FOLK.append((("Man", "Man", "Woman")[int(deco.integers(3))], x + rad * math.sin(ang) + 0.75 * math.sin(b), foot, z + rad * math.cos(ang) + 0.75 * math.cos(b), b + math.pi, float(deco.uniform(0.93, 1.04))))
+    for k in range(7):  # on the seat round the tree
+        b = k * 0.9 + 0.2
+        FOLK.append(("Sitter", x + 4.75 * math.sin(b), foot + 0.30, z + 4.75 * math.cos(b), b, 1.0))
+    for ang, rad in ((0.75, 20.6), (1.05, 21.1), (5.5, 20.6)):  # behind the stalls
+        FOLK.append(("Man", x + rad * math.sin(ang), foot, z + rad * math.cos(ang), ang + math.pi, 1.0))
+        FOLK.append(("Woman", x + (rad - 3.3) * math.sin(ang + 0.04), foot, z + (rad - 3.3) * math.cos(ang + 0.04), ang, 0.95))
+    hx, hz, _ = HUTS
+    for kind, u, v, yaw in (("Woman", -3, -13, 1.0), ("Woman", 9, 6, 2.0), ("Man", 5, 7, 2.6), ("Man", -11, 6, 0.4), ("Woman", -16, 12, 5.0), ("Man", 17, 0, 4.0)):
+        FOLK.append((kind, hx + u, float(floor(hx + u, hz + v)), hz + v, yaw, float(deco.uniform(0.93, 1.03))))
+    for half, p, _ in STREETS:
+        t = tangents(p)
+        side = np.stack([t[:, 1], -t[:, 0]], 1)
+        for s in (-1, 1):
+            q = p + side * s * (half + (0.45 if half == PAVED else -0.2))
+            others = np.array([street(q[:, 0], q[:, 1])[0]])[0]
+            good = (shell(q[:, 0], q[:, 1]) < 0.92) & (np.hypot(q[:, 0] - x, q[:, 1] - z) > r + 1.5) & (others > -0.6)
+            run = []
+            for k in range(0, len(q), 2):
+                if good[k]:
+                    run.append((q[k, 0], float(floor(*q[k])) + (0.04 if half == PAVED else 0.0), q[k, 1]))
+                if (not good[k] or k >= len(q) - 2) and run:
+                    if len(run) > 6:
+                        WALKS.append(run)
+                    run = []
+    ring = [(x + 16.5 * math.sin(b), foot, z + 16.5 * math.cos(b)) for b in np.linspace(0, 2 * math.pi, 27)]
+    WALKS.append(ring)
+    print("town: %d people stand, %d ways to walk" % (len(FOLK), len(WALKS)))
 
 
 def village():  # round mud huts with thatched roofs in thorn hedges, north of the wall, and the date garden to the west
@@ -875,6 +1087,222 @@ def library():
     camel()
     goat()
     neem()
+    daily()
+    vehicles()
+    people()
+
+
+def daily():
+    Build = G["Build"]
+    red, steel, clay = np.array([0.42, 0.03, 0.02]), np.array([0.36, 0.36, 0.37]), np.array([0.44, 0.20, 0.10])
+
+    def wheel(b, x, y, z, r, wide, hub=None):  # turns about x
+        b.tube([(x - wide / 2, y, z), (x - wide / 2 + 0.02, y, z), (x + wide / 2 - 0.02, y, z), (x + wide / 2, y, z)], [r * 0.9, r, r, r * 0.9], 14, (0.018, 0.017, 0.016))
+        b.tube([(x - wide / 2 - 0.012, y, z), (x + wide / 2 + 0.012, y, z)], [r * 0.55, r * 0.55], 10, steel if hub is None else hub)
+    G["wheel_"] = wheel
+    b = Build()  # motorbike
+    for z in (-0.62, 0.62):
+        wheel(b, 0, 0.30, z, 0.30, 0.09)
+    b.tube([(0, 0.55, -0.62), (0, 0.42, 0.0), (0, 0.72, 0.42)], [0.03, 0.05, 0.035], 6, DARK * 2)
+    b.box((0, 0.42, 0.02), (0.20, 0.26, 0.34), steel)
+    b.tube([(0, 0.74, 0.40), (0, 0.80, 0.18), (0, 0.76, -0.04)], [0.06, 0.125, 0.08], 9, red)
+    b.box((0, 0.78, -0.36), (0.22, 0.09, 0.62), DARK * 2.5)
+    b.box((0, 0.62, -0.72), (0.12, 0.04, 0.42), red)
+    b.tube([(0, 0.30, 0.62), (0, 0.72, 0.46), (0, 0.98, 0.38)], [0.03, 0.035, 0.03], 6, steel)
+    b.tube([(-0.34, 1.0, 0.28), (-0.12, 1.0, 0.38), (0.12, 1.0, 0.38), (0.34, 1.0, 0.28)], [0.02] * 4, 5, steel)
+    b.tube([(0, 0.86, 0.46), (0, 0.86, 0.56)], [0.09, 0.08], 9, (0.72, 0.70, 0.62))
+    b.tube([(0.13, 0.36, 0.2), (0.15, 0.26, -0.3), (0.15, 0.32, -0.85)], [0.025, 0.035, 0.04], 6, steel)
+    b.done("Lib_Motorbike", "Rubber")
+    b = Build()  # hand pump on its slab, a bucket below
+    b.tube([(0, 0, 0), (0, 0.12, 0)], [0.95, 0.92], 14, (0.42, 0.38, 0.32))
+    b.tube([(0, 0.1, 0), (0, 0.95, 0), (0, 1.0, 0), (0, 1.25, 0)], [0.05, 0.05, 0.10, 0.10], 9, (0.05, 0.16, 0.10))
+    b.tube([(0, 1.02, 0.05), (0, 1.0, 0.36), (0, 0.88, 0.42)], [0.035, 0.035, 0.035], 7, (0.05, 0.16, 0.10))
+    b.tube([(0, 1.28, 0.16), (0, 1.36, 0.0), (0, 1.15, -0.75)], [0.025, 0.03, 0.022], 6, steel)
+    b.tube([(0, 0.12, 0.43), (0, 0.42, 0.43)], [0.13, 0.17], 10, (0.10, 0.25, 0.45))
+    b.done("Lib_Handpump", "Rubber")
+    b = Build()  # bricks for the next house
+    for y in range(5):
+        for x in range(4):
+            for z in range(2):
+                b.box((-0.6 + 0.4 * x, 0.1 + 0.2 * y, -0.3 + 0.62 * z), (0.38, 0.18, 0.58), np.array([0.40, 0.14, 0.06]) * (0.75 + 0.1 * ((x * 7 + y * 3 + z * 5) % 6)))
+    b.done("Lib_Bricks", "Rubber")
+    b = Build()  # water trough
+    b.box((0, 0.3, 0), (2.2, 0.6, 0.9), MUD * 1.2)
+    b.box((0, 0.56, 0), (1.95, 0.1, 0.66), (0.03, 0.13, 0.14))
+    b.box((0, 0.61, 0), (2.0, 0.01, 0.70), (0.03, 0.13, 0.14))
+    b.done("Lib_Trough", "Rubber")
+    b = Build()  # old tyres
+    for x, z, n in ((0, 0, 4), (0.75, 0.12, 2)):
+        for k in range(n):
+            e = 0.03 * ((k * 5) % 3 - 1)
+            b.tube([(x + e, 0.23 * k, z), (x + e, 0.23 * k + 0.05, z), (x + e, 0.23 * k + 0.18, z), (x + e, 0.23 * k + 0.23, z), (x + e, 0.23 * k + 0.14, z)], [0.33, 0.37, 0.37, 0.33, 0.20], 14, (0.022, 0.020, 0.018))
+    b.done("Lib_Tyres", "Rubber")
+    b = Build()  # clay oven with bread
+    b.tube([(0, 0, 0), (0, 0.5, 0), (0, 0.85, 0), (0, 0.86, 0), (0, 0.6, 0)], [0.62, 0.58, 0.36, 0.27, 0.27], 14, clay)
+    b.tube([(0, 0.60, 0), (0, 0.61, 0)], [0.27, 0.01], 12, (0.80, 0.22, 0.03))
+    b.box((0.95, 0.3, 0.1), (0.7, 0.6, 0.6), MUD * 1.2)
+    for k in range(4):
+        b.tube([(0.95, 0.60 + 0.03 * k, 0.1), (0.95, 0.63 + 0.03 * k, 0.1)], [0.21, 0.19], 10, (0.58, 0.40, 0.18))
+    b.done("Lib_Tandoor", "Rubber")
+    b = Build()  # tea table, two benches
+    b.box((0, 0.72, 0), (1.5, 0.06, 0.75), WOOD * 2.2)
+    for z in (-0.78, 0.78):
+        b.box((0, 0.45, z), (1.6, 0.05, 0.32), WOOD * 1.8)
+        for x in (-0.68, 0.68):
+            b.box((x, 0.22, z), (0.06, 0.44, 0.28), WOOD * 1.5)
+    for x in (-0.65, 0.65):
+        b.box((x, 0.36, 0), (0.07, 0.70, 0.6), WOOD * 1.5)
+    b.tube([(0, 0.75, 0), (0, 0.84, 0), (0, 0.93, 0), (0, 0.99, 0)], [0.09, 0.11, 0.07, 0.02], 9, (0.10, 0.26, 0.42))
+    b.tube([(0.08, 0.82, 0), (0.18, 0.92, 0)], [0.025, 0.015], 5, (0.10, 0.26, 0.42))
+    for x, z in ((-0.45, 0.2), (0.4, -0.2), (0.35, 0.22), (-0.4, -0.22)):
+        b.tube([(x, 0.75, z), (x, 0.82, z)], [0.03, 0.045], 7, (0.72, 0.66, 0.55))
+    b.done("Lib_Table", "Rubber")
+    b = Build()  # fuel pump
+    b.box((0, 0.1, 0), (1.5, 0.2, 1.0), (0.42, 0.38, 0.32))
+    b.box((0, 0.85, 0), (0.72, 1.3, 0.46), red * 1.2)
+    b.box((0, 1.68, 0), (0.78, 0.36, 0.50), (0.72, 0.68, 0.58))
+    b.box((0, 1.25, 0.235), (0.5, 0.3, 0.02), (0.72, 0.68, 0.58))
+    b.box((0, 1.25, 0.25), (0.36, 0.12, 0.01), DARK)
+    b.tube([(0.38, 1.2, 0), (0.62, 0.8, 0.05), (0.60, 0.35, 0.1), (0.46, 0.7, 0.15), (0.40, 1.0, 0.12)], [0.022] * 5, 5, DARK * 2)
+    b.done("Lib_Fuel", "Rubber")
+    b = Build()  # vegetable bed: ridges, rows of green, a mud border
+    r = np.random.default_rng(3)
+    for s in (-1, 1):
+        b.box((s * 3.9, 0.10, 0), (0.35, 0.34, 7.2), MUD * 0.95)
+        b.box((0, 0.10, s * 3.6), (8.1, 0.34, 0.35), MUD * 0.95)
+    b.box((0, 0.0, 0), (7.6, 0.10, 7.0), MUD * 0.55)
+    for k in range(6):
+        x = -3.1 + 1.24 * k
+        b.tube([(x, 0.0, -3.3), (x, 0.0, 3.3)], [0.30, 0.30], 6, MUD * 0.75)
+        for j in range(11):
+            z, h, c = -3.1 + 0.62 * j, r.uniform(0.35, 0.6), np.array([0.07, 0.17, 0.03]) * r.uniform(0.7, 1.4)
+            for e in range(3):
+                g = e * 2.09 + r.uniform(0, 2)
+                q = np.array([0.30 * math.sin(g), h, 0.30 * math.cos(g)])
+                w = np.array([0.13 * math.cos(g), 0, -0.13 * math.sin(g)])
+                at = np.array([x, 0.24, z])
+                b.add([at - w * 0.4, at + w * 0.4, at + q * 0.7 + w, at + q, at + q * 0.7 - w], [(0, 1, 2, 3, 4), (4, 3, 2, 1, 0)], c)
+    b.done("Lib_Plot", "Rubber")
+
+
+def vehicles():  # those that stand about: plain copies of the player's desert cars, front at +z
+    Build, wheel = G["Build"], G["wheel_"]
+    glass, black, tin = np.array([0.025, 0.035, 0.045]), np.array([0.02, 0.019, 0.018]), np.array([0.45, 0.44, 0.42])
+
+    def slab(b, y0, y1, a, c, col):  # a, c: half width, front and back z at the foot and the top
+        v = [(s * w, y, z) for y, (w, f, k) in ((y0, a), (y1, c)) for s, z in ((-1, f), (1, f), (1, k), (-1, k))]
+        b.add(v, [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7), (3, 2, 1, 0)], col)
+
+    def base(b, paint):
+        for z in (-1.36, 1.40):
+            for s in (-1, 1):
+                wheel(b, s * 0.84, 0.41, z, 0.41, 0.28, (0.60, 0.57, 0.50))
+                b.box((s * 0.88, 0.93, z), (0.24, 0.10, 1.05), black)
+                for e in (-1, 1):
+                    b.box((s * 0.88, 0.70, z + e * 0.52), (0.24, 0.42, 0.09), black)
+        b.box((0, 0.62, 2.20), (1.8, 0.18, 0.18), black)
+        b.box((0, 0.62, -2.12), (1.8, 0.18, 0.18), black)
+        b.box((0, 0.88, 2.08), (1.45, 0.28, 0.04), black)
+        for s in (-1, 1):
+            b.tube([(s * 0.58, 0.89, 2.08), (s * 0.58, 0.89, 2.13)], [0.12, 0.10], 10, (0.72, 0.70, 0.60))
+            b.box((s * 0.80, 0.92, -2.05), (0.11, 0.26, 0.04), (0.40, 0.02, 0.01))
+            b.tube([(s * 0.42, 0.6, 2.28), (s * 0.42, 1.02, 2.28)], [0.025, 0.025], 5, black)
+            b.box((s * 1.0, 1.25, 0.72), (0.12, 0.18, 0.05), black)
+        b.tube([(-0.42, 1.02, 2.28), (0.42, 1.02, 2.28)], [0.025, 0.025], 5, black)
+        b.tube([(0.9, 1.0, 1.0), (0.87, 1.2, 0.85), (0.80, 1.85, 0.52)], [0.035] * 3, 6, black)
+    for k, (paint, roof) in enumerate((((0.50, 0.36, 0.18), (0.66, 0.60, 0.48)), ((0.03, 0.17, 0.18), (0.66, 0.60, 0.48)))):
+        b = Build()
+        paint = np.array(paint)
+        base(b, paint)
+        slab(b, 0.52, 1.12, (0.88, 2.04, -2.04), (0.92, 1.98, -2.02), paint)
+        slab(b, 1.12, 1.70, (0.87, 0.90, -1.98), (0.76, 0.52, -1.90), glass)
+        slab(b, 1.70, 1.76, (0.78, 0.56, -1.94), (0.74, 0.50, -1.90), np.array(roof))
+        for z, e in ((0.86, -0.36), (0.02, 0.0), (-0.92, 0.0), (-1.95, 0.05)):  # pillars
+            for s in (-1, 1):
+                b.tube([(s * 0.875, 1.12, z), (s * 0.77, 1.71, z + e)], [0.055, 0.05], 4, paint)
+        b.box((0, 0.88, -0.02), (1.88, 0.06, 1.7), np.array(roof))
+        for s in (-1, 1):  # rack and load
+            b.box((s * 0.70, 1.95, -0.55), (0.03, 0.03, 2.1), black)
+            for z in (0.4, -0.5, -1.55):
+                b.box((s * 0.70, 1.86, z), (0.03, 0.2, 0.03), black)
+        b.box((0, 1.82, -0.55), (1.4, 0.03, 2.1), black)
+        b.box((-0.25, 1.95, -0.2), (0.7, 0.22, 0.8), (0.30, 0.22, 0.11))
+        b.box((0.42, 1.95, -0.9), (0.36, 0.24, 0.5), (0.50, 0.14, 0.02))
+        b.tube([(0.15, 1.05, -2.10), (0.15, 1.05, -2.36)], [0.40, 0.40], 14, black)
+        b.tube([(0.15, 1.05, -2.35), (0.15, 1.05, -2.375)], [0.22, 0.20], 10, (0.60, 0.57, 0.50))
+        b.done("Lib_Wagon%d" % k, "Rubber")
+    b = Build()  # pickup, loaded
+    paint = np.array([0.42, 0.06, 0.03])
+    base(b, paint)
+    slab(b, 0.52, 1.10, (0.88, 2.04, 0.02), (0.92, 1.98, 0.02), paint)
+    slab(b, 1.10, 1.66, (0.87, 0.90, 0.04), (0.76, 0.50, 0.10), glass)
+    slab(b, 1.66, 1.73, (0.78, 0.54, 0.05), (0.74, 0.48, 0.09), paint)
+    for s in (-1, 1):
+        for z, e in ((0.86, -0.36), (0.09, 0.02)):
+            b.tube([(s * 0.875, 1.10, z), (s * 0.77, 1.67, z + e)], [0.055, 0.05], 4, paint)
+        b.box((s * 0.88, 0.86, -1.0), (0.08, 0.62, 2.06), paint)
+        b.box((s * 0.93, 0.92, -1.0), (0.02, 0.16, 1.9), (0.66, 0.44, 0.06))  # painted flowers' band
+        for k in range(6):
+            b.box((s * 0.945, 0.92, -1.8 + 0.32 * k), (0.01, 0.10, 0.10), (0.04, 0.27, 0.29))
+    b.box((0, 0.86, -2.03), (1.8, 0.62, 0.07), paint)
+    b.box((0, 0.62, -1.0), (1.7, 0.10, 2.0), black)
+    for k in range(7):
+        x, z = -0.55 + 0.55 * (k % 3), -0.45 - 0.55 * (k // 3)
+        b.tube([(x, 0.66, z), (x, 0.95, z), (x, 1.25, z), (x + 0.03, 1.36, z)], [0.22, 0.29, 0.25, 0.06], 8, np.array([0.50, 0.38, 0.22]) * (0.8 + 0.05 * k))
+    b.done("Lib_Pickup", "Rubber")
+
+
+def people():
+    """UV.x: takes the colour of the clothes (0.5: the second colour). UV.y: how it swings when they walk, legs 0 and 1, arms 0.25 and 0.75."""
+    Build = G["Build"]
+    skin, white, shoe = np.array([0.30, 0.15, 0.08]), np.array([0.85, 0.85, 0.85]), np.array([0.06, 0.035, 0.02])
+
+    def flat(b, n, y, by):  # a body is wider than it is deep
+        for k in range(n, len(b.v)):
+            b.v[k] = (b.v[k][0], b.v[k][1], b.v[k][2] * by)
+
+    def head(b, y, turban=True):
+        b.tube([(0, y - 0.24, 0), (0, y - 0.10, 0.01)], [0.055, 0.055], 7, skin, (0, 0.5), cap=False)
+        b.tube([(0, y - 0.13, 0.02), (0, y - 0.09, 0.02), (0, y, 0.015), (0, y + 0.07, 0.01), (0, y + 0.12, 0)], [0.045, 0.085, 0.105, 0.095, 0.03], 9, skin, (0, 0.5))
+        b.box((0, y - 0.01, 0.12), (0.03, 0.05, 0.03), skin, (0, 0.5))
+        if turban:
+            b.tube([(0, y - 0.115, 0.045), (0, y - 0.05, 0.05)], [0.05, 0.075], 7, (0.04, 0.03, 0.025), (0, 0.5))  # beard
+            b.tube([(0, y + 0.03, -0.01), (0, y + 0.06, -0.01), (0, y + 0.13, -0.01), (0, y + 0.19, -0.01), (0, y + 0.20, -0.01)], [0.11, 0.155, 0.16, 0.10, 0.02], 10, white, (0.5, 0.5))
+            b.box((0, y - 0.10, -0.13), (0.10, 0.28, 0.02), white, (0.5, 0.5))
+    for kind in ("Man", "Sitter"):
+        b = Build()
+        up = 0.0 if kind == "Man" else -0.42
+        n = len(b.v)
+        b.tube([(0, y + up, 0) for y in ((0.52, 0.56, 0.95, 1.30, 1.42, 1.47) if not up else (0.86, 0.88, 0.98, 1.30, 1.42, 1.47))], [0.25, 0.25, 0.185, 0.215, 0.17, 0.06], 10, white, (1, 0.5))
+        flat(b, n, 0, 0.68)
+        n = len(b.v)
+        b.tube([(0, 1.02 + up, 0), (0, 1.30 + up, 0), (0, 1.43 + up, 0)], [0.195, 0.224, 0.175], 10, (0.06, 0.045, 0.04), (0, 0.5), cap=False)  # waistcoat
+        flat(b, n, 0, 0.70)
+        for s, leg in ((-1, 0.0), (1, 1.0)):
+            if not up:
+                b.tube([(s * 0.09, 0.92, 0), (s * 0.10, 0.5, 0), (s * 0.10, 0.10, 0)], [0.12, 0.115, 0.07], 7, white * 0.92, (1, leg))
+                b.box((s * 0.10, 0.045, 0.05), (0.09, 0.09, 0.25), shoe, (0, leg))
+                b.tube([(s * 0.21, 1.40, 0), (s * 0.27, 1.14, 0.0), (s * 0.27, 0.90, 0.05)], [0.065, 0.06, 0.05], 6, white, (1, 0.75 if s < 0 else 0.25))
+                b.tube([(s * 0.27, 0.90, 0.05), (s * 0.27, 0.80, 0.07)], [0.035, 0.03], 5, skin, (0, 0.75 if s < 0 else 0.25))
+            else:
+                b.tube([(s * 0.11, 0.52, -0.02), (s * 0.13, 0.53, 0.40), (s * 0.13, 0.46, 0.47), (s * 0.12, 0.08, 0.42)], [0.13, 0.12, 0.10, 0.07], 7, white * 0.92, (1, 0.5))
+                b.box((s * 0.12, 0.045, 0.47), (0.09, 0.09, 0.25), shoe, (0, 0.5))
+                b.tube([(s * 0.21, 0.98, 0), (s * 0.27, 0.76, 0.06), (s * 0.15, 0.62, 0.28)], [0.065, 0.06, 0.045], 6, white, (1, 0.5))
+        head(b, 1.62 + up)
+        b.done("Lib_" + kind, "Rubber")
+    b = Build()  # long dress, shawl over the head, a pot on it
+    n = len(b.v)
+    b.tube([(0, 0.05, 0), (0, 0.10, 0), (0, 0.95, 0), (0, 1.28, 0), (0, 1.38, 0)], [0.27, 0.28, 0.17, 0.19, 0.12], 11, white, (1, 0.5), rib=0.03)
+    flat(b, n, 0, 0.8)
+    b.box((0, 0.03, 0.12), (0.22, 0.06, 0.22), shoe, (0, 0.5))
+    head(b, 1.54, False)
+    b.tube([(0, 0.72, -0.05), (0, 1.05, -0.04), (0, 1.33, -0.03), (0, 1.44, -0.03), (0, 1.56, -0.025), (0, 1.66, -0.02), (0, 1.69, -0.02)], [0.25, 0.245, 0.225, 0.13, 0.125, 0.09, 0.02], 11, white * 0.95, (0.5, 0.5))
+    clay = np.array([0.40, 0.15, 0.065])
+    b.tube([(0, y, -0.02) for y in (1.68, 1.75, 1.88, 1.98, 2.02, 2.06)], [0.07, 0.14, 0.17, 0.09, 0.065, 0.09], 10, clay, (0, 0.5))
+    b.tube([(0.20, 1.30, 0.0), (0.30, 1.52, 0.02), (0.15, 1.84, 0.0)], [0.055, 0.05, 0.035], 6, white, (0.5, 0.5))
+    b.done("Lib_Woman", "Rubber")
+    for kind in ("Man", "Sitter", "Woman"):
+        G["far_copy"](kind, 190)
 
 
 def camel():
@@ -944,6 +1372,9 @@ def build():
     bazaar()
     n = houses(free)
     clutter(free)
+    details(free)
+    adda()
+    folk()
     line = np.array([(MID[0] + MID[2] * np.sign(math.cos(a)) * abs(math.cos(a)) ** (2 / 2.4), MID[1] + MID[3] * np.sign(math.sin(a)) * abs(math.sin(a)) ** (2 / 2.4)) for a in np.linspace(0, 2 * math.pi, 2000, endpoint=False)])
     ring = G["even"](line, 4.0)
     gates = []
@@ -967,7 +1398,7 @@ def build():
         uv, v = np.array(bits.uv, float), np.array(bits.v)
         if layer != "Cloth":
             uv[:, 0] = np.where(uv[:, 0] > 0, uv[:, 0], -lamplight(v))
-        G["mesh"]("%s_%d_%d" % ({"Town": "Town", "Bits": "TownBits", "Cloth": "TownCloth"}[layer], a, b), v, bits.f, "Cloth" if layer == "Cloth" else "Adobe", np.array(bits.c), uv)
+        G["mesh"]("%s_%d_%d" % ({"Town": "Town", "Bits": "TownBits", "Goods": "TownGoods", "Cloth": "TownCloth"}[layer], a, b), v, bits.f, "Cloth" if layer == "Cloth" else "Adobe", np.array(bits.c), uv)
     print("town: %d houses, %d blocks, %d lamps, %d pieces" % (n, len(BOXES), len(LAMPS), len(OUT)))
 
 
@@ -979,6 +1410,13 @@ def data(fmt):
         out += "\t\t[%.1f, PackedFloat32Array([%s])],\n" % (half, fmt(np.stack([q[:, 0], h, q[:, 1]], 1).ravel()))
     out += "\t]\n# x, foot, z, yaw, wide, high, deep of each house and wall\nstatic func blocks() -> PackedFloat32Array:\n\treturn PackedFloat32Array([%s])\n" % fmt([v for b in BOXES for v in b])
     out += "static func lamps() -> PackedFloat32Array:\n\treturn PackedFloat32Array([%s])\n" % fmt([v for l in GLOW for v in l])
+    out += "# who stands or sits: kind -> x, y, z, yaw, size of each\nstatic func folk() -> Dictionary:\n\treturn {\n"
+    for kind in sorted({p[0] for p in FOLK}):
+        out += "\t\t%s = PackedFloat32Array([%s]),\n" % (kind, fmt([float(v) for p in FOLK if p[0] == kind for v in p[1:]]))
+    out += "\t}\n# where people walk: x, y, z every 4 m\nstatic func walks() -> Array:\n\treturn [\n"
+    for w in WALKS:
+        out += "\t\tPackedFloat32Array([%s]),\n" % fmt([v for p in w for v in p])
+    out += "\t]\n"
     out += "# text, place, yaw, height of the letters\nstatic func signs() -> Array:\n\treturn [\n"
     for s in SIGNS:
         out += '\t\t["%s", Vector3(%.2f, %.2f, %.2f), %.3f, %.2f],\n' % s

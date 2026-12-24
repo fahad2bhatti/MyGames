@@ -17,6 +17,7 @@ PI = math.pi
 
 # tips: exhaust (x, y, z); mid: the engine sits behind the seats, so stage 2 and 3 go there; scoop: (y, half width) of the hood parts
 # deck: y where the wing posts stand; wing: y of the blade; wing_z: its height over the deck; aero: carbon mesh with a wing in it
+# lift: how much higher than a road car the body stands: the kit goes up with it
 # wing_test: which loose pieces of that mesh are the wing (lowest corner)
 CARS = {
     "f1_car": dict(f1=True),
@@ -32,6 +33,8 @@ CARS = {
     "retro_gt": dict(tips=[(x, 2.24, 0.27) for x in (-0.36, -0.24, 0.24, 0.36)], mid=True, scoop=(1.35, 0.28), deck=1.9, wing=2.08, wing_z=0.3),
     "shaheen": dict(tips=[(-0.105, 2.36, 0.60), (0.105, 2.36, 0.60)], mid=True, scoop=(1.45, 0.27), deck=2.0, wing=2.17, wing_z=0.3),
     "sultan": dict(tips=[(x, 2.37, 0.385) for x in (-0.235, -0.10, 0.10, 0.235)], mid=True, scoop=(1.38, 0.26), deck=1.92, wing=2.08, wing_z=0.3),
+    "sehra": dict(lift=0.36, tips=[(0.62, 2.27, 0.44)], scoop=(-1.38, 0.28), deck=1.62, wing=1.78, wing_z=0.17),
+    "bagola": dict(lift=0.24, tips=[(-0.30, 2.10, 0.56), (0.30, 2.10, 0.56)], mid=True, scoop=(1.40, 0.24), deck=1.72, wing=1.92, wing_z=0.32),
 }
 
 
@@ -119,10 +122,12 @@ class Part:
 
     def done(self, smooth=35.0):
         if self.name.startswith("Kit_"):  # no lower than the stock body, or it cuts into the road when the springs are pressed
-            low = min(v.co.z for v in self.bm.verts)
             for v in self.bm.verts:
-                if low < floor and v.co.z < 0.35:
-                    v.co.z = floor + (v.co.z - low) * (0.35 - floor) / (0.35 - low)
+                v.co.z += lift
+            low, top = min(v.co.z for v in self.bm.verts), 0.35 + lift
+            for v in self.bm.verts:
+                if low < floor and v.co.z < top:
+                    v.co.z = floor + (v.co.z - low) * (top - floor) / (top - low)
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-5)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         me = bpy.data.meshes.new(self.name)
@@ -232,7 +237,8 @@ def build(name):
     bpy.context.view_layer.update()
     stock = [o for o in bpy.data.objects if o.type == "MESH"]
 
-    global floor
+    global floor, lift
+    lift = cfg.get("lift", 0.0)
     floor = 0.012 + min((o.matrix_world @ v.co).z for o in stock if not o.name.startswith(("Wheel", "Tire", "Rim", "Stripe")) and "Flap" not in o.name for v in o.data.vertices)
 
     # wheels
@@ -317,11 +323,11 @@ def build(name):
         return h.z if h else None
 
     def side(y, z):
-        h = tree.ray_cast(Vector((3, y, z)), Vector((-1, 0, 0)))[0]
+        h = tree.ray_cast(Vector((3, y, z + lift)), Vector((-1, 0, 0)))[0]
         return h.x if h else None
 
     def end(x, d, zs=(0.13, 0.18, 0.24, 0.3, 0.36, 0.42)):  # the furthest point of the front (d = -1) or the tail (1)
-        hits = [h.y * d for h in (tree.ray_cast(Vector((x, 4 * d, z)), Vector((0, -d, 0)))[0] for z in zs) if h]
+        hits = [h.y * d for h in (tree.ray_cast(Vector((x, 4 * d, z + lift)), Vector((0, -d, 0)))[0] for z in zs) if h]
         return max(hits) * d if hits else None
 
     width = max(side(y, 0.45) for y in (-0.2, 0.0, 0.2))

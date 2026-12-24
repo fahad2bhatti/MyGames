@@ -379,7 +379,7 @@ func _build_fx() -> void:
 	var si := MultiMeshInstance3D.new()
 	si.multimesh = skid_mm
 	si.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	si.custom_aabb = AABB(Vector3(-900, -100, -900), Vector3(1800, 600, 1800)) # skip AABB rebuilds as marks are added
+	si.custom_aabb = AABB(Vector3(-1600, -100, -4600), Vector3(3200, 800, 6200)) # skip AABB rebuilds as marks are added
 	add_child(si)
 
 	for i in 2:
@@ -486,11 +486,12 @@ func _update_fx(delta: float) -> void:
 		var cp := w.get_contact_point()
 		var on_dirt := w.is_in_contact() and _on_dirt(w)
 		dirt_n += int(on_dirt)
-		var marking := w.is_in_contact() and not on_dirt and (drift or hard_brake)
+		var sand: bool = on_dirt and desert != null # soft: every tyre leaves its track
+		var marking := w.is_in_contact() and (sand or not on_dirt and (drift or hard_brake))
 		# Smoke only for a real slide (or a locked wheel at speed) -- not for launches or ordinary braking.
 		var slide: bool = lat > 4.5 and spd > 10.0
 		var locked: bool = hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45
-		smoke[i].emitting = marking and (slide or locked)
+		smoke[i].emitting = marking and not sand and (slide or locked)
 		if not marking:
 			_skid_last[i] = Vector3.INF
 			continue
@@ -499,15 +500,15 @@ func _update_fx(delta: float) -> void:
 			_skid_last[i] = cp
 			continue
 		var d := cp - _skid_last[i]
-		if d.length() < 0.35:
+		if d.length() < (0.7 if sand else 0.35):
 			continue
 		var n := w.get_contact_normal()
 		var z := d.normalized()
 		var x := n.cross(z).normalized()
-		var mid := (cp + _skid_last[i]) * 0.5 + n * 0.02
-		var xf := Transform3D(Basis(x * 0.24, n, z * (d.length() + 0.03)), mid)
+		var mid := (cp + _skid_last[i]) * 0.5 + n * (0.05 if sand else 0.02) # the drawn sand is a little off the solid one
+		var xf := Transform3D(Basis(x * (0.34 if sand else 0.24), n, z * (d.length() + (0.0 if sand else 0.03))), mid)
 		skid_mm.set_instance_transform(skid_n % SKID_MAX, xf)
-		skid_mm.set_instance_color(skid_n % SKID_MAX, Color(0.08, 0.08, 0.08, clampf(0.12 + lat / 30.0, 0.15, 0.4)))
+		skid_mm.set_instance_color(skid_n % SKID_MAX, Color(0.05, 0.01, 0.0, clampf(0.2 + lat / 30.0, 0.0, 0.4)) if sand else Color(0.08, 0.08, 0.08, clampf(0.12 + lat / 30.0, 0.15, 0.4)))
 		skid_n += 1
 		skid_mm.visible_instance_count = mini(skid_n, SKID_MAX)
 		_skid_last[i] = cp
@@ -1199,7 +1200,7 @@ func _process(delta: float) -> void:
 	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
-		cam.global_position = car.global_transform * Vector3(0, 0.95 + car.body.position.y, -0.3)
+		cam.global_position = car.global_transform * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
 		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.

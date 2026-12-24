@@ -23,6 +23,7 @@ func build(desert: Node3D, main: Node) -> void:
 		map_lines.append(flat)
 	var walls := StaticBody3D.new()
 	walls.name = "TownWalls"
+	walls.collision_layer |= 8 # LOOSE in city_kit.gd: things knocked over do not fall through
 	walls.add_to_group(&"rail") # a car slides along the fronts instead of stopping dead
 	walls.physics_material_override = PhysicsMaterial.new()
 	walls.physics_material_override.friction = 0.05

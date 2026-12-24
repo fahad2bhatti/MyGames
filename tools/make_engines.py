@@ -24,6 +24,8 @@ CARS = {
     "retro": (8, ["v8x57_idle", "v8x57_rev", "v8xbb_rev", "v8xsc_hi"]),
     "shaheen": (10, ["v10a_idle", "v10a_rev", "f1_v8_a"]),
     "sultan": (8, ["v8xcam_idle", "v8xbb_rev", "v10a_rev", "v8xsc_hi"]),
+    "sehra": (6, ["i6_idle", "i6big_idle", "v8f_rev", "i6t_rev"]),
+    "bagola": (4, ["v8x57_idle", "v8f_rev", "v8xbb_rev", "190e_off_high"]),
 }
 # loudness wanted per octave (Hz, dB): the recordings were made with all kinds of microphones, a phone plays little below 150 Hz,
 # and a loud 2-5 kHz hurt the player's ears

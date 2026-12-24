@@ -1,7 +1,7 @@
 extends SceneTree
 # The desert: road under the wheels and the sand below it, what is drawn is what is solid, nothing in the way, a canyon rail
 # that holds, sand that grips less, a way back from the map's edge, the pond and the heights, its own weather, and a lap.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/desert_test.gd        -- land | walls | lost | weather | town | streets | lap [car] runs one part
+#   godot --headless --fixed-fps 60 --path . --script res://tests/desert_test.gd        -- land | walls | lost | weather | town | streets | folk | things | body | lap [car] runs one part
 var main: Node
 var car: RigidBody3D
 var land: Node3D
@@ -36,7 +36,7 @@ func _run() -> void:
 	for i in 30:
 		await physics_frame
 	var part := OS.get_cmdline_user_args()
-	for p in ["land", "walls", "lost", "weather", "town", "streets", "lap"]:
+	for p in ["land", "walls", "lost", "weather", "town", "streets", "folk", "things", "body", "lap"]:
 		if part.is_empty() or p in part:
 			await call("_" + p)
 	var cfg := ConfigFile.new() # the tests after this one expect the valley
@@ -293,6 +293,156 @@ func _streets() -> void:
 	car.steer_override = 0.0
 	car.throttle_override = 0.0
 	car.brake_override = 0.0
+
+# The people: nobody stands in a wall, all have ground under their feet, and nobody is ever hit, not even by a fast car.
+func _folk() -> void:
+	var folk: Node3D = land.folk
+	var stuck := []
+	var spots := []
+	for p in folk.people:
+		if p.way < 0:
+			spots.append(p.at)
+	for w: PackedVector3Array in folk._ways:
+		spots.append_array(Array(w))
+	var q := PhysicsPointQueryParameters3D.new()
+	q.exclude = [car.get_rid()]
+	for p: Vector3 in spots:
+		q.position = p + Vector3.UP * 1.3
+		var hit := _down(p, 0.6, 0.6)
+		var counter: bool = p.y - land.ground(p) > 0.3 # on the step of a shop or of the old tree, which the walls' boxes cover
+		if not counter and (not main.get_world_3d().direct_space_state.intersect_point(q, 1).is_empty() or hit.is_empty() or absf(hit.position.y - p.y) > 0.25):
+			stuck.append(p.snappedf(0.1))
+	_check("people stand on the ground, not in a wall", stuck.is_empty() and folk.people.size() > 120, "%d of %d wrong %s" % [stuck.size(), spots.size(), str(stuck.slice(0, 8))])
+	var l: PackedVector3Array = land.town._lines[0]
+	var a := l[-12]
+	var f := (l[-4] - a).normalized()
+	for v: float in [6.0, 20.0, 45.0]:
+		for i in 12: # a crowd in the middle of the street
+			var p = folk.people[i]
+			p.at = a + f * (22.0 + 2.5 * i) + f.cross(Vector3.UP) * (0.5 * (i % 5) - 1.0)
+			p.aside = Vector3.ZERO
+		main._set_car(a + Vector3.UP * 0.3, Vector2(f.x, f.z), v)
+		var hits := 0
+		var past := 0.0
+		for k in int(75.0 / v * 60.0):
+			await physics_frame
+			await process_frame
+			car.linear_velocity = Vector3(f.x * v, car.linear_velocity.y, f.z * v)
+			past = (car.global_position - a).dot(f)
+			for p in folk.people:
+				var at: Vector3 = car.global_transform.affine_inverse() * (p.at + p.aside)
+				if absf(at.x) < 1.0 and absf(at.z) < 2.4 and absf(at.y) < 2.0:
+					hits += 1
+			if past > 60.0:
+				break
+		_check("a crowd jumps out of the way at %d km/h" % roundi(v * 3.6), hits == 0 and past > 55.0, "%d touched, the car went %.0f m" % [hits, past])
+
+# A direction from which a car can drive 14 m straight at a thing, over even ground and with nothing else in the way.
+func _free_way(at: Vector3, t = null) -> Vector2:
+	for k in 16:
+		var d := Vector2.from_angle(k * TAU / 16.0)
+		var f := Vector3(d.x, 0, d.y)
+		var from := at - f * 14.0
+		var free := absf(land.ground(from) - at.y) < 1.0 and absf(land.ground(from.lerp(at, 0.5)) - at.y) < 1.0
+		for o in land.props.things:
+			var q: Vector2 = o.at - Vector2(at.x, at.z)
+			free = free and (o == t or t and t.kind == "Hedge" and o.kind == "Hedge" or absf(q.cross(d)) > 2.8 or q.dot(d) < -20.0 or q.dot(d) > 8.0)
+		for side: float in [-1.2, 0.0, 1.2]:
+			var s := f.cross(Vector3.UP) * side + Vector3.UP * 0.9
+			var ray := PhysicsRayQueryParameters3D.create(from + s + Vector3.UP * (land.ground(from) - from.y), at + s + f * 5.0, 1, [car.get_rid(), land.props._posts.get_rid()])
+			ray.hit_from_inside = true
+			free = free and main.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+		if free:
+			return d
+	return Vector2.ZERO
+
+# Lets the car run into a thing at v m/s and returns the speed left right after.
+func _run_into(t, way: Vector2, v: float) -> float:
+	var from := Vector3(t.at.x - way.x * 14.0, 0, t.at.y - way.y * 14.0)
+	from.y = land.ground(from) + 0.1
+	main._set_car(from, way, v)
+	for k in 240:
+		await physics_frame
+		if t.loose or Vector2(car.global_position.x, car.global_position.z).distance_to(t.at) > 20.0:
+			break
+	for k in 6:
+		await physics_frame
+	return car.linear_velocity.dot(Vector3(way.x, 0, way.y))
+
+# The things: light ones fly, a cactus stops a slow car and breaks before a fast one, and all of them stand again later.
+func _things() -> void:
+	var first := {}
+	var ways := {}
+	for t in land.props.things:
+		if not first.has(t.kind) and t.xf.basis.get_scale().x > 0.9:
+			ways[t.kind] = _free_way(Vector3(t.at.x, t.xf.origin.y, t.at.y), t)
+			if ways[t.kind] != Vector2.ZERO:
+				first[t.kind] = t
+	_check("every kind of thing can be run down", first.size() == land.props.BREAK.size(), str(first.keys()))
+	for kind: String in first:
+		var t = first[kind]
+		var v := 20.0
+		var left := await _run_into(t, ways[kind], v)
+		var e: float = 0.5 * car.mass * (v * v - left * left)
+		_check("%s at 72 km/h: broken, the car goes on" % kind, t.loose != null and left > 5.0 and left < 21.0, "%.0f km/h left, %.0f kJ gone" % [left * 3.6, e / 1000.0])
+		if t.loose:
+			for k in 90:
+				await physics_frame
+			var low: float = t.loose.global_position.y - land.ground(t.loose.global_position)
+			_check("   and lands on the ground", low > -0.4 and low < 8.0 and t.loose.global_position.is_finite(), "%.1f m over it" % low)
+	var c = first.Cactus
+	main._set_car(Vector3(-600, land.ground(Vector3(-600, 0, 330)) + 0.2, 330), Vector2(0, -1), 0.0) # away from it
+	for k in 5:
+		await physics_frame
+	_check("the cactus stands again", c.loose == null, "")
+	var slow := await _run_into(c, ways.Cactus, 5.0)
+	_check("it stops a car at 18 km/h", c.loose == null and slow < 1.0, "%.0f km/h left" % (slow * 3.6))
+	# goats jump aside
+	var hits := 0
+	var met := 0
+	for g in land.props._goats:
+		var way := _free_way(g[3].at)
+		if way == Vector2.ZERO or met == 8:
+			continue
+		met += 1
+		main._set_car(Vector3(g[3].at.x - way.x * 14.0, g[3].at.y + 0.3, g[3].at.z - way.y * 14.0), way, 12.0)
+		for k in 90:
+			await physics_frame
+			car.linear_velocity = Vector3(way.x * 12.0, car.linear_velocity.y, way.y * 12.0)
+			var p: Vector3 = car.global_transform.affine_inverse() * (g[3].at + g[3].aside)
+			hits += int(absf(p.x) < 1.0 and absf(p.z) < 2.3)
+	_check("goats jump out of the way", hits == 0 and met > 4, "%d goats met, %d touched" % [met, hits])
+
+# SEHRA and BAGOLA: what hits things is as big as what is seen, and arms, springs and axles stay on their wheels.
+func _body() -> void:
+	var box := AABB()
+	for mi: MeshInstance3D in car.body.find_children("*", "MeshInstance3D", true, false):
+		if str(mi.name).begins_with("Body"):
+			box = box.merge(car.global_transform.affine_inverse() * mi.global_transform * mi.get_aabb())
+	var hull := AABB()
+	for cs in car.get_children():
+		if cs is CollisionShape3D:
+			for p: Vector3 in cs.shape.points:
+				hull = hull.expand(p)
+	_check("the hull is as long as the car", hull.size.z / 2.0 - box.end.z < 0.4 and hull.end.z >= box.end.z, "hull %.2f m, body ends at %.2f" % [hull.size.z / 2.0, box.end.z])
+	if car._links.is_empty(): # a car without such parts
+		return
+	main._set_car(Vector3(-600, land.ground(Vector3(-600, 0, 420)) + 0.3, 420), Vector2(0.6, 0.8), 15.0)
+	var off := 0.0
+	var moved := 0.0
+	for k in 200:
+		await physics_frame
+		await process_frame
+		car._process(0.001) # this signal comes before it
+		car.linear_velocity = Vector3(car.global_basis.z.x * 15.0, car.linear_velocity.y, car.global_basis.z.z * 15.0)
+		for n: Node3D in car.body.find_children("Coil_*", "", true, false):
+			var key := str(n.name).right(2)
+			for w: VehicleWheel3D in car._hub_y:
+				if key in str(w.get_child(0).name):
+					var low: Vector3 = car.global_transform.affine_inverse() * n.global_transform * Vector3(0, (n as MeshInstance3D).get_aabb().end.y, 0)
+					off = maxf(off, absf(low.y - w.position.y - (0.0 if "BAGOLA" in car.spec.name else -0.03)))
+					moved = maxf(moved, absf(w.position.y - car._hub_y[w]))
+	_check("springs stay on the wheels over the dunes", off < 0.06 and moved > 0.03, "at most %.0f mm off, the wheels moved %.0f mm" % [off * 1000.0, moved * 1000.0])
 
 # A lap by autopilot: steers for a point ahead, brakes for the bends it sees coming.
 func _lap() -> void:

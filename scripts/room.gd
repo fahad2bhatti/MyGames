@@ -9,7 +9,7 @@ const Car := preload("res://scripts/car.gd")
 const Tuning := preload("res://scripts/tuning.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 
-const VERSION := 6       # raise when messages or the race change: only equal versions play together
+const VERSION := 7       # raise when messages or the race change: only equal versions play together
 const MAX := 8
 const NAME_MAX := 12
 const LOAD_TIME := 60000 # ms a phone may take to load the map

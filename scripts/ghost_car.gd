@@ -6,7 +6,6 @@ extends "res://scripts/car.gd"
 const SIZE := 46          # bytes of one state (room.gd knows it too)
 const DELAY := 120.0      # ms drawn behind the newest state, so a late or lost packet is not seen
 const REACH := 250.0      # ms to keep rolling when nothing arrives
-const HALF := Vector2(1.1, 2.75) # of the car seen from above, as the hull in car.gd
 const TALL := 1.2         # m: further apart in height is one car above the other
 const BOUNCE := 0.3
 const HIT_MAX := 20.0     # m/s a crash may change a car's speed by
@@ -220,12 +219,14 @@ func _touch(state: PhysicsDirectBodyState3D, car: Node3D, now: float, he: Array,
 	if absf(apart.y) > TALL or apart.length_squared() > 36.0:
 		return []
 	var d := _flat(apart)
+	var half := Vector2(car.spec.hull.x, car.spec.hull.z) # of each car seen from above
+	var half2 := Vector2(spec.hull.x, spec.hull.z)
 	var mine := _axes(state.transform.basis)
 	var his := _axes(Basis(he[1]))
 	var deep := INF
 	var n := Vector2.ZERO # from it to us, the shortest way out
 	for x: Vector2 in mine + his:
-		var o := _reach(mine, x) + _reach(his, x) - absf(x.dot(d))
+		var o := _reach(mine, x, half) + _reach(his, x, half2) - absf(x.dot(d))
 		if o <= 0.0:
 			return []
 		if o < deep:
@@ -235,12 +236,12 @@ func _touch(state: PhysicsDirectBodyState3D, car: Node3D, now: float, he: Array,
 	var count := 0
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			var a: Vector2 = mine[0] * HALF.x * sx + mine[1] * HALF.y * sz
-			if absf((a - d).dot(his[0])) <= HALF.x and absf((a - d).dot(his[1])) <= HALF.y:
+			var a: Vector2 = mine[0] * half.x * sx + mine[1] * half.y * sz
+			if absf((a - d).dot(his[0])) <= half2.x and absf((a - d).dot(his[1])) <= half2.y:
 				at += a
 				count += 1
-			var b: Vector2 = d + his[0] * HALF.x * sx + his[1] * HALF.y * sz
-			if absf(b.dot(mine[0])) <= HALF.x and absf(b.dot(mine[1])) <= HALF.y:
+			var b: Vector2 = d + his[0] * half2.x * sx + his[1] * half2.y * sz
+			if absf(b.dot(mine[0])) <= half.x and absf(b.dot(mine[1])) <= half.y:
 				at += b
 				count += 1
 	at = at / count if count else d * 0.5
@@ -273,5 +274,5 @@ static func _axes(b: Basis) -> Array[Vector2]: # sideways and forwards
 	var f := _flat(b.z).normalized()
 	return [Vector2(f.y, -f.x), f]
 
-static func _reach(axes: Array[Vector2], x: Vector2) -> float:
-	return HALF.x * absf(axes[0].dot(x)) + HALF.y * absf(axes[1].dot(x))
+static func _reach(axes: Array[Vector2], x: Vector2, half: Vector2) -> float:
+	return half.x * absf(axes[0].dot(x)) + half.y * absf(axes[1].dot(x))

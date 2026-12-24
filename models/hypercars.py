@@ -539,8 +539,9 @@ def common(skin, det, M, whole, cabin, hood, door, window, screen):
     whole.line(det["trim"], lift([(-.05, -.78), (.02, -.28)]), f, .012, .008, 16, thick=.006)
 
 
-def interior(det):  # right-hand drive
+def interior(det, wheel=None):  # right-hand drive; wheel: where the steering wheel goes if it is to turn in the game
     I, A = det["inside"], det["stitch"]
+    S = I if wheel is None else wheel
     loft(I, [[(x, y, z) for y, z in ((-.62, .60), (-.60, .735), (-.46, .765), (-.36, .735), (-.33, .66), (-.40, .50))] for x in (-.62, -.40, 0, .40, .62)])
     box(I, (0, .02, .50), (.20, .95, .20), 0, .75)
     box(det["screen"], (0, -.335, .70), (.17, .012, .085))
@@ -549,10 +550,10 @@ def interior(det):  # right-hand drive
         lathe(det["chrome"], (0, -.10 + k * .09, .605), (0, 0, 1), [(0, .022), (.015, .020), (.015, 0)], 0, 10)
     c, n = Vector((-.36, -.235, .735)), Vector((0, .92, .38)).normalized()  # steering wheel
     u, v = Vector((1, 0, 0)), n.cross(Vector((1, 0, 0)))
-    loft(I, [[c + (u * math.cos(a) + v * math.sin(a)) * (.165 + .014 * math.cos(b)) + n * .014 * math.sin(b) for b in (0, 1.57, 3.14, 4.71)] for a in (2 * PI * k / 20 for k in range(21))], cap=False)
+    loft(S, [[c + (u * math.cos(a) + v * math.sin(a)) * (.165 + .014 * math.cos(b)) + n * .014 * math.sin(b) for b in (0, 1.57, 3.14, 4.71)] for a in (2 * PI * k / 20 for k in range(21))], cap=False)
     for a in (0, PI, PI * 1.5):
-        bar(I, c, c + (u * math.cos(a) - v * math.sin(a)) * .16, .030, .012)
-    lathe(I, c, n, [(-.10, .03), (.0, .045), (.018, .035), (.018, 0)], 0, 12)
+        bar(S, c, c + (u * math.cos(a) - v * math.sin(a)) * .16, .030, .012)
+    lathe(S, c, n, [(-.10, .03), (.0, .045), (.018, .035), (.018, 0)], 0, 12)
     for s in (-1, 1):  # bucket seats
         x = s * .36
         back = [(.42, .42, .22), (.52, .60, .24), (.60, .80, .235), (.655, .93, .15), (.68, 1.0, .10)]
@@ -827,7 +828,7 @@ def sultan(body, cabin, det, M, whole):
 
 
 # ---------------- check, export, pictures ----------------
-def finish(name):
+def finish(name, long=(4.4, 5.0), high=1.3):
     for o in [o for o in bpy.data.objects if o.name.startswith("Body") and len(o.data.materials) > 1]:  # the game polishes everything in a Body node
         bpy.ops.object.select_all(action="DESELECT")
         bpy.context.view_layer.objects.active = o
@@ -850,13 +851,13 @@ def finish(name):
             lo, hi = Vector(map(min, lo, p)), Vector(map(max, hi, p))
     size = hi - lo
     print("CAR %s tris=%d L=%.2f W=%.2f H=%.2f ground=%.3f" % (name, tris, size.y, size.x, hi.z, lo.z), {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objs})
-    assert tris < 52000 and 4.4 < size.y < 5.0 and size.x < 2.2 and hi.z < 1.3 and abs(lo.z) < 0.005
+    assert tris < 52000 and long[0] < size.y < long[1] and size.x < 2.2 and hi.z < high and abs(lo.z) < 0.005
     for o in objs:
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "..", "assets", name + ".glb"), export_format="GLB", use_selection=True)
 
 
-def pictures(name, out):
+def pictures(name, out, zoom=1.0):
     sc = bpy.context.scene
     for m in bpy.data.materials:  # as the game shows paint
         if m.name == "Mat_Paint":
@@ -884,14 +885,15 @@ def pictures(name, out):
     sc.view_settings.view_transform = "AgX"
     for k, (pos, at, lens) in enumerate((((-4.2, -5.4, 1.9), (0, 0, .52), 58), ((-3.4, -2.9, .75), (-1.0, -1.38, .42), 70), ((3.4, 5.2, 1.9), (0, .3, .52), 62),
                                          ((-2.6, -2.6, 1.9), (-.1, -.1, .85), 62), ((-.7, 5.0, 1.2), (0, 2.0, .58), 70), ((3.6, 2.4, 2.2), (.4, .9, .8), 60))):
-        co.location, cam.lens = pos, lens
+        co.location, cam.lens = pos, lens * zoom
         co.rotation_euler = (Vector(at) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = os.path.join(out, "%s_%d.png" % (name, k))
         bpy.ops.render.render(write_still=True)
 
 
-args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-for car in [a for a in args if a in CARS] or CARS:
-    build(car)
-    if "preview" in args:
-        pictures(car, args[args.index("preview") + 1])
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    for car in [a for a in args if a in CARS] or CARS:
+        build(car)
+        if "preview" in args:
+            pictures(car, args[args.index("preview") + 1])
