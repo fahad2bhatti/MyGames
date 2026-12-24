@@ -187,7 +187,7 @@ func _run() -> void:
 	await _wait("the host to be missed", func(): return current_scene.menu.page == "mp", 16.0) # dies at GO - 3 s
 	_check(Room.current == null and current_scene.menu.net_menu._status.text == "The host left" and current_scene.race == null, "host gone: back on the MULTIPLAYER page")
 	current_scene.menu.open("menu")
-	current_scene.menu._free_btn.pressed.emit()
+	current_scene.menu._city_btn.pressed.emit()
 	await create_timer(0.3).timeout
 	await _wait("free drive", func(): return current_scene and current_scene.menu and current_scene.menu.page == "")
 	_check(current_scene.race == null and current_scene.city.has_node("Traffic"), "free drive after a race: traffic is back")

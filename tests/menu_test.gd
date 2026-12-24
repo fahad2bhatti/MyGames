@@ -117,6 +117,12 @@ func _run() -> void:
 	main.Car.set_pick(0)
 	menu._free_btn.pressed.emit()
 	await _frames(3)
+	_check(menu.page == "free" and root.gui_get_focus_owner() == menu._city_btn, "FREE DRIVE asks where")
+	menu._back()
+	_check(menu.page == "menu", "back on FREE DRIVE returns to the menu")
+	menu.open("free")
+	menu._city_btn.pressed.emit()
+	await _frames(3)
 	_check(menu.page == "" and not paused and main.story == null, "free drive: running, no story")
 	_check(main.roam and not main._gate.visible and main.city.where(main.car.global_position).x == main.city.TOWN, "free drive starts in the city, no gates")
 	await _held_buttons(main)
@@ -135,7 +141,7 @@ func _run() -> void:
 	await _frames(3)
 	_check(main.story.drop > 0 and paused and main.story._card != null, "delivery: job card")
 	menu._back()
-	menu._free_btn.pressed.emit()
+	menu._city_btn.pressed.emit()
 	await _frames(3)
 	_check(main.story == null and main.roam, "free drive after a delivery: back in the city")
 	menu.open("menu")
@@ -171,5 +177,21 @@ func _run() -> void:
 	_check(menu.page == "menu", "back on MULTIPLAYER returns to the menu")
 	menu._back()
 	_check(menu.page == "start", "back on the menu returns to start")
+	# there and back: the desert is a scene of its own
+	menu._desert_btn.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.desert != null and main.city == null and menu.page == "" and not paused and main.story == null and main.roam, "DESERT loads the desert and drives")
+	_check(absf(main._radial_off(main.car.global_position)) < 6.0 and not main.lap_label.visible, "on its road, no gates or score")
+	_check(main._pause_ui.find_children("*", "Button", true, false).any(func(b): return b.text == "MAP: DESERT"), "the pause screen names the map")
+	menu.open("free")
+	_check(root.gui_get_focus_owner() == menu._desert_btn, "back at the choice, DESERT is the one in use")
+	menu.open("menu")
+	menu._story_btn.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.desert == null and main.city != null and main.story != null and main._gate.visible, "STORY after the desert: the valley with its gates")
 	print("PASS" if ok else "FAIL")
 	quit()

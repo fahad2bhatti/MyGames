@@ -10,6 +10,8 @@ const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: dista
 		sun = 0.35, sun_col = Color(0.80, 0.87, 0.95), haze = Color(0.45, 0.49, 0.53), fog = 0.0045, dim = 0.7, mist = 0.55},
 	"FOG": {top = Color(0.66, 0.70, 0.74), horizon = Color(0.72, 0.75, 0.78), cloud = Color(0.70, 0.73, 0.76), cover = 0.1,
 		sun = 0.4, sun_col = Color(1.0, 0.97, 0.92), haze = Color(0.70, 0.73, 0.76), fog = 0.013, dim = 1.0, mist = 1.0},
+	"STORM": {top = Color(0.62, 0.44, 0.28), horizon = Color(0.74, 0.52, 0.32), cloud = Color(0.66, 0.46, 0.28), cover = 0.3, # desert only
+		sun = 0.55, sun_col = Color(1.0, 0.78, 0.55), haze = Color(0.72, 0.49, 0.30), fog = 0.009, dim = 0.8, mist = 0.9},
 	"NIGHT": {top = Color(0.09, 0.13, 0.25), horizon = Color(0.20, 0.26, 0.38), cloud = Color(0.24, 0.29, 0.40), cover = 0.5,
 		sun = 0.3, sun_col = Color(0.55, 0.68, 1.0), haze = Color(0.14, 0.19, 0.29), fog = 0.002, dim = 0.2, mist = 0.2},
 }
@@ -78,10 +80,13 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(FILE)
 	var saved: String = cfg.get_value("weather", "name", "CLEAR")
-	apply.call_deferred(saved if saved in NAMES else "CLEAR") # after the traffic is on the road
+	apply.call_deferred(saved if saved in names() else "CLEAR") # after the traffic is on the road
+
+func names() -> Array: # what this map can have
+	return ["CLEAR", "STORM", "NIGHT"] if _main.desert else NAMES
 
 func next() -> void:
-	apply(NAMES[(NAMES.find(mode) + 1) % NAMES.size()])
+	apply(names()[(names().find(mode) + 1) % names().size()])
 	var cfg := ConfigFile.new()
 	cfg.set_value("weather", "name", mode)
 	cfg.save(FILE)
@@ -91,10 +96,10 @@ func apply(to: String) -> void:
 	var look: Dictionary = LOOK.get(mode, {})
 	var wet := mode == "RAIN"
 	for k: Array in [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "horizon"], ["cloud_col", "cloud"], ["cover", "cover"], ["gleam", "gleam"]]:
-		_sky.set_shader_parameter(k[0], look.get(k[1])) # null = the shader's own value
+		_sky.set_shader_parameter(k[0], look.get(k[1], _main.desert.SKY.get(k[1]) if _main.desert else null)) # null = the shader's own value
 	var env: Environment = _main._env
 	env.fog_density = look.get("fog", _clear.fog)
-	env.fog_sky_affect = 1.0 if mode == "FOG" else _clear.sky_fog
+	env.fog_sky_affect = 1.0 if mode in ["FOG", "STORM"] else _clear.sky_fog
 	if look.is_empty(): # the valley's day cycle takes over from here
 		_main._sun.rotation_degrees = _clear.turn
 		_main._sun.light_energy = _clear.sun

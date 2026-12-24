@@ -32,10 +32,10 @@ func _run() -> void:
 			menu.open("garage")
 			await _frames(3)
 			bad["garage " + tab] = _out(menu._garage)
-		for p in ["start", "menu", "mp"]:
+		for p in ["start", "menu", "free", "mp"]:
 			menu.open(p)
 			await _frames(3)
-			bad[p] = _out({start = menu._start, menu = menu._menu, mp = menu.net_menu.pages.mp}[p])
+			bad[p] = _out({start = menu._start, menu = menu._menu, free = menu._free, mp = menu.net_menu.pages.mp}[p])
 		var room = menu.Room.enter(self)
 		room.set_physics_process(false) # nobody to talk to
 		room.hosting = true
