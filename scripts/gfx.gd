@@ -39,6 +39,12 @@ static func high() -> bool:
 static func set_high(on: bool) -> void:
 	_write("high", on)
 
+static func traffic() -> bool:
+	return _read("traffic", true)
+
+static func set_traffic(on: bool) -> void:
+	_write("traffic", on)
+
 static func chosen() -> bool: # HIGH or LOW is settled, by the player or by a slow phone
 	return _read("high", null) != null
 

@@ -128,6 +128,14 @@ func _run() -> void:
 	await _held_buttons(main)
 	menu._back()
 	_check(paused and main._pause_ui.visible and not main._hud.visible, "back while driving pauses")
+	var cars: Button
+	for b: Button in main._pause_ui.find_children("*", "Button", true, false):
+		if b.text == "TRAFFIC: ON":
+			cars = b
+	cars.pressed.emit()
+	_check(cars.text == "TRAFFIC: OFF" and not main.has_node("ValleyTraffic") and not main.city.has_node("Traffic") and not main.Gfx.traffic(), "TRAFFIC: OFF clears the roads at once and is kept")
+	cars.pressed.emit()
+	_check(cars.text == "TRAFFIC: ON" and main.has_node("ValleyTraffic") and main.city.has_node("Traffic") and main.Gfx.traffic(), "TRAFFIC: ON brings them back")
 	menu._back()
 	_check(not paused and main._hud.visible, "back again resumes")
 	menu.open("menu")

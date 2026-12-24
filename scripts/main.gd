@@ -180,8 +180,7 @@ func _ready() -> void:
 		add_child(menu)
 		menu.setup(self)
 		if city and race == null:
-			add_child(Traffic.new())
-			city.traffic()
+			_traffic(Gfx.traffic())
 	elif own == null:
 		story = Story.new()
 		add_child(story)
@@ -797,6 +796,16 @@ func _draw_map() -> void:
 # Checkpoints are implicit: _lap_advance integrates forward progress around the ring, so a lap only counts after
 # the car has passed every angle in order (reversing or cutting back over the line never scores).
 # ---------------- Pause / restart / mute ----------------
+func _traffic(on: bool) -> void: # on the valley road and in the city; only in drives started from the menu
+	for old: Node in [get_node_or_null("ValleyTraffic"), city.get_node_or_null("Traffic")]:
+		if old:
+			old.free()
+	if on:
+		var valley := Traffic.new()
+		valley.name = "ValleyTraffic"
+		add_child(valley)
+		city.traffic()
+
 func _build_pause_ui() -> void:
 	_pause_ui = CanvasLayer.new()
 	_pause_ui.layer = 10
@@ -856,6 +865,10 @@ func _build_pause_ui() -> void:
 		cfg.save(MAP_FILE)
 		get_tree().paused = false
 		get_tree().reload_current_scene())
+	var carsb: Button = add.call(1, "TRAFFIC", func():
+		Gfx.set_traffic(not Gfx.traffic())
+		_traffic(Gfx.traffic()))
+	carsb.pressed.connect(func(): carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF"))
 	skyb.pressed.connect(func(): skyb.text = "WEATHER: " + weather.mode)
 	_pause_ui.visibility_changed.connect(func():
 		skyb.text = "WEATHER: " + weather.mode
@@ -863,6 +876,8 @@ func _build_pause_ui() -> void:
 		gfxb.text = "GRAPHICS: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
 		t.text = "PAUSED" if race == null else "THE RACE GOES ON"
 		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
+		carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF")
+		carsb.visible = city != null and menu != null and race == null
 		for b in [restart, mapb, gfxb]: # they start over or reload the scene
 			b.visible = race == null
 		_hud.visible = not _pause_ui.visible and not (story and story._card)
