@@ -32,6 +32,7 @@ run "screens on every phone shape" --script res://tests/screens_test.gd
 run "upgrades" --script res://tests/tuning_test.gd
 rm -f "$UD/tuning.cfg"
 run "other players' car" --script res://tests/ghost_test.gd
+run "cars that hit each other" --script res://tests/bump_test.gd
 out="$(GODOT="$GODOT" bash tests/net_test.sh)"; grep -q '^PASS' <<<"$out" && echo "PASS  multiplayer room" || { echo "FAIL  multiplayer room"; grep -E "FAIL|SCRIPT" <<<"$out"; fails=$((fails + 1)); }
 for t in 0 1 2; do run "race map $t" --fixed-fps 60 --script res://tests/tracks_test.gd -- $t; done
 run "light picture on a slow phone" --script res://tests/gfx_test.gd

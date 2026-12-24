@@ -134,6 +134,13 @@ func _run() -> void:
 		_check(jerk < 3.0, "the host's car is drawn at its own speed: at most %.1f m/s off at 108 km/h (%s)" % [jerk, worst])
 	var g: Node3D = main.race.ghosts.values()[0]
 	_check(g.visible and g.global_position.distance_to(from) > 100.0, "sees the others drive")
+	if role == "far": # a push only this phone knows of, far too small to feel
+		main.race.ghosts[1].given = Vector3(10.0, -4.0, 2.0)
+		main.race.ghosts[1].given_at = main.race._now
+	elif role == "host":
+		var slot: int = Room.current.players.keys().filter(func(s): return Room.current.players[s].name == "FAR")[0]
+		await _wait("the push from FAR", func(): return main.race.ghosts[slot]._taken == Vector3(10.0, -4.0, 2.0), 5.0)
+		_check(true, "a crash that only the other phone saw arrives")
 	await create_timer({host = 1.5, far = 0.0, near = 0.7}[role]).timeout
 	await _through_gates()
 	await _wait("results", func(): return Room.current.phase == "lobby" and main.race._shown)
@@ -149,7 +156,7 @@ func _run() -> void:
 				var_to_bytes(["room", 1, 2, 3, 4, {}, []]), var_to_bytes(["car", 999]), var_to_bytes(["done", -5]), var_to_bytes({}), var_to_bytes(["me", 1]), var_to_bytes(["me", 1 << 40, -5, 9, 9, 2, -1, 1 << 50]), var_to_bytes(["me", "a", 0, 0, 0, 0, 0, 0])]:
 			Room.current.net.send(1, junk)
 		var bad := PackedByteArray()
-		bad.resize(33)
+		bad.resize(46)
 		bad.fill(255)
 		Room.current.net.send(1, bad)
 		await _wait("GO + 1 s", func(): return main.race.since_go() > 1000)

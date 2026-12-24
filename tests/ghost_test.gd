@@ -18,17 +18,7 @@ func _state(sender: Node3D, t: float) -> PackedByteArray:
 	sender.global_transform = Transform3D(Basis(x, z.cross(x), z), _path(t))
 	return Ghost.pack(int(t * 1000.0), sender, 3)
 
-func _initialize() -> void:
-	_run.call_deferred()
-
-func _run() -> void:
-	var sender := Ghost.new() # any car.gd
-	var ghost := Ghost.new()
-	ghost.spec = Ghost.spec_of(6)
-	root.add_child(sender)
-	root.add_child(ghost)
-	await process_frame
-	_check(ghost.collision_layer == 0 and ghost.collision_mask == 0 and ghost.freeze, "cannot touch anything")
+func _drive(sender: Node3D, ghost: Node3D, live: bool) -> void:
 	seed(4)
 	var wire: Array = [] # [arrives at ms, bytes]
 	for i in 600: # 30 s at 20 a second, 100 +-20 ms late, 2 % lost
@@ -54,11 +44,30 @@ func _run() -> void:
 		step = p - last if last != Vector3.INF else Vector3.ZERO
 		last = p
 		facing = ghost.global_basis.z
-	_check(jerk < 0.25, "smooth: a frame's step changes by at most %.3f m (1 m a frame)" % jerk)
+	_check(jerk < 0.25, ("near us, " if live else "") + "smooth: a frame's step changes by at most %.3f m (1 m a frame)" % jerk)
 	_check(turn < 1.0, "turns at most %.2f deg in a frame" % turn)
 	_check(off < 0.3, "at most %.2f m off the driven line" % off)
 	var late: float = 1749 / 60.0 - last.z / 60.0
-	_check(late > 0.15 and late < 0.3, "drawn %.2f s late" % late)
+	_check(late > (0.05 if live else 0.15) and late < (0.13 if live else 0.3), "drawn %.2f s late" % late)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var sender := Ghost.new() # any car.gd
+	var ghost := Ghost.new()
+	ghost.spec = Ghost.spec_of(6)
+	root.add_child(sender)
+	root.add_child(ghost)
+	await process_frame
+	_check(ghost.collision_layer == 0 and ghost.collision_mask == 0 and ghost.freeze, "cannot touch anything")
+	_drive(sender, ghost, false)
+	var close := Ghost.new()
+	close.spec = Ghost.spec_of(6)
+	root.add_child(close)
+	close.live = true
+	_drive(sender, close, true)
+	close.free()
 	_check(ghost.gate == 3, "carries the gate count")
 
 	var good := _state(sender, 40.0)

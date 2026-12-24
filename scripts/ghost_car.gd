@@ -1,17 +1,37 @@
 extends "res://scripts/car.gd"
-# Another player's car: looks like car.gd, but touches nothing and is moved between the states that player sends.
+# Another player's car: looks like car.gd, but is moved between the states that player sends. The physics engine does not know
+# it: hit() works out a crash with it. Each phone moves only its own car. Because of the delay often only one of the two phones
+# sees the cars touch, so every state also carries the sum of all pushes given to one other car: that phone adds what it missed.
 
-const SIZE := 33          # bytes of one state
+const SIZE := 46          # bytes of one state (room.gd knows it too)
 const DELAY := 120.0      # ms drawn behind the newest state, so a late or lost packet is not seen
 const REACH := 250.0      # ms to keep rolling when nothing arrives
+const HALF := Vector2(1.1, 2.75) # of the car seen from above, as the hull in car.gd
+const TALL := 1.2         # m: further apart in height is one car above the other
+const BOUNCE := 0.3
+const HIT_MAX := 20.0     # m/s a crash may change a car's speed by
+const SEEN := 300.0       # ms in which both phones find the same crash
+const PART := 2.5         # m/s at which two cars that overlap move apart
 const STEER_MAX := 0.45
 
 var gate := 0             # gates passed
 var delay := DELAY
-var _buf: Array = []      # [t, position, rotation, velocity, steer, flags], oldest first
+var live := false         # near us: drawn where it is now, not DELAY ago, so that what is seen is what is hit
+var _buf: Array = []      # [t, position, rotation, velocity, steer, flags, yaw rate], oldest first
 var _off := INF           # our clock minus the sender's, for the quickest packets
 var _clock := INF         # _off eased: a new quickest packet must not shift the car in one frame
 var _now := 0.0           # ms
+var _shove := Vector3.ZERO # what our hit did to it, until its own states show it
+var _shove_at := -INF     # ...on the sender's clock
+var _shove_from := Vector3.ZERO # ...and its velocity before
+var given := Vector3.ZERO # all pushes we found and gave it: N s to the east and south, and its yaw, N m s
+var given_at := -INF      # ms, our clock
+var _taken := Vector3.INF # the same sum from it for us, as last heard
+var _due := Vector3.ZERO  # what came in and is not on our car yet
+var _own := Vector3.ZERO  # what our own finds gave our car, until its sum has them too
+var _last: Array = []     # state drawn from in the last frame
+var _gap := Vector3.ZERO  # a new state corrects the guess: the difference fades instead of jumping
+var _gap_rot := Quaternion.IDENTITY
 var _hubs := {}           # wheel -> [place, radius]
 var _roll := 0.0
 var _tag: Label3D
@@ -52,7 +72,7 @@ func label(text: String) -> void:
 	_tag.outline_size = 16
 	add_child(_tag)
 
-static func pack(t: int, car: Node3D, passed: int) -> PackedByteArray:
+static func pack(t: int, car: Node3D, passed: int, to := 0, push_sum := Vector3.ZERO) -> PackedByteArray: # to: slot of the car push_sum is for
 	var b := PackedByteArray()
 	b.resize(SIZE)
 	b.encode_u32(0, t)
@@ -67,10 +87,13 @@ static func pack(t: int, car: Node3D, passed: int) -> PackedByteArray:
 	b.encode_s8(30, roundi(clampf(car.steering / STEER_MAX, -1.0, 1.0) * 127.0))
 	b.encode_u8(31, int(car.is_braking()) | int(car.gear == -1) << 1)
 	b.encode_u8(32, passed)
+	b.encode_u8(33, to)
+	for i in 3:
+		b.encode_float(34 + 4 * i, push_sum[i])
 	return b
 
 # From another phone, so anything may be in it. False = not used.
-func push(b: PackedByteArray, now: int) -> bool:
+func push(b: PackedByteArray, now: int, me := 0) -> bool:
 	if b.size() != SIZE:
 		return false
 	var p := Vector3(b.decode_float(4), b.decode_float(8), b.decode_float(12))
@@ -82,11 +105,19 @@ func push(b: PackedByteArray, now: int) -> bool:
 		return false
 	var o := float(now) - t
 	_off = o if o < _off or o > _off + 500.0 else lerpf(_off, o, 0.01)
-	_buf.append([t, p, q.normalized(), Vector3(b.decode_s16(24), b.decode_s16(26), b.decode_s16(28)) / 100.0,
-		b.decode_s8(30) / 127.0 * STEER_MAX, b.decode_u8(31)])
+	q = q.normalized()
+	var spin := 0.0
+	if not _buf.is_empty() and t - _buf[-1][0] < 300:
+		spin = clampf((_buf[-1][2] * Vector3.BACK).signed_angle_to(q * Vector3.BACK, Vector3.UP) * 1000.0 / (t - _buf[-1][0]), -3.0, 3.0)
+	_buf.append([t, p, q, Vector3(b.decode_s16(24), b.decode_s16(26), b.decode_s16(28)) / 100.0,
+		b.decode_s8(30) / 127.0 * STEER_MAX, b.decode_u8(31), spin])
 	if _buf.size() > 40:
 		_buf.pop_front()
 	gate = b.decode_u8(32)
+	var sum := Vector3(b.decode_float(34), b.decode_float(38), b.decode_float(42))
+	if me and b.decode_u8(33) == me and sum.is_finite():
+		_due += sum - (_taken if _taken.is_finite() else Vector3.ZERO)
+		_taken = sum
 	return true
 
 func _process(delta: float) -> void:
@@ -96,9 +127,23 @@ func _process(delta: float) -> void:
 	_now = real if absf(_now - real) > 100.0 else lerpf(_now, real, 0.05)
 	advance(_now, delta)
 
+# Where state `a` leads to by time t of the sender: [position, rotation, velocity]
+func _ahead(a: Array, t: float) -> Array:
+	var h := clampf(t - a[0], 0.0, REACH) / 1000.0
+	var v: Vector3 = a[3]
+	var at: Vector3 = a[1] + v.rotated(Vector3.UP, a[6] * h * 0.5) * h
+	if not _shown(a):
+		v += _shove
+		at += _shove * clampf(t - _shove_at, 0.0, REACH) / 1000.0
+	return [at, Quaternion(Vector3.UP, a[6] * h) * a[2], v]
+
+func _shown(a: Array) -> bool: # does state `a` have our last hit in it?
+	return a[0] >= _shove_at + SEEN or (a[3] - _shove_from).dot(_shove) >= 0.5 * _shove.length_squared()
+
 func advance(now: float, delta: float) -> void:
 	if _buf.is_empty():
 		return
+	delay = move_toward(delay, 0.0 if live else DELAY, delta * 60.0) # slowly: it looks 6 % faster or slower meanwhile
 	_clock = _off if absf(_clock - _off) > 500.0 else move_toward(_clock, _off, delta * 50.0) # at most 5 % faster or slower
 	var t := now - _clock - delay
 	while _buf.size() > 2 and _buf[1][0] <= t:
@@ -116,8 +161,20 @@ func advance(now: float, delta: float) -> void:
 			at = at.bezier_interpolate(a[1] + a[3] * h / 3.0, b[1] - b[3] * h / 3.0, b[1], k)
 			rot = rot.slerp(b[2], k)
 	elif t > a[0]:
-		at += a[3] * minf(t - a[0], REACH) / 1000.0
-	global_transform = Transform3D(Basis(rot), at)
+		var guess := _ahead(a, t)
+		at = guess[0]
+		rot = guess[1]
+		if not is_same(a, _last) and not _last.is_empty():
+			var old := _ahead(_last, t)
+			_gap += old[0] - at
+			_gap_rot = _gap_rot * old[1] * rot.inverse()
+			if _gap.length() > 5.0: # respawned: jump
+				_gap = Vector3.ZERO
+				_gap_rot = Quaternion.IDENTITY
+	_last = a
+	_gap *= exp(-10.0 * delta)
+	_gap_rot = _gap_rot.normalized().slerp(Quaternion.IDENTITY, 1.0 - exp(-10.0 * delta))
+	global_transform = Transform3D(Basis(_gap_rot * rot), at + _gap)
 	linear_velocity = a[3]
 	var braking: bool = a[5] & 1
 	if braking != _was_braking:
@@ -132,3 +189,89 @@ func advance(now: float, delta: float) -> void:
 	for w: VehicleWheel3D in _hubs:
 		var turn := Basis(Vector3.UP, a[4] if w.use_as_steering else 0.0)
 		w.transform = Transform3D(turn * Basis(Vector3.RIGHT, fmod(_roll / _hubs[w][1], TAU)), _hubs[w][0])
+
+# Our car against this one: [change of our velocity, of our yaw rate, power in m/s, where]; [] = nothing.
+func hit(state: PhysicsDirectBodyState3D, car: Node3D, now: float) -> Array:
+	if _buf.is_empty() or _clock == INF or now - _clock - _buf[-1][0] > REACH: # a phone that fell silent: nobody is there
+		_due = Vector3.ZERO
+		return []
+	var t := now - _clock
+	var he := _ahead(_buf[-1], t)
+	var apart: Vector3 = he[0] - state.transform.origin
+	var got := _touch(state, car, now, he, apart)
+	if _due != Vector3.ZERO:
+		if now - given_at > SEEN:
+			_own = Vector3.ZERO
+		var due := Vector2(_due.x, _due.y)
+		var had := clampf(Vector2(_own.x, _own.y).dot(due) / maxf(due.length_squared(), 1.0), 0.0, 1.0)
+		var rest := _due * (1.0 - had)
+		_own -= _due * had
+		_due = Vector3.ZERO
+		if apart.length() < 15.0: # from another phone: only a car that is here can push
+			var dv: Vector3 = (Vector3(rest.x, 0, rest.y) / car.mass).limit_length(HIT_MAX)
+			if got.is_empty():
+				got = [Vector3.ZERO, 0.0, 0.0, state.transform.origin + apart * 0.5]
+			got[0] += dv
+			got[1] += clampf(rest.z / (1.4 * car.mass), -3.0, 3.0)
+			got[2] = maxf(got[2], dv.length())
+	return got
+
+func _touch(state: PhysicsDirectBodyState3D, car: Node3D, now: float, he: Array, apart: Vector3) -> Array: # both as boxes seen from above
+	if absf(apart.y) > TALL or apart.length_squared() > 36.0:
+		return []
+	var d := _flat(apart)
+	var mine := _axes(state.transform.basis)
+	var his := _axes(Basis(he[1]))
+	var deep := INF
+	var n := Vector2.ZERO # from it to us, the shortest way out
+	for x: Vector2 in mine + his:
+		var o := _reach(mine, x) + _reach(his, x) - absf(x.dot(d))
+		if o <= 0.0:
+			return []
+		if o < deep:
+			deep = o
+			n = -x if x.dot(d) > 0.0 else x
+	var at := Vector2.ZERO # the middle of the corners that are inside the other car, from our middle
+	var count := 0
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var a: Vector2 = mine[0] * HALF.x * sx + mine[1] * HALF.y * sz
+			if absf((a - d).dot(his[0])) <= HALF.x and absf((a - d).dot(his[1])) <= HALF.y:
+				at += a
+				count += 1
+			var b: Vector2 = d + his[0] * HALF.x * sx + his[1] * HALF.y * sz
+			if absf(b.dot(mine[0])) <= HALF.x and absf(b.dot(mine[1])) <= HALF.y:
+				at += b
+				count += 1
+	at = at / count if count else d * 0.5
+	var arm := at.y * n.x - at.x * n.y # yaw a push along n gives us, and it
+	var arm2 := (at.y - d.y) * n.x - (at.x - d.x) * n.y
+	var m: float = car.mass
+	var m2: float = spec.mass
+	var closing: float = -_flat(state.linear_velocity - he[2]).dot(n) - state.angular_velocity.y * arm + _buf[-1][6] * arm2
+	var push := 0.0
+	if closing > 0.0: # 1.4: yaw inertia, see car.gd
+		push = closing * (1.0 + BOUNCE) / (1.0 / m + 1.0 / m2 + arm * arm / (1.4 * m) + arm2 * arm2 / (1.4 * m2))
+		push = minf(push, HIT_MAX * minf(m, m2))
+		if _shown(_buf[-1]):
+			_shove = Vector3.ZERO
+			_shove_from = _buf[-1][3]
+		_shove -= Vector3(n.x, 0, n.y) * push / m2
+		_shove_at = now - _clock
+		if now - given_at > SEEN:
+			_own = Vector3.ZERO
+		given_at = now
+		given -= Vector3(n.x, n.y, arm2) * push
+		_own += Vector3(n.x, n.y, arm) * push
+	var part := maxf(minf(deep * 6.0, PART) - maxf(-closing, 0.0) - maxf(closing, 0.0) * BOUNCE, 0.0) * 0.5
+	return [Vector3(n.x, 0, n.y) * (push / m + part), push * arm / (1.4 * m), closing, state.transform.origin + Vector3(at.x, 0.6, at.y)]
+
+static func _flat(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z)
+
+static func _axes(b: Basis) -> Array[Vector2]: # sideways and forwards
+	var f := _flat(b.z).normalized()
+	return [Vector2(f.y, -f.x), f]
+
+static func _reach(axes: Array[Vector2], x: Vector2) -> float:
+	return HALF.x * absf(axes[0].dot(x)) + HALF.y * absf(axes[1].dot(x))

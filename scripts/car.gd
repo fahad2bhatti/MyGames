@@ -101,6 +101,7 @@ static func set_pick(i: int) -> void:
 var _held := 0.0            # s the steering has been held one way (signed)
 var _loose := 0.0           # 0..1: how far a drift car's rear tyres have let go
 var guard := Callable()     # set by main on the valley road: position -> [left direction, offset from centre, rail offset]
+var bump := Callable()      # set by net_race.gd: physics state -> [velocity change, yaw rate change] from the other players' cars
 var body: Node3D            # the drawn car without its wheels
 var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
@@ -450,6 +451,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if up_v > 0.0:
 				v -= _ground_n * up_v  # no launch off the rail (relative to the road, so uphill sections still climb)
 			state.linear_velocity = v
+	var knock := 0.0
+	if bump.is_valid(): # after the kick limit above, before the rail: no car is pushed through it
+		var b2: Array = bump.call(state)
+		state.linear_velocity += b2[0]
+		knock = b2[1]
 	var align := 0.0
 	if guard.is_valid():
 		align = _guard_slide(state)
@@ -460,7 +466,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		pitch_rate = _cap(pitch, -pitch * 8.0)
 
 	_roll_set = roll_rate
-	var yaw_rate := av.dot(b.y)
+	var yaw_rate := av.dot(b.y) + knock
 	# Yaw-rate limit (tyre grip can't turn a 200 km/h car faster than ~75 m/s^2; a clamp, because easing towards it
 	# damped every normal turn too and made the steering feel slow) plus extra damping off the asphalt,
 	# so touching the curb or gravel bleeds off rotation instead of snapping the car round.

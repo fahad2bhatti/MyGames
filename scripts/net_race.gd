@@ -7,6 +7,7 @@ const Ghost := preload("res://scripts/ghost_car.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 const AHEAD := 20         # points: a phone that stands still for 2 s at full speed misses no gate
 const FAR := 80.0         # m from the line that count as lost
+const NEAR := 60.0        # m: another car this close is drawn without delay
 const LOST := 6.0         # s until the car is put back on the route: lost, stuck, on its roof
 const STUCK := 4.0
 const ROOF := 2.0
@@ -20,6 +21,7 @@ var _track: Dictionary
 var _main: Node
 var _room: Node
 var _t := 0.0            # ms of driving, the clock of the states we send
+var _now := 0.0          # ms: the real clock as smooth as the physics steps, for crashes
 var _ticks := 0
 var _big: Label
 var _ui := CanvasLayer.new()
@@ -32,6 +34,7 @@ var _shown := false
 var _route := PackedVector2Array() # start to finish, on the map
 var _loop := PackedVector2Array()  # the rest of the valley road
 var _mid := Vector2.ZERO           # world point in the middle of the map
+var _crash_at := 0.0
 var _scale := 1.0                  # map pixels per m
 
 func setup(m: Node) -> void:
@@ -57,7 +60,7 @@ func setup(m: Node) -> void:
 			g.label(_room.players[s].name)
 			ghosts[s] = g
 	_room.state.connect(func(s: int, data: PackedByteArray):
-		if ghosts.has(s) and ghosts[s].push(data, Time.get_ticks_msec()):
+		if ghosts.has(s) and ghosts[s].push(data, Time.get_ticks_msec(), _room.me):
 			ghosts[s].visible = true)
 	_arch(Tracks.START, "START", GREEN, _track.start)
 	_arch(line.size() - 1, "FINISH", Color.WHITE, _track.finish)
@@ -69,15 +72,39 @@ func setup(m: Node) -> void:
 	_big.position.y = _main._ui_size.y * 0.22
 	_ui.add_child(_big)
 	_main.car.frozen = true
+	_main.car.bump = _bump
 	_room.loaded()
 
 func _physics_process(delta: float) -> void:
 	_t += delta * 1000.0
 	_ticks += 1
+	var real := Time.get_ticks_usec() / 1000.0
+	_now += delta * 1000.0
+	_now = real if absf(_now - real) > 100.0 else lerpf(_now, real, 0.05)
+	for g: Ghost in ghosts.values():
+		g.live = g.global_position.distance_to(_main.car.global_position) < NEAR
 	if since_go() > 0 and not _done and not _main.free_cam:
 		_mend(delta)
 	if _ticks % 3 == 0 and _room.phase == "race":
-		_room.send_state(Ghost.pack(int(_t), _main.car, _main._cp_next - 1))
+		var to := 0 # one car's sum fits a state: in turn, those we hit in the last second
+		var hit := ghosts.keys().filter(func(s): return _now - ghosts[s].given_at < 1000.0)
+		if not hit.is_empty():
+			to = hit[_ticks / 3 % hit.size()]
+		_room.send_state(Ghost.pack(int(_t), _main.car, _main._cp_next - 1, to, ghosts[to].given if to else Vector3.ZERO))
+
+func _bump(state: PhysicsDirectBodyState3D) -> Array: # from car.gd
+	var dv := Vector3.ZERO
+	var yaw := 0.0
+	for g: Ghost in ghosts.values():
+		var h: Array = g.hit(state, _main.car, _now) if g.visible else []
+		if h.is_empty():
+			continue
+		dv += h[0]
+		yaw += h[1]
+		if h[2] > 1.0 and _now - _crash_at > 200.0: # cars that lean on each other do not bang in every step
+			_crash_at = _now
+			_main.car.rail_hit.emit(h[3], maxf(h[2], 3.1)) # sound and sparks
+	return [dv, yaw]
 
 func _along(i: int) -> Vector3: # direction of the route at a point
 	return (line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]).normalized()

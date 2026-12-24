@@ -9,7 +9,7 @@ const Car := preload("res://scripts/car.gd")
 const Tuning := preload("res://scripts/tuning.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 
-const VERSION := 5       # raise when messages or the race change: only equal versions play together
+const VERSION := 6       # raise when messages or the race change: only equal versions play together
 const MAX := 8
 const NAME_MAX := 12
 const LOAD_TIME := 60000 # ms a phone may take to load the map
@@ -338,15 +338,15 @@ func _lead() -> void:
 # ---------------- Packets: from other phones, so every field is checked ----------------
 func _got(peer: int, data: PackedByteArray) -> void:
 	var slot: int = _slots.get(peer, 0)
-	if hosting and slot and data.size() == 33: # Ghost.SIZE; a message is never that short with its text
+	if hosting and slot and data.size() == 46: # Ghost.SIZE; a message is never that short with its text
 		if phase == "race":
 			_fresh[slot] = data
 			state.emit(slot, data)
 		return
-	if not hosting and not data.is_empty() and data.size() % 34 == 1 and data[0] == 0:
-		for at in range(1, data.size(), 34):
+	if not hosting and not data.is_empty() and data.size() % 47 == 1 and data[0] == 0:
+		for at in range(1, data.size(), 47):
 			if data[at] != me:
-				state.emit(data[at], data.slice(at + 1, at + 34))
+				state.emit(data[at], data.slice(at + 1, at + 47))
 		return
 	var m = bytes_to_var(data) if data.size() >= 8 and data.size() % 4 == 0 else null
 	if not m is Array or m.is_empty() or not m[0] is String:
