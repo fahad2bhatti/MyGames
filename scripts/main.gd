@@ -392,7 +392,7 @@ func _build_fx() -> void:
 	var si := MultiMeshInstance3D.new()
 	si.multimesh = skid_mm
 	si.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	si.custom_aabb = AABB(Vector3(-1600, -100, -4600), Vector3(3200, 800, 6200)) # skip AABB rebuilds as marks are added
+	si.custom_aabb = AABB(Vector3(-1600, -100, -16500), Vector3(3200, 1200, 20300)) # skip AABB rebuilds as marks are added
 	add_child(si)
 
 	for i in 2:
@@ -761,7 +761,7 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		for l: PackedVector2Array in city.map_lines + mountain.map_lines if city else desert.town.map_lines:
+		for l: PackedVector2Array in city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []:
 			for i in range(0, l.size() - 1, 2):
 				var a := (l[i] - me) * kk
 				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
