@@ -35,6 +35,7 @@ var _route := PackedVector2Array() # start to finish, on the map
 var _loop := PackedVector2Array()  # the rest of the valley road
 var _mid := Vector2.ZERO           # world point in the middle of the map
 var _crash_at := 0.0
+var _stripes: StandardMaterial3D
 var _scale := 1.0                  # map pixels per m
 
 func setup(m: Node) -> void:
@@ -71,6 +72,8 @@ func setup(m: Node) -> void:
 	_big.size = Vector2(_main._ui_size.x, _main._ui_size.y * 0.3)
 	_big.position.y = _main._ui_size.y * 0.22
 	_ui.add_child(_big)
+	for wall: Array in _track.get("closed", []):
+		_close(wall[0], wall[1], wall[2])
 	_main.car.frozen = true
 	_main.car.bump = _bump
 	_room.loaded()
@@ -261,6 +264,35 @@ func draw_map(map: Control) -> void:
 	var f := Vector2(car.global_basis.z.x, car.global_basis.z.z).normalized()
 	var side := Vector2(-f.y, f.x)
 	map.draw_colored_polygon(PackedVector2Array([me + f * 14.0, me - f * 9.0 + side * 9.0, me - f * 4.0, me - f * 9.0 - side * 9.0]), Color(0.2, 1.0, 1.0))
+
+# A street that is not on the route: a striped wall across it, `half` m to each side.
+func _close(at: Vector3, out: Vector2, half: float) -> void:
+	var b := StaticBody3D.new()
+	b.add_to_group(&"rail") # car.gd: slide along it
+	b.transform = Transform3D(Basis(Vector3.UP, atan2(out.x, out.y)), at)
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = Vector3(half * 2.0, 4.0, 0.6) # higher than it looks: nobody jumps it
+	shape.position.y = 2.0
+	b.add_child(shape)
+	var mi := MeshInstance3D.new()
+	mi.mesh = BoxMesh.new()
+	mi.mesh.size = Vector3(half * 2.0, 1.1, 0.5)
+	mi.position.y = 0.55
+	if _stripes == null:
+		var img := Image.create(16, 16, true, Image.FORMAT_RGB8)
+		for x in 16:
+			for y in 16:
+				img.set_pixel(x, y, Color(0.8, 0.05, 0.04) if (x + y) % 16 < 8 else Color.WHITE)
+		img.generate_mipmaps()
+		_stripes = StandardMaterial3D.new()
+		_stripes.albedo_texture = ImageTexture.create_from_image(img)
+		_stripes.uv1_triplanar = true
+		_stripes.uv1_scale = Vector3.ONE * 0.7
+	mi.material_override = _stripes
+	b.add_child(mi)
+	add_child(b)
+	_main.city._board(at + Vector3(-out.x, 0, -out.y) * 0.1 + Vector3.UP * 1.6, -out, "ROAD CLOSED", Vector2(4.4, 0.9), Color(0.75, 0.05, 0.04), Color.WHITE)
 
 # A banner over the road, `half` m to each side, with a chequered line under it. Drawn only: nothing to crash into.
 func _arch(i: int, text: String, color: Color, half: float) -> void:

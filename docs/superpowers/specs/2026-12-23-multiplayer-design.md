@@ -11,7 +11,7 @@ Dost apne apne phone se ek hi race chalayein. Paas hon to hotspot / same Wi-Fi p
 - Same Wi-Fi ho to seedha phone se phone; warna Render par apna server.
 - Phone ka GPU crash saath saath alag session mein theek hota rahega; ye kaam us ka intezar nahi karta.
 
-**Ye nahi banega (pehla version)**: shehar ki saath free drive, cars ki aapas mein takkar, ajnabi logon se matchmaking, chat, accounts, host badalna, cheating ki poori rok.
+**Ye nahi banega (pehla version)**: shehar ki saath free drive, cars ki aapas mein takkar (2026-12-24 ko bani, neeche dekho), ajnabi logon se matchmaking, chat, accounts, host badalna, cheating ki poori rok.
 
 **Nakami kya hogi**: akele khelne wali game ya car ki physics badal jaye; doosri car jhatke mare; hotspot wala khel internet mange.
 
@@ -101,3 +101,11 @@ Is liye ek hi room mein kuch log hotspot se aur kuch online ho sakte hain.
 
 ## Claude ke apne faisle (badal sakte hain)
 8 players ki had, 7 gates, 60 s ka intezar, 5 harfon ka code, online 10 dafa/s, race mein pause ka tareeqa, server Node mein.
+
+## Izafa 2026-12-24: takkar, band sarkein, HIGHWAY
+
+- **Takkar**: dono cars upar se dekhe hue do dabbe; dhakka wazan, raftaar aur lagne ki jagah se (`ghost_car.gd`, `hit`). Physics engine ko doosri car ka pata nahi: us ki jagah har packet par badalti hai aur wo car ko hawa mein phenk deta.
+- **Deri**: 60 m ke andar doosri car 0.12 s purani nahi balke abhi wali jagah par dikhti hai (raftaar aur ghoomne se andaza). Phir bhi aksar sirf ek phone takkar dekhta hai, is liye har state mein doosri car ko diye gaye dhakkon ka jor hai; doosra phone wo hissa lagata hai jo us ne khud nahi lagaya. Packet 33 se 46 byte.
+- **CITY**: line wahi; raaste ki har crossing par baqi sarkein, aur flyover ke saath wali do sarkein, deewar se band.
+- **HIGHWAY**: valley road, daayein highway par, tunnel, shehar se 340 m pehle FINISH.
+- `VERSION` 6: sab phones par naya build chahiye.

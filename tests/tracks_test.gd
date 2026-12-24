@@ -1,7 +1,7 @@
 extends SceneTree
 # A map of the multiplayer race: road under the whole line, nothing on it, every place of the grid on the road, and an autopilot
 # that drives it from the grid through every gate to the finish.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/tracks_test.gd -- 0      (VALLEY; 1 CITY, 2 MOUNTAIN PEAK)
+#   godot --headless --fixed-fps 60 --path . --script res://tests/tracks_test.gd -- 0      (VALLEY; 1 CITY, 2 MOUNTAIN PEAK, 3 HIGHWAY)
 
 const Room := preload("res://scripts/room.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
@@ -67,6 +67,21 @@ func _run() -> void:
 		for b in main.get_world_3d().direct_space_state.intersect_shape(box, 4):
 			bad.append(["in the way", i, line[i].snappedf(0.1), b.collider.name])
 	_check(bad.is_empty(), "road under the whole line and nothing on it %s" % str(bad.slice(0, 6)))
+	if track == 1:
+		var open := []
+		var walls: Array = race._track.closed
+		for w: Array in walls:
+			var out := Vector3(w[1].x, 0, w[1].y)
+			for side in [-0.95, -0.5, 0.0, 0.5, 0.95]:
+				var from: Vector3 = w[0] + out.cross(Vector3.UP) * w[2] * side + Vector3.UP * 0.8
+				var hit: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from - out * 3.0, from + out * 3.0))
+				if hit.is_empty():
+					open.append(from.snappedf(0.1))
+			for p in line:
+				var d := Vector2(p.x - w[0].x, p.z - w[0].z)
+				if absf(d.dot(w[1])) < 6.0 and absf(d.cross(w[1])) < w[2] + 1.5:
+					open.append(["on the route", p.snappedf(0.1)])
+		_check(walls.size() > 15 and open.is_empty(), "%d walls close every other street %s" % [walls.size(), str(open.slice(0, 5))])
 	bad.clear()
 	for k in 8:
 		race.put_car(Tracks.START - 2 - 2 * (k / 2), race._track.grid if k % 2 else -race._track.grid, 0.0)

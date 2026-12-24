@@ -3,22 +3,26 @@ extends RefCounted
 # net_race.gd puts the grid, gates and map on it. "+" = to the left of travel.
 
 const Plan := preload("res://scripts/city_plan.gd")
-const NAMES := ["VALLEY", "CITY", "MOUNTAIN PEAK"] # the order goes over the network: a change needs a new Room.VERSION
+const NAMES := ["VALLEY", "CITY", "MOUNTAIN PEAK", "HIGHWAY"] # the order goes over the network: a change needs a new Room.VERSION
 const STEP := 6.0
 const START := 8         # point of the start line; the rows stand on 6, 4, 2 and 0
 const VALLEY_END := 770  # road sample: the road is a loop of 884, so start and finish are apart and the route never overlaps
 const STREETS := [ # crossings (column, row) of city_plan.gd, and how far right of the centreline to drive from each to the next
 	[Vector2i(1, 5), 4.4], [Vector2i(7, 5), 4.4], [Vector2i(7, 1), 12.9], [Vector2i(0, 1), 4.4], [Vector2i(0, 3), 5.0], [Vector2i(3, 3), 4.4], [Vector2i(3, 5), 0.0]]
+const RING := 26         # road sample of the last row: the valley road leads to the highway
+const HIGHWAY_END := 1960.0 # m along the highway: 340 m are left to stop before the city
 const CLIMB := 2431.0    # m of asphalt before the trail: the start is on a fairly straight piece
 
 # {line, gates: count with the finish, reach: m to each side of the line that a gate counts, grid: m from the line to the two
-# columns of cars, start/finish: half width of the arches}
+# columns of cars, start/finish: half width of the arches, closed: walls across other streets, [place, direction, half width]}
 static func route(main: Node, track: int) -> Dictionary:
 	match track:
 		1:
-			return {line = _city(), gates = 9, reach = 30.0, grid = 1.8, start = 4.4, finish = 4.4} # the reach takes in both roads along the canal
+			return {line = _city(), gates = 9, reach = 30.0, grid = 1.8, start = 4.4, finish = 4.4, closed = _closed()} # the reach takes in both roads along the canal
 		2:
 			return {line = _peak(main.mountain), gates = 8, reach = 10.0, grid = 2.5, start = 6.2, finish = 5.0}
+		3:
+			return {line = _highway(main), gates = 7, reach = 18.0, grid = 3.0, start = 7.0, finish = 4.8} # the reach takes in both directions
 	var line := PackedVector3Array()
 	for i in range(2 - START, VALLEY_END + 1):
 		var k := posmod(i, main._trk.size())
@@ -46,6 +50,64 @@ static func _city() -> PackedVector3Array:
 	for p in _even(fine):
 		var up := Plan.deck(p.x) if absf(p.y - Plan.FLY_Z) < Plan.FLY_HALF else 0.0
 		line.append(Vector3(Plan.MID.x + p.x, Plan.Y + up, Plan.MID.y + p.y))
+	return line
+
+# Every way off the route: the other streets at each crossing it touches, and the two roads beside the flyover.
+static func _closed() -> Array:
+	var on := {} # [crossing, direction] of the streets the route drives
+	for k in STREETS.size() - 1:
+		var c: Vector2i = STREETS[k][0]
+		var to: Vector2i = STREETS[k + 1][0]
+		var d := (to - c).sign()
+		while c != to:
+			on[[c, d]] = true
+			c += d
+			on[[c, -d]] = true
+	var out := []
+	var done := {}
+	for key: Array in on:
+		var c: Vector2i = key[0]
+		if done.has(c):
+			continue
+		done[c] = true
+		var arms := Plan.arms(c)
+		for k in 4:
+			var d: Vector2i = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)][k]
+			if arms[k] == "." or on.has([c, d]):
+				continue
+			var at := Plan.node(c) + Vector2(d) * (Plan.box(c) + Vector2.ONE * 7.0) # clear of the round kerbs
+			out.append([_street(at), Vector2(d), Plan.KINDS[arms[k]].half + Plan.KINDS[arms[k]].walk])
+	var f: Dictionary = Plan.KINDS.F
+	var beside: float = (f.half + f.walk - Plan.FLY_HALF) * 0.5
+	for end: Array in [[Plan.FLY_X[0] + 2.0, Vector2(1, 0)], [Plan.FLY_X[3] - 2.0, Vector2(-1, 0)]]:
+		for side in [-1.0, 1.0]:
+			out.append([_street(Vector2(end[0], Plan.FLY_Z + side * (Plan.FLY_HALF + beside))), end[1], beside])
+	return out
+
+static func _street(p: Vector2) -> Vector3:
+	return Vector3(Plan.MID.x + p.x, Plan.Y, Plan.MID.y + p.y)
+
+# The valley road, right onto the highway, through the tunnel and on towards the city, in the right-hand half.
+static func _highway(main: Node) -> PackedVector3Array:
+	var l = main.city.links[0]
+	var fine := PackedVector2Array()
+	for i in range(RING, l.ring - 2):
+		fine.append(main._trk[i])
+	_corner(fine, main._trk[l.ring - 3], main._trk[l.ring], _flat(main.city.point(l, 20.0, 0.0)))
+	var s := 23.0
+	while s <= HIGHWAY_END:
+		fine.append(_flat(main.city.point(l, s, -5.4 * smoothstep(24.0, 110.0, s))))
+		s += 3.0
+	var line := PackedVector3Array()
+	for p in _even(fine):
+		var w: Vector3 = main.city.where(Vector3(p.x, 0.0, p.y))
+		var y: float
+		if w.x >= 0.0:
+			y = main.city.road_y(w)
+		else:
+			var i: float = main._nearest(Vector3(p.x, 0.0, p.y)).x
+			y = lerpf(main._trk_y[int(i)], main._trk_y[(int(i) + 1) % main._trk.size()], i - int(i))
+		line.append(Vector3(p.x, y, p.y))
 	return line
 
 static func _peak(hill: Node) -> PackedVector3Array:
