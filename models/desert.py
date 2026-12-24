@@ -11,6 +11,9 @@ import numpy as np
 from mathutils import Matrix, Vector, noise
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import desert_town as town
 ASSETS = os.path.join(HERE, "..", "assets")
 DRAFT = "draft" in sys.argv
 rng = np.random.default_rng(5)
@@ -174,6 +177,8 @@ ROAD_Y = gauss(ROAD_Y, 7.0)
 calm = gauss(ROAD_Y, 24.0)
 ROAD_Y = gauss(calm * IN + ROAD_Y * (1 - IN), 3.0)
 WATER = 6.0 - 0.9
+town.use(globals())
+town.plan()
 
 
 def mesa(x, z):  # height of the canyon's rock above its road
@@ -194,7 +199,7 @@ def ground(x, z):
     h = (ry - BED) * (1 - side) + (h + apron) * side
     h = h * (1 - rock) + (ry + mesa(x, z)) * rock
     dip = smooth(1.12, 0.35, pond) * smooth(18, 28, d)
-    h = h - dip * 3.3
+    h = town.cut(x, z, h - dip * 3.3, d)
     return h.reshape(shape), rock.reshape(shape), salt.reshape(shape), pond.reshape(shape), d.reshape(shape), i.reshape(shape)
 
 
@@ -218,6 +223,9 @@ def solid(x, z):  # the ground as the game's heightfield has it: linear between 
 worst = max((solid(*(LINE + LEFT * o).T) - ROAD_Y).max() for o in (-9, -6, -3, 0, 3, 6, 9))
 print("ground under the road: highest point %.2f m from the asphalt" % worst)
 assert worst < -0.05, "the ground pokes through the road"
+worst = max((solid(*(p + np.stack([t[:, 1], -t[:, 0]], 1) * o).T) - y)[town.town(*p.T) < 0.5].max() for _, p, y in town.STREETS[:2] for t in [town.tangents(p)] for o in (-5, 0, 5))
+print("ground under the town's roads: highest point %.2f m" % worst)
+assert worst < -0.05, "the ground pokes through the town's roads"
 
 
 # ---------------- Meshes ----------------
@@ -275,6 +283,8 @@ def build_ground():
     col, salt = ground_colour(gx, gz, ROCK, SALTY, PONDY, DIST)
     steep = smooth(0.80, 0.62, nrm[..., 1]) * smooth(0.02, 0.2, ROCK)
     uv = np.stack([np.maximum(steep, smooth(0.5, 0.95, ROCK) * 0.75), salt], -1)
+    trodden = town.town(gx, gz)  # u < 0: no ripples
+    uv[..., 0] = np.where(trodden > 0, -trodden, uv[..., 0])
     hollow = H - blur(H, 3)
     col = col * np.clip(1 + hollow * 0.05, 0.62, 1.12)[..., None]  # gaps between dunes are darker
     P = np.stack([gx, H, gz], -1)
@@ -498,6 +508,14 @@ def thin(ob, tris):
     m.ratio = min(1.0, tris / max(1, sum(len(p.vertices) - 2 for p in ob.data.polygons)))
     bpy.ops.object.modifier_apply(modifier=m.name)
     ob.data.polygons.foreach_set("use_smooth", np.ones(len(ob.data.polygons), bool))
+
+
+def far_copy(name, tris):  # the same thing for the distance
+    ob = bpy.data.objects["Lib_" + name].copy()
+    ob.data = ob.data.copy()
+    ob.name = ob.data.name = "Lib_%sFar" % name
+    bpy.context.collection.objects.link(ob)
+    thin(ob, tris)
 
 
 class Build:
@@ -803,10 +821,11 @@ def scatter():
     clump = fbm(pick[:, 0] / 90, pick[:, 1] / 90, 2, 271)
     dune = smooth(900, 640, np.hypot(pick[:, 0] - 655, (pick[:, 1] - 800) * 1.15))
     near_road = np.exp(-np.maximum(d - 20, 0) / 170)
+    built = (town.town(pick[:, 0], pick[:, 1]) > 0) | (town.street(pick[:, 0], pick[:, 1], True)[0] < 9)
     camp = np.hypot(pick[:, 0] - LINE[0, 0], pick[:, 1] - LINE[0, 1]) < 95
     left = {"Cactus": 330, "Barrel": 200, "Scrub0": 620, "Scrub1": 420, "Boulder": 520, "Hoodoo": 46}
     for k, (x, z) in enumerate(pick):
-        if d[k] < 15 or salt[k] < 1.18 or pond[k] < 1.35 or camp[k]:
+        if d[k] < 15 or salt[k] < 1.18 or pond[k] < 1.35 or camp[k] or built[k]:
             continue
         kind = ["Cactus", "Barrel", "Scrub0", "Scrub1", "Scrub0", "Boulder", "Hoodoo"][k % 7]
         keep = {"Cactus": 0.5 * (clump[k] > 0.5) * (1 - dune[k]), "Barrel": 0.5 * (clump[k] > 0.45) * (1 - dune[k]), "Scrub0": 0.8 - 0.65 * dune[k],
@@ -835,7 +854,7 @@ def scatter():
 
 
 def place_landmarks():
-    for x, z, s, k in [(150, 420, 95, 0), (-420, 160, 120, 1), (260, -330, 105, 2), (-560, -420, 80, 0), (-1330, 1150, 110, 2), (1330, 880, 90, 0), (-60, -1390, 100, 1), (1330, -1150, 130, 0)]:
+    for x, z, s, k in [(150, 420, 95, 0), (-20, -40, 110, 1), (260, -330, 105, 2), (-560, -420, 80, 0), (-1330, 1150, 110, 2), (1330, 880, 90, 0), (-60, -1390, 100, 1), (1330, -1150, 130, 0)]:
         d = nearest(np.array([x * 1.0]), np.array([z * 1.0]))[0][0]
         assert d > s * 1.75, (x, z, d)
         ring = np.array([(x + math.cos(a) * s * w, z + math.sin(a) * s * w) for a in np.linspace(0, 6.28, 40) for w in (1.6, 2.4, 3.2)])
@@ -957,6 +976,10 @@ def bake():
     land = [o for o in bpy.data.objects if o.name.startswith(("Ground", "Canyon"))]
     # the road in a turn of its own: lying on the ground it would blacken what is under it
     groups = [(land, [], 14.0, 0.72), ([o for o in bpy.data.objects if o.name.startswith(("Road", "Shoulder"))], land, 14.0, 0.72)]
+    houses = [o for o in bpy.data.objects if o.name.startswith("Town") and not o.name.startswith("TownCloth")]
+    paving = [o for o in bpy.data.objects if "Town_" in o.name and o not in houses]
+    groups[1] = ([o for o in groups[1][0] if o not in paving], land, 14.0, 0.72)
+    groups += [(houses, [], 5.0, 0.75), (paving, houses, 7.0, 0.65)]
     groups += [([o], [], max(o.dimensions) * 0.45, 0.8) for o in bpy.data.objects if o.name.startswith("Lib_") and not o.name.endswith(("Flag", "Scrub0", "Scrub1"))]
     for obs, others, reach, depth in groups:
         world.light_settings.distance = reach
@@ -1001,7 +1024,7 @@ def write_data():
         f.write("# kind -> x, y, z, yaw, size of each\nstatic func props() -> Dictionary:\n\treturn {\n")
         for k in kinds:
             f.write("\t\t%s = PackedFloat32Array([%s]),\n" % (k, fmt([v for p in PROPS if p[0] == k for v in p[1:]])))
-        f.write("\t}\n")
+        f.write("\t}\n" + town.data(fmt))
     print({k: sum(p[0] == k for p in PROPS) for k in kinds})
 
 
@@ -1015,6 +1038,7 @@ lib_rocks()
 lib_plants()
 lib_camp()
 horizon()
+town.build()
 scatter()
 place_landmarks()
 place_oasis()

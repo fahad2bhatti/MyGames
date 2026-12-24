@@ -1,7 +1,7 @@
 extends SceneTree
 # The desert: road under the wheels and the sand below it, what is drawn is what is solid, nothing in the way, a canyon rail
 # that holds, sand that grips less, a way back from the map's edge, the pond and the heights, its own weather, and a lap.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/desert_test.gd        -- land | walls | lost | weather | lap [car] runs one part
+#   godot --headless --fixed-fps 60 --path . --script res://tests/desert_test.gd        -- land | walls | lost | weather | town | streets | lap [car] runs one part
 var main: Node
 var car: RigidBody3D
 var land: Node3D
@@ -36,7 +36,7 @@ func _run() -> void:
 	for i in 30:
 		await physics_frame
 	var part := OS.get_cmdline_user_args()
-	for p in ["land", "walls", "lost", "weather", "lap"]:
+	for p in ["land", "walls", "lost", "weather", "town", "streets", "lap"]:
 		if part.is_empty() or p in part:
 			await call("_" + p)
 	var cfg := ConfigFile.new() # the tests after this one expect the valley
@@ -70,7 +70,7 @@ func _land() -> void:
 			var hit := _down(p, 5.0, 5.0)
 			var nm := "nothing" if hit.is_empty() else str(hit.collider.get_parent().name)
 			spots += 1
-			if not nm.begins_with("Road" if absf(o) < 6.0 else "Shoulder") or absf(hit.position.y - p.y) > 0.12 or land.ground(p) > p.y - 0.1:
+			if not (nm.begins_with("Road" if absf(o) < 6.0 else "Shoulder") or absf(o) > 6.0 and nm.begins_with("RoadTown")) or absf(hit.position.y - p.y) > 0.12 or land.ground(p) > p.y - 0.1:
 				bad.append([nm, k * 0.5, o])
 	_check("asphalt, then gravel, the sand below both", bad.is_empty(), "%d of %d spots wrong %s" % [bad.size(), spots, str(bad.slice(0, 4))])
 	# nothing solid over the road up to 5 m, and none of the things on it
@@ -193,6 +193,106 @@ func _weather() -> void:
 		var grains: Node3D = land.get_meta(&"grains")
 		_check(w.mode, not w._rain.visible and grains.visible == (w.mode == "STORM") and w._lamp.visible == (w.mode != "CLEAR"), "headlights %s, flying sand %s" % [w._lamp.visible, grains.visible])
 	_check("its own weather", seen == ["STORM", "NIGHT", "CLEAR"], str(seen))
+
+# The town: floor under the wheels in every street, nothing solid in the way, walls that hold, a way back to the street.
+func _town() -> void:
+	var bad := []
+	var shut := []
+	var box := BoxShape3D.new()
+	box.size = Vector3(4.4, 2.6, 3.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.exclude = [car.get_rid()]
+	var spots := 0
+	for l: PackedVector3Array in land.town._lines:
+		for i in l.size() - 1:
+			var dir := (l[i + 1] - l[i]).normalized()
+			var side := dir.cross(Vector3.UP)
+			for t: float in [0.0, 0.33, 0.66]:
+				var p := l[i].lerp(l[i + 1], t)
+				var wide := 4.2 if land.town._lines.find(l) < 3 else 2.8
+				for o: float in [-wide, 0.0, wide]:
+					var hit := _down(p + side * o, 3.0, 3.0)
+					var nm := "nothing" if hit.is_empty() else str(hit.collider.get_parent().name)
+					spots += 1
+					if not (nm.begins_with("Road") or nm.begins_with("Shoulder")) or land.ground(p + side * o) > hit.position.y - 0.03 or absf(hit.position.y - p.y) > 0.45:
+						bad.append([nm, (p + side * o).snappedf(0.1), hit.get("position", Vector3.ZERO).y - p.y])
+				var c := Vector2(p.x, p.z).distance_to(Vector2(-600, 90)) # the old tree stands in the middle of the square
+				q.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), p + Vector3.UP * 1.9)
+				for hit in main.get_world_3d().direct_space_state.intersect_shape(q, 4):
+					if c > 9.0:
+						shut.append([str(hit.collider.name), p.snappedf(0.1)])
+	_check("a floor in every street", bad.is_empty() and spots > 1000, "%d of %d spots wrong %s" % [bad.size(), spots, str(bad.slice(0, 5))])
+	_check("no house, wall or tree in a street", shut.is_empty(), "%d %s" % [shut.size(), str(shut.slice(0, 6))])
+	for v: float in [12.0, 33.0]: # straight at the front of a shop
+		var from: Vector3 = land.town._lines[0][-14]
+		var f: Vector3 = (land.town._lines[0][-13] - from).normalized()
+		main._set_car(from + Vector3.UP * 0.3, Vector2(f.x, f.z).rotated(0.9), v)
+		car.throttle_override = 1.0
+		var far := 0.0
+		var high := 0.0
+		for k in 150:
+			await physics_frame
+			far = maxf(far, land.town._find(car.global_position)[0])
+			high = maxf(high, car.global_position.y - from.y)
+		car.throttle_override = 0.0
+		_check("a shop stops the car at %d km/h" % roundi(v * 3.6), far < 9.0 and high < 1.5, "%.1f m from the middle of the street, %.1f m up" % [far, high])
+	var yard := Vector3(-650, 0, 215) # behind the houses
+	yard.y = land.ground(yard) + 0.6
+	main._set_car(yard, Vector2(1, 0), 0.0)
+	for k in 30:
+		await physics_frame
+	main._respawn()
+	for k in 30:
+		await physics_frame
+	_check("RESET CAR in the town: onto its street", land.town._find(car.global_position)[0] < 1.0 and car.global_position.distance_to(yard) < 60.0, "%.0f m away" % car.global_position.distance_to(yard))
+	main._set_car(_point(300, 30.0) + Vector3.UP, Vector2(1, 0), 0.0)
+	for k in 14:
+		await physics_frame
+	main._respawn()
+	for k in 30:
+		await physics_frame
+	_check("RESET CAR elsewhere: onto the ring road", absf(main._radial_off(car.global_position)) < 6.0, "%.1f m" % main._radial_off(car.global_position))
+
+# From the ring road through the west gate and the bazaar, round the square, up to the fort; then out by the south road.
+func _streets() -> void:
+	var l: Array = land.town._lines
+	for way: Array in [["ring road to the fort", l[0], l[2]], ["ring road to the square from the south", l[1]], ["lanes", l[3]], ["lanes", l[4]]]:
+		var path := PackedVector3Array()
+		for i in range(1, way.size()):
+			if i == 2: # round the tree
+				for a: float in [0.55, 1.1, 1.65, 2.2, 2.6]:
+					path.append(Vector3(-600 - 15.0 * cos(a), path[-1].y, 90 + 15.0 * sin(a)))
+			path.append_array(way[i])
+		var f := path[1] - path[0]
+		main._set_car(path[0] + Vector3.UP * 0.4, Vector2(f.x, f.z).normalized(), 0.0)
+		var at := 0
+		var t := 0
+		var kick := 0.0
+		var worst := 0.0
+		var was := Vector3.ZERO
+		while at < path.size() - 2 and t < 60 * 120:
+			t += 1
+			await physics_frame
+			var p := car.global_position
+			var v := car.linear_velocity.length()
+			while at < path.size() - 2 and Vector2(path[at].x - p.x, path[at].z - p.z).length() < 5.0 + v * 0.35:
+				at += 1
+			var aim := path[at] - p
+			var turn: float = car.global_basis.z.signed_angle_to(Vector3(aim.x, 0, aim.z), Vector3.UP)
+			car.steer_override = clampf(2.0 * sin(turn) / maxf(Vector2(aim.x, aim.z).length(), 1.0) * car._wheelbase / maxf(car.steer_lock, 0.001), -1.0, 1.0)
+			var want := 12.0 if way[0] != "lanes" else 8.0
+			car.throttle_override = 0.6 if v < want else 0.0
+			car.brake_override = 0.5 if v > want + 2.0 else 0.0
+			if t > 60:
+				kick = maxf(kick, Vector2(car.linear_velocity.x - was.x, car.linear_velocity.z - was.z).length() * 60.0)
+				if p.distance_to(Vector3(-600, 9, 90)) > 30.0:
+					worst = maxf(worst, land.town._find(p)[0])
+			was = car.linear_velocity
+		_check(way[0], at >= path.size() - 2 and worst < 3.6 and kick < 40.0, "%.0f s, at most %.1f m from the middle, hardest kick %.0f m/s2, reached %d of %d" % [t / 60.0, worst, kick, at, path.size()])
+	car.steer_override = 0.0
+	car.throttle_override = 0.0
+	car.brake_override = 0.0
 
 # A lap by autopilot: steers for a point ahead, brakes for the bends it sees coming.
 func _lap() -> void:

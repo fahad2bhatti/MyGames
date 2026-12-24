@@ -524,7 +524,7 @@ func _update_fx(delta: float) -> void:
 		sparks.global_position = car.rail_pos
 
 func _on_dirt(w: VehicleWheel3D) -> bool:
-	if _place(w.get_contact_point()): # city, highway or mountain road: by what the wheel stands on
+	if desert or _place(w.get_contact_point()): # desert, city, highway or mountain road: by what the wheel stands on
 		return car._surface(w.get_contact_body()) < 1.0
 	return absf(_radial_off(w.get_contact_point())) > SH_IN
 
@@ -717,7 +717,7 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		for l: PackedVector2Array in city.map_lines + mountain.map_lines if city else []:
+		for l: PackedVector2Array in city.map_lines + mountain.map_lines if city else desert.town.map_lines:
 			for i in range(0, l.size() - 1, 2):
 				var a := (l[i] - me) * kk
 				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
@@ -993,7 +993,7 @@ func close_pass(points: int) -> void: # called by traffic.gd
 func _respawn() -> void: # back onto the nearest road sample, facing along it
 	sfx.one("respawn", -10.0)
 	_off_t = 0.0
-	var on := _place(car.global_position)
+	var on: Node = _place(car.global_position) if desert == null else desert.town if desert.town.near(car.global_position) else null
 	if on:
 		var to: Array = on.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
 		_set_car(to[0], to[1], 0.0, to[2] if to.size() > 2 else 0.0)

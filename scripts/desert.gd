@@ -8,6 +8,7 @@ extends Node3D
 
 const Gfx := preload("res://scripts/gfx.gd")
 const Data := preload("res://scripts/desert_data.gd")
+const Town := preload("res://scripts/desert_town.gd")
 const HALF := 1500.0   # half width of the land
 const EDGE := 1420.0   # beyond this the car is lost
 const CELL := 10.0
@@ -26,10 +27,14 @@ const KINDS := {
 	Palm0 = [900.0, 400.0, Vector2(0.3, 7)], Palm1 = [900.0, 400.0, Vector2(0.3, 5)],
 	Drum = [260.0, 400.0, Vector2(0.3, 0.9)], Tyre = [220.0, 400.0, null], Spikes = [300.0, 400.0, null], Engine = [200.0, 400.0, Vector2(0.6, 1.2)],
 	Gate = [900.0, 400.0, null], Tent = [500.0, 400.0, null], Flag = [700.0, 400.0, Vector2(0.1, 9)],
+	Pots = [110.0, 100.0, null], Charpai = [130.0, 100.0, null], Goat = [150.0, 100.0, null], Sacks = [130.0, 100.0, null], Lamp = [260.0, 100.0, null], Hedge = [260.0, 60.0, null],
+	Cart = [200.0, 100.0, Vector2(1.0, 1.4)], Stall = [220.0, 100.0, Vector2(1.2, 2.2)], Hay = [300.0, 100.0, Vector2(1.5, 2.2)], Camel = [300.0, 100.0, Vector2(0.7, 2.2)],
+	Hut = [900.0, 200.0, Vector2(2.6, 3.5)], Neem = [600.0, 130.0, Vector2(0.35, 3)], Pole2 = [450.0, 200.0, Vector2(0.14, 7)],
 }
 const CACTUS_NEAR := 120.0 # m: closer than this the spines are drawn
 
 var land: Node3D
+var town: Node3D
 var _main: Node
 var _hd := PackedFloat32Array()
 var _rail := PackedFloat32Array()
@@ -38,6 +43,7 @@ var _mats := {}        # the glb's material name -> material
 var _lit: Array[ShaderMaterial] = [] # those that need the sun and the dust colour
 var _solid: StaticBody3D
 var _storm := 0.0
+var _night := 0.0
 var _wind: MeshInstance3D
 var _scan := 0
 
@@ -52,6 +58,7 @@ uniform vec3 dust = vec3(0.6, 0.35, 0.2);
 uniform vec3 sun = vec3(1.0, 0.9, 0.8);
 uniform vec3 sun_dir = vec3(0.4, 0.6, 0.5);
 uniform float storm = 0.0;
+uniform float night = 0.0;
 uniform float water_y = 5.1;
 uniform vec4 pond;
 uniform vec3 canyon;
@@ -59,6 +66,7 @@ uniform float cliffs = 13.0;
 varying vec3 wp;
 varying vec3 wn;
 
+const vec3 LANTERN = vec3(1.5, 0.75, 0.28);
 float buried(float dist) {
 	float low = 1.0 - smoothstep(-4.0, 24.0, wp.y - cliffs);
 	float drift = texture(mask, wp.xz * 0.004 + vec2(TIME * 0.004, 0.0)).g;
@@ -86,7 +94,7 @@ void vertex() {
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 """
-# The land. UV = (rock, salt).
+# The land. UV = (rock, salt). In the town u < 0: 0 to -1 trodden earth without ripples, below that the light of the lanterns.
 const SAND := HEAD + COMMON + VERTEX + """
 void fragment() {
 	vec3 n = normalize(wn);
@@ -101,7 +109,7 @@ void fragment() {
 	vec2 lie = vec2(wp.x * 0.24 + wp.z, wp.z * 0.24 - wp.x); // the ripples lie across the wind, like the dunes
 	vec3 rip = texture(sand_tex, lie.yx * 0.20).rgb;
 	vec3 wave = texture(sand_tex, lie.yx * 0.021).rgb;
-	float loose = (1.0 - rock) * (1.0 - salt);
+	float loose = (1.0 - rock) * (1.0 - salt) * (1.0 - 0.96 * clamp(-UV.x, 0.0, 1.0));
 	vec2 b = ((rip.rg - 0.5) * 1.1 * near + (wave.rg - 0.5) * 0.42) * loose;
 	col *= 1.0 + ((rip.b - 0.45) * 0.30 * near + (wave.b - 0.45) * 0.16) * loose;
 	col *= 1.0 + (small.b - 0.5) * 0.16 * near;
@@ -123,7 +131,7 @@ void fragment() {
 	col = mix(col, vec3(0.80, 0.47, 0.24), blow);
 	float hide = buried(dist);
 	ALBEDO = col * (1.0 - hide);
-	EMISSION = dust * hide;
+	EMISSION = dust * hide + col * LANTERN * max(-UV.x - 1.0, 0.0) * night;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.25;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x, 0.0, b.y)), 0.0)).xyz);
@@ -183,6 +191,59 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + vec3(b.x, 0.0, b.y)), 0.0)).xyz);
 }
 """
+# Plastered mud: patches where the plaster fell off the bricks, hairline cracks, damp below the roof spouts.
+# UV: see models/desert_town.py.
+const ADOBE := HEAD + COMMON + VERTEX + """
+void fragment() {
+	vec3 n = normalize(wn);
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float near = 1.0 - smoothstep(12.0, 60.0, dist);
+	vec2 side = normalize(vec2(n.z, -n.x) + 0.0001);
+	vec2 q = abs(n.y) > 0.6 ? wp.xz : vec2(dot(wp.xz, side), wp.y);
+	vec3 big = texture(mask, q * 0.045).rgb;
+	vec3 fine = texture(mask, q * 0.4).rgb;
+	vec3 stone = texture(rock_tex, q * 0.33).rgb;
+	float raw = 1.0 - UV.y; // wood and cloth have no plaster
+	vec3 col = COLOR.rgb * mix(1.0, mix(0.80, 1.20, big.g) * mix(0.90, 1.10, fine.b), raw);
+	col *= mix(1.0, 0.86 + 0.28 * texture(mask, vec2(q.x * 0.35, q.y * 0.02)).g, raw * step(abs(n.y), 0.6)); // rain has run down it
+	float bare = smoothstep(0.57, 0.61, big.g * 0.72 + fine.g * 0.28) * raw * step(abs(n.y), 0.6);
+	vec2 brick = vec2(q.x / 0.34 + 0.5 * floor(q.y / 0.13), q.y / 0.13);
+	vec2 e = abs(fract(brick) - 0.5);
+	float joint = max(smoothstep(0.40, 0.48, e.x), smoothstep(0.32, 0.46, e.y)) * near;
+	float light = max(COLOR.r, 0.05) / 0.5;
+	col = mix(col, vec3(0.40, 0.205, 0.095) * min(light, 1.2) * mix(1.0, 0.55, joint), bare * 0.85);
+	vec2 b = (stone.rg - 0.5) * 0.45 * raw * near;
+	col *= mix(1.0, mix(0.72, 1.06, stone.b), 0.6 * raw * near);
+	ALBEDO = col;
+	EMISSION = (vec3(0.80, 0.36, 0.10) * mix(0.35, 1.5, fine.g) * max(UV.x, 0.0) + col * LANTERN * max(-UV.x, 0.0)) * night;
+	ROUGHNESS = mix(0.7, 0.93, raw);
+	SPECULAR = 0.25;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x * side.x, b.y, b.x * side.y)), 0.0)).xyz);
+}
+"""
+# Stone slabs with sand in the joints. UV = (1 + distance from the middle, lantern light).
+const PAVE := HEAD + COMMON + VERTEX + """
+void fragment() {
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float near = 1.0 - smoothstep(18.0, 90.0, dist);
+	vec3 m = texture(mask, wp.xz * 0.15).rgb;
+	float big = texture(mask, wp.xz * 0.011).g;
+	float seam = texture(mask, wp.xz * 0.21).r;
+	float fine = texture(mask, wp.xz * 0.9).b;
+	vec3 col = COLOR.rgb * mix(0.75, 1.25, big) * mix(0.85, 1.15, m.b) * mix(0.9, 1.1, fine);
+	col *= 1.0 - 0.30 * smoothstep(0.55, 0.95, seam) * near;
+	col *= 1.0 - 0.14 * smoothstep(1.4, 0.4, abs(UV.x - 3.0));
+	float sand = smoothstep(3.9, 5.6, UV.x + (m.g - 0.5) * 4.0 + (big - 0.5) * 4.0);
+	sand = max(sand, streaks(wp.xz) * (0.06 + 0.7 * storm) * (1.0 - smoothstep(80.0, 350.0, dist)));
+	col = mix(col, vec3(0.50, 0.28, 0.13) * mix(0.85, 1.1, m.g), sand * 0.9);
+	ALBEDO = col;
+	EMISSION = col * LANTERN * UV.y * night;
+	ROUGHNESS = mix(0.68, 0.95, sand);
+	SPECULAR = 0.35;
+	vec2 b = (texture(rock_tex, wp.xz * 0.8).rg - 0.5) * 0.22 * near * (1.0 - sand);
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + vec3(b.x, 0.0, b.y)), 0.0)).xyz);
+}
+"""
 # Cactus, scrub and palms. UV.x: a spine, UV.y: a leaf. The low sun behind them draws a bright rim round every spine.
 const PLANT := HEAD + "render_mode cull_disabled;" + COMMON + """
 void vertex() {
@@ -195,7 +256,7 @@ void fragment() {
 	vec3 to_sun = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
 	float behind = max(dot(-VIEW, to_sun), 0.0);
 	float rim = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.0);
-	ALBEDO = COLOR.rgb;
+	ALBEDO = COLOR.rgb * mix(1.0, mix(0.55, 1.45, texture(mask, wp.xz * 0.43 + wp.y * 0.31).b), step(0.01, UV.y) * (1.0 - UV.x));
 	ROUGHNESS = 0.8;
 	BACKLIGHT = COLOR.rgb * 0.9 * UV.y;
 	vec3 glow = sun * vec3(1.0, 0.78, 0.5);
@@ -382,16 +443,27 @@ func build(main: Node) -> void:
 		if nm.begins_with("Ground"):
 			for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 				_hd[roundi((v.z + HALF) / CELL) * N + roundi((v.x + HALF) / CELL)] = v.y
+		elif nm.begins_with("TownBits"): # small things on the walls
+			mi.visibility_range_end = 190.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif nm.begins_with("Town"): # its walls are boxes: desert_town.gd
+			pass
 		elif nm.begins_with("Horizon"):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		else:
 			mi.create_trimesh_collision()
+			if not nm.begins_with("Canyon"):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # flat on the ground
 			if nm.begins_with("Canyon"):
 				mi.get_child(0).add_to_group(&"rail") # reached from outside only: _rail holds the car on the road
 	_ground_collider()
 	_place_all()
 	_oasis()
 	_dust_banks()
+	town = Town.new()
+	town.name = "Town"
+	add_child(town)
+	town.build(self, main)
 
 func _shaded(code: String, params := {}) -> Material:
 	if not Gfx.high():
@@ -422,7 +494,7 @@ func _own(code: String, params := {}) -> ShaderMaterial: # also on GFX LOW
 
 func _materials() -> void:
 	_mats = {Sand = _shaded(SAND), Shoulder = _shaded(SAND), Cliff = _shaded(ROCK), Rock = _shaded(ROCK), Road = _own(ROAD), Plant = _shaded(PLANT),
-		Metal = _shaded(METAL), Flag = _shaded(FLAG), Cloth = _shaded(FLAG, {cloth = 1.0}), Horizon = _own(HORIZON)} # the road keeps its lines on GFX LOW
+		Metal = _shaded(METAL), Flag = _shaded(FLAG), Cloth = _shaded(FLAG, {cloth = 1.0}), Horizon = _own(HORIZON), Adobe = _shaded(ADOBE), Pave = _own(PAVE)} # the road keeps its lines on GFX LOW
 	var rubber := StandardMaterial3D.new()
 	rubber.vertex_color_use_as_albedo = true
 	rubber.roughness = 0.85
@@ -471,6 +543,9 @@ func _place_all() -> void:
 				_spread(_lib.Gate, _mats.Metal, at, 0.0, k[0], k[1])
 				_spread(_lib.Sign, _mats.Metal, at, 0.0, k[0], k[1])
 				_gate(at[0])
+			"Neem", "Palm0", "Palm1":
+				_spread(_lib[kind], _mats.Plant, at, 0.0, 110.0, 130.0)
+				_spread(_lib[kind + "Far"], _mats.Plant, at, 110.0, k[0], 130.0)
 			_:
 				_spread(_lib[kind], _mats[_lib[kind].surface_get_material(0).resource_name], at, 0.0, k[0], k[1])
 		if k[2] is Vector2:
@@ -680,6 +755,7 @@ func _process(delta: float) -> void: # after main.gd's day cycle, before weather
 		env.fog_light_color = (HAZE[0] as Color).lerp(HAZE[1], k * k)
 	var storm := 1.0 if _main.weather.mode == "STORM" else 0.0
 	_storm = move_toward(_storm, storm, delta)
+	_night = move_toward(_night, {NIGHT = 1.0, STORM = 0.45}.get(_main.weather.mode, 0.0), delta * 2.0)
 	var grains: MultiMeshInstance3D = get_meta(&"grains")
 	grains.visible = storm > 0.0
 	env.ambient_light_color = env.fog_light_color
@@ -690,6 +766,7 @@ func _process(delta: float) -> void: # after main.gd's day cycle, before weather
 		m.set_shader_parameter("sun", Vector3(glow.r, glow.g, glow.b))
 		m.set_shader_parameter("sun_dir", light.global_transform.basis.z)
 		m.set_shader_parameter("storm", _storm)
+		m.set_shader_parameter("night", _night)
 	if clear:
 		_mats.Horizon.set_shader_parameter("haze", (SKY.horizon as Color).lerp(HAZE[1], 0.35))
 	(grains.multimesh.mesh as QuadMesh).material.set_shader_parameter("streak", (Vector3(17, 0, 3) - _main.car.linear_velocity) * 0.022)
