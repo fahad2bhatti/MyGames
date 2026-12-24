@@ -133,6 +133,15 @@ func _life() -> void:
 						if main._trk[i].distance_to(q) - wide < land._half[i] + 0.2 and absf(main._trk_y[i] - t.origin.y) < 8.0:
 							bad.append([i, snappedf(main._trk[i].distance_to(q) - wide, 0.1), box.size])
 	_check(total > 5000 and bad.is_empty(), "%d plants, stones and boards, %d reach onto the asphalt %s" % [total, bad.size(), str(bad.slice(0, 4))])
+	var loops := 0
+	var outside := 0
+	for kind: String in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
+		for p in land.find_children("*", kind, true, false):
+			var s := p.stream as AudioStreamWAV
+			if s and s.loop_mode != AudioStreamWAV.LOOP_DISABLED:
+				loops += 1
+				outside += int(s.loop_end >= s.data.size() / 2) # the engine plays the frame at loop_end too: outside the memory it crashed the phone
+	_check(loops > 1 and outside == 0, "%d looping sounds, %d read past their end" % [loops, outside])
 	for w: Array in [[300, 0.0, 0.0, false], [2410, 1.0, 0.0, true], [3140, 0.0, 0.0, false], [4820, 0.0, 0.0, true], [6460, 0.0, 0.55, true], [7410, 0.0, 1.0, true], [10200, 0.0, 0.0, false], [11900, 0.0, 0.0, false]]:
 		main._put_car(w[0], 0.0, 0.0, 0.0)
 		for i in 4:

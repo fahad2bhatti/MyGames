@@ -913,6 +913,7 @@ func _loop(secs: float, low: float, high: float) -> AudioStreamWAV:
 		var u := float(i) / (d.size() - n)
 		d[i] = d[i] * sqrt(u) + d[n + i] * sqrt(1.0 - u)
 	d.resize(n)
+	d.append(d[0]) # the engine plays the frame at loop_end too: without this one it read outside the memory and crashed the phone
 	var w: AudioStreamWAV = main.sfx._wav(d)
 	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	w.loop_end = n
