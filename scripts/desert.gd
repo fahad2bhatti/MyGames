@@ -1,0 +1,733 @@
+extends Node3D
+# The desert: a map of its own (FREE DRIVE > DESERT). One closed road of 7 km past a race camp, dunes, a red canyon, a dry
+# salt lake and an oasis; the sand beside it can be driven on. models/desert.py makes the land, the models and the list of
+# what stands where; this file gives them materials, colliders and light.
+# The phone's renderer has no glow, occlusion, subsurface light or volumetric fog that it could afford, so: occlusion is
+# baked into the vertex colours, dust is worked out in the rock's shader, the flag uses BACKLIGHT, hot metal gets a glow
+# quad, and the oasis mirrors a flattened copy of its palms and rocks. GFX LOW shows the vertex colours alone.
+
+const Gfx := preload("res://scripts/gfx.gd")
+const Data := preload("res://scripts/desert_data.gd")
+const HALF := 1500.0   # half width of the land
+const EDGE := 1420.0   # beyond this the car is lost
+const CELL := 10.0
+const N := 301         # ground points along one side
+const SKY := {top = Color(0.0, 0.31, 0.66), horizon = Color(0.90, 0.83, 0.68), cloud = Color(1.0, 0.95, 0.88), cover = 0.66}
+const HAZE := [Color(0.84, 0.70, 0.54), Color(0.93, 0.62, 0.42)] # at noon, at sunset
+const CANYON := Vector3(730, -345, 400) # x, z, radius of the part that dust lies in
+const WRECKS := ["muscle_gt", "retro_gt", "street_coupe"]
+const PAINTS := [Color(0.16, 0.30, 0.33), Color(0.52, 0.40, 0.22), Color(0.42, 0.10, 0.06)]
+# kind -> [m from which it is no longer drawn, side of the squares drawn in one go, collider: radius and height, or 0 = its hull]
+const KINDS := {
+	Boulder0 = [420.0, 240.0, 0], Boulder1 = [420.0, 240.0, 0], Boulder2 = [420.0, 240.0, 0], Boulder3 = [420.0, 240.0, 0],
+	Hoodoo0 = [1300.0, 700.0, Vector2(1.6, 11)], Hoodoo1 = [1300.0, 700.0, Vector2(1.6, 8)],
+	Butte0 = [0.0, 9000.0, 0], Butte1 = [0.0, 9000.0, 0], Butte2 = [0.0, 9000.0, 0],
+	Cactus = [700.0, 130.0, Vector2(0.32, 5)], Barrel = [130.0, 130.0, null], Scrub0 = [190.0, 150.0, null], Scrub1 = [190.0, 150.0, null],
+	Palm0 = [900.0, 400.0, Vector2(0.3, 7)], Palm1 = [900.0, 400.0, Vector2(0.3, 5)],
+	Drum = [260.0, 400.0, Vector2(0.3, 0.9)], Tyre = [220.0, 400.0, null], Spikes = [300.0, 400.0, null], Engine = [200.0, 400.0, Vector2(0.6, 1.2)],
+	Gate = [900.0, 400.0, null], Tent = [500.0, 400.0, null], Flag = [700.0, 400.0, Vector2(0.1, 9)],
+}
+const CACTUS_NEAR := 120.0 # m: closer than this the spines are drawn
+
+var land: Node3D
+var _main: Node
+var _hd := PackedFloat32Array()
+var _rail := PackedFloat32Array()
+var _lib := {}
+var _mats := {}        # the glb's material name -> material
+var _lit: Array[ShaderMaterial] = [] # those that need the sun and the dust colour
+var _solid: StaticBody3D
+var _storm := 0.0
+var _wind: MeshInstance3D
+var _scan := 0
+
+# ---------------- Shaders ----------------
+# Shared: the dust that lies in the canyon, and light under water.
+const HEAD := "shader_type spatial;\n"
+const COMMON := """
+uniform sampler2D rock_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mask : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 dust = vec3(0.6, 0.35, 0.2);
+uniform vec3 sun = vec3(1.0, 0.9, 0.8);
+uniform vec3 sun_dir = vec3(0.4, 0.6, 0.5);
+uniform float storm = 0.0;
+uniform float water_y = 5.1;
+uniform vec4 pond;
+uniform vec3 canyon;
+uniform float cliffs = 13.0;
+varying vec3 wp;
+varying vec3 wn;
+
+float buried(float dist) {
+	float low = 1.0 - smoothstep(-4.0, 24.0, wp.y - cliffs);
+	float drift = texture(mask, wp.xz * 0.004 + vec2(TIME * 0.004, 0.0)).g;
+	return low * smoothstep(20.0, 260.0, dist) * (0.45 + 0.8 * drift) * (1.0 - smoothstep(canyon.z * 0.75, canyon.z * 1.25, distance(wp.xz, canyon.xy)));
+}
+
+vec3 sunken(vec3 col) { // what lies under water: tinted by the depth, with moving nets of light
+	float deep = water_y - wp.y;
+	if (deep <= 0.0 || wp.x < pond.x || wp.z < pond.y || wp.x > pond.z || wp.z > pond.w) return col;
+	float a = texture(mask, wp.xz * 0.055 + TIME * vec2(0.012, 0.008), 2.0).r;
+	float b = texture(mask, wp.xz * 0.071 - TIME * vec2(0.009, -0.013), 2.0).r;
+	float net = pow(a * b, 0.8) * 1.6 + 0.10 * (a + b);
+	return col * exp(-deep * vec3(0.55, 0.16, 0.13)) * (0.85 + 3.2 * net * smoothstep(0.0, 0.35, deep) * exp(-deep * 0.25));
+}
+
+float streaks(vec2 p) { // sand blown over the ground
+	float a = texture(mask, vec2(p.x * 0.012 - TIME * 0.22, p.y * 0.11)).g;
+	float b = texture(mask, vec2(p.x * 0.021 - TIME * 0.37, p.y * 0.19 + 0.4)).g;
+	return smoothstep(0.50, 0.72, a * 0.6 + b * 0.4);
+}
+"""
+const VERTEX := """
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+"""
+# The land. UV = (rock, salt).
+const SAND := HEAD + COMMON + VERTEX + """
+void fragment() {
+	vec3 n = normalize(wn);
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float near = 1.0 - smoothstep(25.0, 130.0, dist);
+	float rock = smoothstep(0.25, 0.6, UV.x + (texture(mask, wp.xz * 0.03).g - 0.5) * 0.5);
+	float salt = smoothstep(0.3, 0.7, UV.y + (texture(mask, wp.xz * 0.02).g - 0.5) * 0.7);
+	vec3 big = texture(mask, wp.xz * 0.0045).rgb;
+	vec3 small = texture(mask, wp.xz * 0.11).rgb;
+	vec3 col = COLOR.rgb * mix(0.72, 1.26, big.g) * mix(0.90, 1.08, small.g);
+	col = mix(col, col * vec3(1.12, 0.92, 0.72), smoothstep(0.45, 0.7, big.g) * 0.6); // redder drifts
+	vec2 lie = vec2(wp.x * 0.24 + wp.z, wp.z * 0.24 - wp.x); // the ripples lie across the wind, like the dunes
+	vec3 rip = texture(sand_tex, lie.yx * 0.20).rgb;
+	vec3 wave = texture(sand_tex, lie.yx * 0.021).rgb;
+	float loose = (1.0 - rock) * (1.0 - salt);
+	vec2 b = ((rip.rg - 0.5) * 1.1 * near + (wave.rg - 0.5) * 0.42) * loose;
+	col *= 1.0 + ((rip.b - 0.45) * 0.30 * near + (wave.b - 0.45) * 0.16) * loose;
+	col *= 1.0 + (small.b - 0.5) * 0.16 * near;
+	// salt: plates with raised white seams
+	float seam = texture(mask, wp.xz * 0.085).r;
+	col = mix(col, vec3(0.70, 0.64, 0.56) * mix(0.80, 1.12, big.g) * mix(0.86, 1.25, seam * (0.35 + 0.65 * near)), salt * 0.85);
+	// rock: bands of colour, cracks from the side and from above
+	if (rock > 0.01) {
+		vec3 w = pow(abs(n), vec3(4.0));
+		w /= w.x + w.y + w.z;
+		vec3 c = texture(rock_tex, wp.zy * 0.07).rgb * w.x + texture(rock_tex, wp.xz * 0.07).rgb * w.y + texture(rock_tex, wp.xy * 0.07).rgb * w.z;
+		float band = texture(mask, vec2(wp.y * 0.055 + big.g * 0.12, 0.37)).g;
+		vec3 stone = COLOR.rgb * mix(0.55, 1.5, band) * mix(0.35, 1.12, c.b);
+		col = mix(col, stone, rock);
+		b = mix(b, (c.rg - 0.5) * 1.5, rock);
+	}
+	col = sunken(col);
+	float blow = streaks(wp.xz) * (0.05 + 0.55 * storm) * (1.0 - smoothstep(60.0, 300.0, dist));
+	col = mix(col, vec3(0.80, 0.47, 0.24), blow);
+	float hide = buried(dist);
+	ALBEDO = col * (1.0 - hide);
+	EMISSION = dust * hide;
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.25;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x, 0.0, b.y)), 0.0)).xyz);
+}
+"""
+# Canyon walls, buttes and boulders: baked bands and occlusion, cracks cut in by the normal map, dust at the foot.
+const ROCK := HEAD + COMMON + VERTEX + """
+void fragment() {
+	vec3 n = normalize(wn);
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float near = 1.0 - smoothstep(15.0, 90.0, dist);
+	vec3 w = pow(abs(n), vec3(5.0));
+	w /= w.x + w.y + w.z;
+	vec3 a = texture(rock_tex, wp.zy * 0.085).rgb * w.x + texture(rock_tex, wp.xz * 0.085).rgb * w.y + texture(rock_tex, wp.xy * 0.085).rgb * w.z;
+	vec3 c = texture(rock_tex, wp.zy * 0.37).rgb * w.x + texture(rock_tex, wp.xz * 0.37).rgb * w.y + texture(rock_tex, wp.xy * 0.37).rgb * w.z;
+	float bend = texture(mask, wp.xz * 0.006).g;
+	float band = texture(mask, vec2(wp.y * 0.09 + bend * 0.25, 0.61)).g;
+	vec3 col = COLOR.rgb * mix(0.62, 1.42, band) * mix(0.30, 1.14, a.b) * mix(1.0, mix(0.55, 1.18, c.b), near);
+	col = mix(col, vec3(0.62, 0.30, 0.12) * COLOR.rgb / max(max(COLOR.r, COLOR.g), 0.02) * 0.9, smoothstep(0.72, 0.95, n.y) * 0.55); // sand on the ledges
+	vec2 cut = (a.rg - 0.5) * 1.7 + (c.rg - 0.5) * 1.2 * near;
+	vec3 bump = vec3(cut.x * w.z + cut.x * w.y, cut.y * (w.x + w.z), cut.x * w.x + cut.y * w.y);
+	col = sunken(col);
+	float hide = buried(dist);
+	ALBEDO = col * (1.0 - hide);
+	EMISSION = dust * hide;
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.3;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + bump), 0.0)).xyz);
+}
+"""
+# Bleached asphalt with sand blown over its edges. UV = m from the middle, m along the road.
+const ROAD := HEAD + COMMON + VERTEX + """
+void fragment() {
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float near = 1.0 - smoothstep(30.0, 160.0, dist);
+	vec3 m = texture(mask, wp.xz * 0.15).rgb;
+	vec3 fine = texture(mask, wp.xz * 0.45).rgb;
+	float big = texture(mask, wp.xz * 0.011).g;
+	float x = abs(UV.x);
+	vec3 col = COLOR.rgb * mix(0.8, 1.25, big) * mix(0.86, 1.14, fine.b);
+	col *= 1.0 - 0.16 * smoothstep(1.4, 0.4, abs(x - 2.6)); // where the tyres run
+	col *= 1.0 - 0.45 * smoothstep(0.8, 1.0, m.r) * smoothstep(0.5, 0.6, big) * near; // cracks
+	float worn = smoothstep(0.36, 0.52, fine.g * 0.5 + m.g * 0.5);
+	float aa = fwidth(UV.x) + 0.01;
+	float edge = 1.0 - smoothstep(0.07, 0.07 + aa, abs(x - 5.35));
+	float mid = (1.0 - smoothstep(0.07, 0.07 + aa, x)) * step(fract(UV.y / 12.0), 0.42);
+	col = mix(col, vec3(0.62, 0.59, 0.53), edge * worn * 0.85);
+	col = mix(col, vec3(0.62, 0.36, 0.05), mid * worn * 0.9);
+	float sand = smoothstep(4.6, 6.4, x + (m.g - 0.5) * 5.0 + (big - 0.5) * 5.0);
+	sand = max(sand, smoothstep(0.60, 0.74, big * 0.75 + m.g * 0.25) * 0.75);
+	sand = max(sand, streaks(wp.xz) * (0.10 + 0.75 * storm) * (1.0 - smoothstep(80.0, 350.0, dist)));
+	col = mix(col, vec3(0.58, 0.27, 0.105) * mix(0.8, 1.15, m.g), sand);
+	ALBEDO = col;
+	ROUGHNESS = mix(mix(0.62, 0.85, fine.b), 0.95, sand);
+	SPECULAR = mix(0.45, 0.2, sand);
+	vec2 b = (texture(rock_tex, wp.xz * 1.9).rg - 0.5) * 0.10 * near;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + vec3(b.x, 0.0, b.y)), 0.0)).xyz);
+}
+"""
+# Cactus, scrub and palms. UV.x: a spine, UV.y: a leaf. The low sun behind them draws a bright rim round every spine.
+const PLANT := HEAD + "render_mode cull_disabled;" + COMMON + """
+void vertex() {
+	vec3 at = MODEL_MATRIX[3].xyz;
+	VERTEX.y += UV.y * sin(TIME * 1.7 + VERTEX.x * 1.3 + at.x) * 0.06 * (1.0 + 2.0 * storm);
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = NORMAL;
+}
+void fragment() {
+	vec3 to_sun = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
+	float behind = max(dot(-VIEW, to_sun), 0.0);
+	float rim = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.0);
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.8;
+	BACKLIGHT = COLOR.rgb * 0.9 * UV.y;
+	vec3 glow = sun * vec3(1.0, 0.78, 0.5);
+	EMISSION = mix(glow * rim * (0.05 + 0.55 * behind * behind) * (1.0 - UV.y), glow * (0.06 + 0.75 * pow(behind, 3.0)), UV.x) * smoothstep(0.02, 0.1, max(COLOR.g, UV.x));
+}
+"""
+# One noise decides where the metal is still bright and where it has rusted, and the roughness follows it.
+const METAL := HEAD + COMMON + """
+uniform float wreck = 0.0;  // 1: a car body: bare paint colour instead of UV
+uniform float polish = 0.0;
+uniform vec3 coat : source_color = vec3(0.3);
+varying vec3 op;
+void vertex() {
+	op = VERTEX;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = NORMAL;
+}
+void fragment() {
+	vec3 a = texture(mask, op.xz * 0.31).rgb;
+	vec3 b = texture(mask, op.zy * 0.37 + 0.3).rgb;
+	float n = mix(a.g, b.g, clamp(abs(wn.x) * 1.4, 0.0, 1.0));
+	float bits = texture(mask, op.zy * 1.9 + op.xx).g;
+	float shine = mix(UV.x, polish, wreck);
+	float rust = smoothstep(0.44, 0.52, n * 0.75 + bits * 0.25 + 0.42 - shine * 0.62);
+	vec3 brown = mix(vec3(0.085, 0.026, 0.012), vec3(0.36, 0.115, 0.03), smoothstep(0.3, 0.7, bits));
+	float paint = wreck * (1.0 - step(0.5, polish)) * (1.0 - smoothstep(0.46, 0.50, n * 0.7 + bits * 0.3 + (1.0 - clamp(op.y, 0.0, 1.2)) * 0.10));
+	vec3 ao = mix(COLOR.rgb / max(max(COLOR.r, max(COLOR.g, COLOR.b)), 0.001), vec3(1.0), 1.0) * mix(clamp(max(COLOR.r, COLOR.g) * 2.5, 0.25, 1.0), 1.0, wreck);
+	ALBEDO = mix(mix(vec3(0.62, 0.61, 0.60), brown, rust), coat, paint) * min(ao, vec3(1.0));
+	METALLIC = (1.0 - rust) * (1.0 - paint);
+	ROUGHNESS = mix(mix(0.10, 0.93, rust), 0.55, paint);
+	vec2 pit = (texture(rock_tex, op.zy * 0.9).rg - 0.5) * 0.7 * rust;
+	NORMAL = normalize(NORMAL + vec3(pit, 0.0));
+	float hot = UV.y * (1.0 - wreck);
+	EMISSION = mix(vec3(1.6, 0.10, 0.01), vec3(5.0, 1.7, 0.35), smoothstep(0.4, 1.0, hot)) * hot * (0.9 + 0.1 * sin(TIME * 9.0));
+}
+"""
+# Cloth in the wind. BACKLIGHT lets the sun shine through it.
+const FLAG := HEAD + "render_mode cull_disabled;" + COMMON + """
+uniform float cloth = 0.0; // 1: the shade roof, which only trembles
+void vertex() {
+	float t = TIME * (4.2 + 3.0 * storm) + MODEL_MATRIX[3].x;
+	float k = mix(UV.x, 0.12, cloth);
+	float ph = (cloth > 0.5 ? VERTEX.x * 1.3 + VERTEX.z : UV.x * 9.0 + UV.y * 1.6) - t;
+	float wave = sin(ph) * 0.34 + sin(ph * 1.7 + 1.1) * 0.12;
+	float turn = (cos(ph) * 0.34 + cos(ph * 1.7 + 1.1) * 0.20) * 2.5 * k;
+	if (cloth > 0.5) {
+		VERTEX.y += wave * k;
+	} else {
+		VERTEX.z += wave * k;
+		VERTEX.y -= UV.x * UV.x * 0.35 * (1.0 - 0.7 * storm);
+		NORMAL = normalize(vec3(-turn, 0.0, 1.0));
+	}
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = NORMAL;
+}
+void fragment() {
+	vec3 col = COLOR.rgb;
+	if (cloth < 0.5) { // chequers at the free end, a sun on red at the pole
+		vec2 g = floor(vec2(UV.x * 12.0, UV.y * 7.0));
+		float checks = mod(g.x + g.y, 2.0);
+		float disc = 1.0 - smoothstep(0.24, 0.25, length((UV - vec2(0.27, 0.5)) * vec2(1.71, 1.0)));
+		col = mix(mix(vec3(0.55, 0.035, 0.015), vec3(0.85, 0.42, 0.04), disc), mix(vec3(0.02), vec3(0.75, 0.70, 0.62), checks), step(0.5, UV.x));
+		col *= mix(0.75, 1.1, texture(mask, UV * 0.8).g);
+	}
+	ALBEDO = col;
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.1;
+	BACKLIGHT = col * 1.1;
+}
+"""
+const WATER := HEAD + COMMON + VERTEX + """
+uniform sampler2D bump : filter_linear_mipmap, repeat_enable;
+void fragment() {
+	vec2 a = texture(bump, wp.xz * 0.06 + TIME * vec2(0.010, 0.014)).rg;
+	vec2 b = texture(bump, wp.zx * 0.11 - TIME * vec2(0.013, 0.007)).rg;
+	vec2 s = (a + b - 1.0) * 0.16 * (1.0 + 2.0 * storm);
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(s.x, 1.0, s.y)), 0.0)).xyz);
+	float look = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	ALBEDO = vec3(0.02, 0.14, 0.13);
+	ROUGHNESS = 0.03;
+	SPECULAR = 0.8;
+	ALPHA = mix(0.92, 0.22, smoothstep(0.0, 0.75, look));
+}
+"""
+# The mirror image: every point is reflected below the water, then drawn back to where the line of sight meets the
+# surface. The picture is that of a planar reflection, but the depth is the water's: the shore and the car hide it.
+const MIRROR := HEAD + "render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never;" + COMMON + """
+varying float high;
+varying vec3 at;
+void vertex() {
+	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 eye = INV_VIEW_MATRIX[3].xyz;
+	high = p.y - water_y;
+	float below = max(high, 0.0) + 0.001;
+	p.x += sin(TIME * 2.1 + below * 2.3) * 0.05 * min(below, 2.0);
+	float up = max(eye.y - water_y, 0.05);
+	at = mix(eye, vec3(p.x, water_y - below, p.z), up / (up + below));
+	at.y = water_y + 0.02;
+	VERTEX = (VIEW_MATRIX * vec4(at, 1.0)).xyz;
+}
+void fragment() {
+	if (high < 0.0) discard;
+	float up = normalize(CAMERA_POSITION_WORLD - at).y;
+	ALBEDO = COLOR.rgb * (sun * 0.75 + 0.12);
+	ALPHA = mix(0.80, 0.12, smoothstep(0.0, 0.7, up));
+}
+"""
+# Banks of dust along the canyon's foot: soft sheets that turn to the camera and thin out before it reaches them.
+const DUST := HEAD + "render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never;" + COMMON + """
+varying float seen;
+void vertex() {
+	vec3 mid = MODEL_MATRIX[3].xyz;
+	vec3 eye = INV_VIEW_MATRIX[3].xyz;
+	vec3 to = mid - eye;
+	to.y = 0.0;
+	float d = length(to);
+	vec3 side = normalize(cross(to, vec3(0.0, 1.0, 0.0)));
+	seen = smoothstep(22.0, 60.0, d) * (1.0 - smoothstep(240.0, 420.0, d));
+	wp = mid;
+	VERTEX = (VIEW_MATRIX * vec4(mid + side * VERTEX.x + vec3(0.0, VERTEX.y, 0.0), 1.0)).xyz;
+}
+void fragment() {
+	float a = texture(mask, UV * vec2(0.45, 0.25) + vec2(TIME * 0.012 + wp.x * 0.13, wp.z * 0.17)).g;
+	float soft = smoothstep(0.0, 0.35, UV.x) * smoothstep(1.0, 0.65, UV.x) * smoothstep(0.0, 0.55, UV.y) * smoothstep(1.0, 0.75, UV.y);
+	ALBEDO = dust;
+	ALPHA = soft * smoothstep(0.32, 0.70, a) * seen * 0.55;
+}
+"""
+const HORIZON := HEAD + "render_mode unshaded, fog_disabled, cull_disabled;" + COMMON + VERTEX + """
+uniform vec3 haze : source_color = vec3(0.8, 0.62, 0.45);
+uniform float dim = 1.0;
+uniform float mist = 0.0;
+void fragment() {
+	vec3 n = normalize(wn);
+	float lit = 0.45 + 0.75 * max(dot(n, normalize(sun_dir)), 0.0);
+	float band = texture(mask, vec2(wp.y * 0.012, 0.61)).g;
+	vec3 col = COLOR.rgb * lit * mix(0.7, 1.35, band) * (0.08 + 0.92 * min(sun, vec3(1.0))); // dark at night
+	float far = smoothstep(1500.0, 4200.0, length(wp - CAMERA_POSITION_WORLD));
+	float h = clamp(wp.y / 330.0, 0.0, 1.0);
+	ALBEDO = mix(haze, col * dim, mix(mix(0.8, 0.36, far), 0.62, h) * (1.0 - mist));
+}
+"""
+# Grains carried past the camera in a sandstorm; as with the rain, each has its place in a box that repeats through the world.
+const GRAINS := HEAD + "render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never, fog_disabled;" + COMMON + """
+uniform vec3 streak;
+varying float seen;
+void vertex() {
+	vec3 box = vec3(30.0, 9.0, 30.0);
+	vec3 eye = INV_VIEW_MATRIX[3].xyz;
+	vec3 p = mod(MODEL_MATRIX[3].xyz + vec3(TIME * 17.0, sin(TIME + MODEL_MATRIX[3].z) * 0.3, TIME * 3.0) - eye, box) - box * 0.5;
+	vec3 side = normalize(cross(streak, p)) * 0.007;
+	seen = smoothstep(1.5, 5.0, length(p));
+	VERTEX = (VIEW_MATRIX * vec4(eye + p + streak * VERTEX.y + side * VERTEX.x * 2.0, 1.0)).xyz;
+}
+void fragment() {
+	ALBEDO = dust * 1.35;
+	ALPHA = 0.45 * seen;
+}
+"""
+
+# ---------------- Building ----------------
+func build(main: Node) -> void:
+	_main = main
+	var l := Data.line()
+	for i in l.size() / 4:
+		main._trk.append(Vector2(l[4 * i], l[4 * i + 1]))
+		main._trk_y.append(l[4 * i + 2])
+		_rail.append(l[4 * i + 3])
+	land = (load("res://assets/desert.glb") as PackedScene).instantiate()
+	add_child(land)
+	_materials()
+	_solid = StaticBody3D.new()
+	_solid.name = "Things"
+	_solid.add_to_group(&"solid") # car.gd: a hard crash
+	add_child(_solid)
+	_hd.resize(N * N)
+	for mi: MeshInstance3D in land.find_children("*", "MeshInstance3D", true, false):
+		var nm := str(mi.name)
+		if nm.begins_with("Lib_"):
+			_lib[nm.trim_prefix("Lib_")] = mi.mesh
+			mi.free()
+			continue
+		_dress(mi)
+		if nm.begins_with("Ground"):
+			for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				_hd[roundi((v.z + HALF) / CELL) * N + roundi((v.x + HALF) / CELL)] = v.y
+		elif nm.begins_with("Horizon"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			mi.create_trimesh_collision()
+			if nm.begins_with("Canyon"):
+				mi.get_child(0).add_to_group(&"rail") # reached from outside only: _rail holds the car on the road
+	_ground_collider()
+	_place_all()
+	_oasis()
+	_dust_banks()
+
+func _shaded(code: String, params := {}) -> Material:
+	if not Gfx.high():
+		var plain := StandardMaterial3D.new()
+		plain.vertex_color_use_as_albedo = true
+		plain.roughness = 0.95
+		plain.cull_mode = BaseMaterial3D.CULL_DISABLED if "cull_disabled" in code else BaseMaterial3D.CULL_BACK
+		if params.has("coat"):
+			plain.vertex_color_use_as_albedo = false
+			plain.albedo_color = params.coat.lerp(Color(0.33, 0.17, 0.09), 0.6)
+		return plain
+	return _own(code, params)
+
+func _own(code: String, params := {}) -> ShaderMaterial: # also on GFX LOW
+	var m := ShaderMaterial.new()
+	m.shader = Gfx._shader("desert" + str(code.hash()), code)
+	for t in ["rock", "sand"]:
+		m.set_shader_parameter(t + "_tex", load("res://assets/desert_%s.png" % t))
+	m.set_shader_parameter("mask", load("res://assets/desert_mask.png"))
+	m.set_shader_parameter("water_y", Data.WATER)
+	m.set_shader_parameter("pond", Vector4(Data.POND.position.x, Data.POND.position.y, Data.POND.end.x, Data.POND.end.y))
+	m.set_shader_parameter("canyon", CANYON)
+	m.set_shader_parameter("cliffs", Data.CLIFFS)
+	for k in params:
+		m.set_shader_parameter(k, params[k])
+	_lit.append(m)
+	return m
+
+func _materials() -> void:
+	_mats = {Sand = _shaded(SAND), Shoulder = _shaded(SAND), Cliff = _shaded(ROCK), Rock = _shaded(ROCK), Road = _own(ROAD), Plant = _shaded(PLANT),
+		Metal = _shaded(METAL), Flag = _shaded(FLAG), Cloth = _shaded(FLAG, {cloth = 1.0}), Horizon = _own(HORIZON)} # the road keeps its lines on GFX LOW
+	var rubber := StandardMaterial3D.new()
+	rubber.vertex_color_use_as_albedo = true
+	rubber.roughness = 0.85
+	_mats.Rubber = rubber
+	_main._ring_mat = _mats.Horizon # weather.gd and the day cycle keep its haze up to date
+
+func _dress(mi: MeshInstance3D) -> void:
+	mi.set_surface_override_material(0, _mats[mi.mesh.surface_get_material(0).resource_name])
+
+func _ground_collider() -> void:
+	var hs := HeightMapShape3D.new()
+	hs.map_width = N
+	hs.map_depth = N
+	hs.map_data = _hd
+	var cs := CollisionShape3D.new()
+	cs.shape = hs
+	cs.scale = Vector3(CELL, 1, CELL)
+	var body := StaticBody3D.new()
+	body.add_child(cs)
+	add_child(body)
+
+func _place_all() -> void:
+	var props := Data.props()
+	var spots := {}
+	for kind: String in props:
+		var at: Array[Transform3D] = []
+		var a: PackedFloat32Array = props[kind]
+		for i in a.size() / 5:
+			at.append(Transform3D(Basis(Vector3.UP, a[5 * i + 3]).scaled(Vector3.ONE * a[5 * i + 4]), Vector3(a[5 * i], a[5 * i + 1], a[5 * i + 2])))
+		spots[kind] = at
+		if kind.begins_with("Wreck"):
+			_wrecks(int(kind.right(1)), at)
+			continue
+		var k: Array = KINDS[kind]
+		match kind:
+			"Cactus":
+				_spread(_lib.Cactus, _mats.Plant, at, 0.0, CACTUS_NEAR, k[1])
+				_spread(_lib.CactusFar, _mats.Plant, at, CACTUS_NEAR, k[0], k[1])
+			"Flag":
+				_spread(_lib.Pole, _mats.Metal, at, 0.0, k[0], k[1])
+				_spread(_lib.Flag, _mats.Flag, at, 0.0, k[0], k[1])
+			"Tent":
+				_spread(_lib.TentPoles, _mats.Metal, at, 0.0, k[0], k[1])
+				_spread(_lib.Tent, _mats.Cloth, at, 0.0, k[0], k[1])
+			"Gate":
+				_spread(_lib.Gate, _mats.Metal, at, 0.0, k[0], k[1])
+				_spread(_lib.Sign, _mats.Metal, at, 0.0, k[0], k[1])
+				_gate(at[0])
+			_:
+				_spread(_lib[kind], _mats[_lib[kind].surface_get_material(0).resource_name], at, 0.0, k[0], k[1])
+		if k[2] is Vector2:
+			for t in at:
+				var c := CylinderShape3D.new()
+				c.radius = k[2].x * t.basis.get_scale().x
+				c.height = k[2].y * t.basis.get_scale().y
+				_block(c, Transform3D(Basis.IDENTITY, t.origin + Vector3.UP * c.height * 0.5))
+		elif k[2] is int:
+			var hull: PackedVector3Array = _lib[kind].create_convex_shape(true, true).points
+			for t in at:
+				if t.basis.get_scale().x < 0.45: # a stone the car drives over
+					continue
+				var c: Shape3D
+				if kind.begins_with("Butte"):
+					c = ConcavePolygonShape3D.new()
+					c.set_faces(Transform3D(t.basis, Vector3.ZERO) * (_lib[kind] as Mesh).get_faces())
+				else:
+					c = ConvexPolygonShape3D.new()
+					c.points = Transform3D(t.basis, Vector3.ZERO) * hull
+				_block(c, Transform3D(Basis.IDENTITY, t.origin))
+	for t: Transform3D in spots.Engine:
+		_hot(t * Vector3(0.62, 0.98, 0.5))
+
+func _block(shape: Shape3D, at: Transform3D) -> void:
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.transform = at
+	_solid.add_child(cs)
+
+# One MultiMesh per square of the map, so that what is behind the camera or far away costs nothing.
+func _spread(mesh: Mesh, mat: Material, at: Array[Transform3D], from: float, to: float, square: float) -> void:
+	var cells := {}
+	for t in at:
+		var c := Vector2i(floori(t.origin.x / square), floori(t.origin.z / square))
+		if not cells.has(c):
+			cells[c] = [] as Array[Transform3D]
+		cells[c].append(t)
+	for c in cells:
+		var mm: MultiMeshInstance3D = _main._mm(mesh, cells[c], false)
+		mm.material_override = mat
+		mm.visibility_range_begin = from
+		mm.visibility_range_end = to
+		if mesh.get_aabb().size.y < 1.0 or from > 0.0:
+			mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _gate(t: Transform3D) -> void:
+	for x in [-9.6, 9.6]:
+		var b := BoxShape3D.new()
+		b.size = Vector3(1.2, 8, 1.2)
+		_block(b, t * Transform3D(Basis.IDENTITY, Vector3(x, 4, 0)))
+	for side: float in [1.0, -1.0]:
+		var l := Label3D.new()
+		l.text = "DUST KINGS RALLY"
+		l.font = preload("res://scripts/look.gd").font()
+		l.font_size = 120
+		l.pixel_size = 0.0072
+		l.modulate = Color(0.93, 0.80, 0.58)
+		l.outline_size = 0
+		l.visibility_range_end = 350.0
+		l.transform = t * Transform3D(Basis(Vector3.UP, 0.0 if side > 0.0 else PI), Vector3(0, 6.8, 0.42 + side * 0.03))
+		add_child(l)
+
+# A soft light around hot metal: a quad, because full-screen glow crashed the phone's graphics chip (see main.gd).
+func _hot(at: Vector3) -> void:
+	for k: Array in [[1.5, Color(1.0, 0.32, 0.06, 0.55)], [0.55, Color(1.0, 0.7, 0.35, 0.7)]]:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.albedo_texture = _main._soft_tex(2.4)
+		m.albedo_color = k[1]
+		m.disable_fog = true
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * k[0]
+		q.material = m
+		var mi := MeshInstance3D.new()
+		mi.mesh = q
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 200.0
+		add_child(mi)
+
+# The game's own cars, left in the sun for forty years: rust, some chrome, flat on the sand. Baked into one mesh each.
+func _wrecks(which: int, at: Array[Transform3D]) -> void:
+	var car := (load("res://assets/%s.glb" % WRECKS[which]) as PackedScene).instantiate() as Node3D
+	var parts := {} # look -> SurfaceTool
+	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
+		var nm := str(mi.name)
+		if "Interior" in nm or "Caliper" in nm or "Lugs_FL" in nm or "Lugs_RR" in nm or nm.begins_with("Wheel_FL") or nm.begins_with("Wheel_RR"):
+			continue # two wheels are gone
+		var t := Transform3D.IDENTITY
+		var n: Node3D = mi
+		while n != car:
+			t = n.transform * t
+			n = n.get_parent()
+		for s in mi.mesh.get_surface_count():
+			var m := str(mi.mesh.surface_get_material(s).resource_name)
+			var look := "dark"
+			if "Chrome" in m or "Rim" in m or "Steel" in m or "Aluminum" in m:
+				look = "chrome"
+			elif ("Body" in nm or "Roof" in nm or "Mirror" in nm or "Sail" in nm or "Wing" in nm or "Spoiler" in nm) and not "Arch" in m and not "Frame" in m:
+				look = "body"
+			if not parts.has(look):
+				parts[look] = SurfaceTool.new()
+				parts[look].begin(Mesh.PRIMITIVE_TRIANGLES)
+			parts[look].append_from(mi.mesh, s, t)
+	car.free()
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.09, 0.065, 0.05)
+	dark.roughness = 0.9
+	var looks := {dark = dark, chrome = _shaded(METAL, {wreck = 1.0, polish = 0.95, coat = Color(0.6, 0.6, 0.6)}), body = _shaded(METAL, {wreck = 1.0, polish = 0.0, coat = PAINTS[which]})}
+	var mesh := ArrayMesh.new()
+	for look in parts:
+		parts[look].set_material(looks[look])
+		parts[look].commit(mesh)
+	for i in at.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.transform = at[i] * Transform3D(Basis.from_euler(Vector3(0.03 - 0.05 * i, 0, 0.07 if which == 1 else -0.06)), Vector3(0, -0.24, 0))
+		mi.visibility_range_end = 320.0
+		add_child(mi)
+		var b := BoxShape3D.new()
+		b.size = Vector3(2.0, 1.4, 4.7)
+		_block(b, mi.transform * Transform3D(Basis.IDENTITY, Vector3(0, 0.7, 0)))
+
+func _oasis() -> void:
+	var r := Data.POND
+	var water := MeshInstance3D.new()
+	var p := PlaneMesh.new()
+	p.size = r.size
+	water.mesh = p
+	water.position = Vector3(r.get_center().x, Data.WATER, r.get_center().y)
+	Gfx._textures()
+	water.material_override = _own(WATER, {bump = Gfx._bump})
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+	if not Gfx.high():
+		return
+	var mirror := _own(MIRROR)
+	mirror.render_priority = 1 # on top of the water
+	var props := Data.props()
+	for kind in ["Palm0", "Palm1", "Boulder0", "Boulder1", "Boulder2", "Boulder3"]:
+		var near: Array[Transform3D] = []
+		var a: PackedFloat32Array = props[kind]
+		for i in a.size() / 5:
+			if r.grow(25.0).has_point(Vector2(a[5 * i], a[5 * i + 2])):
+				near.append(Transform3D(Basis(Vector3.UP, a[5 * i + 3]).scaled(Vector3.ONE * a[5 * i + 4]), Vector3(a[5 * i], a[5 * i + 1], a[5 * i + 2])))
+		if near.is_empty():
+			continue
+		var mm: MultiMeshInstance3D = _main._mm(_lib[kind], near, false)
+		mm.material_override = mirror
+		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mm.custom_aabb = AABB(Vector3(r.position.x, Data.WATER - 1.0, r.position.y), Vector3(r.size.x, 2.0, r.size.y))
+		mm.visibility_range_end = 350.0
+
+func _dust_banks() -> void:
+	var at: Array[Transform3D] = []
+	for i in range(0, _rail.size(), 9):
+		if _rail[i] > 0.0 and _rail[i] < 11.5:
+			var side := 9.5 if i % 2 else -9.5
+			at.append(Transform3D(Basis.IDENTITY, _main_point(i, side)))
+	var q := QuadMesh.new()
+	q.size = Vector2(46, 15)
+	q.center_offset = Vector3(0, 6.0, 0)
+	var mm: MultiMeshInstance3D = _main._mm(q, at, false)
+	mm.material_override = _own(DUST)
+	mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mm.visible = Gfx.high()
+
+func _main_point(i: int, off: float) -> Vector3:
+	var f: Vector2 = _main._tangent(i)
+	return Vector3(_main._trk[i].x + f.y * off, _main._trk_y[i], _main._trk[i].y - f.x * off)
+
+# ---------------- Light ----------------
+func dress() -> void: # after the sky, the car and its dust are there
+	_main._day = 2.05 # the drive starts in a low afternoon sun: long shadows and bright rims
+	_main._env.fog_density = 0.00055
+	_main._env.fog_sky_affect = 0.05
+	_main._env.ambient_light_sky_contribution = 0.55 # the rest comes back from the sand, in the haze's colour (_process)
+	_main._env.ambient_light_energy = 1.1
+	_main.dust.color = Color(0.80, 0.50, 0.28)
+	_main.impact_dust.color = Color(0.78, 0.52, 0.34)
+	var q := QuadMesh.new()
+	var grains := _own(GRAINS)
+	q.material = grains
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var at: Array[Transform3D] = []
+	for i in 500:
+		at.append(Transform3D(Basis.IDENTITY, Vector3(rng.randf() * 30.0, rng.randf() * 9.0, rng.randf() * 30.0)))
+	var mm: MultiMeshInstance3D = _main._mm(q, at, false)
+	mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mm.custom_aabb = AABB(Vector3.ONE * -5000.0, Vector3.ONE * 10000.0) # the shader moves it to the camera
+	mm.visible = false
+	set_meta(&"grains", mm)
+
+func _process(delta: float) -> void: # after main.gd's day cycle, before weather.gd's rain, night and storm
+	if _main.weather == null:
+		return
+	var env: Environment = _main._env
+	var light: DirectionalLight3D = _main._sun
+	var clear: bool = _main.weather.mode == "CLEAR"
+	if clear:
+		var k := 0.5 - 0.5 * cos(_main._day)
+		env.fog_light_color = (HAZE[0] as Color).lerp(HAZE[1], k * k)
+	var storm := 1.0 if _main.weather.mode == "STORM" else 0.0
+	_storm = move_toward(_storm, storm, delta)
+	var grains: MultiMeshInstance3D = get_meta(&"grains")
+	grains.visible = storm > 0.0
+	env.ambient_light_color = env.fog_light_color
+	var haze := env.fog_light_color.srgb_to_linear()
+	var glow := light.light_color.srgb_to_linear() * light.light_energy
+	for m in _lit:
+		m.set_shader_parameter("dust", Vector3(haze.r, haze.g, haze.b) * (0.95 if clear else 0.8))
+		m.set_shader_parameter("sun", Vector3(glow.r, glow.g, glow.b))
+		m.set_shader_parameter("sun_dir", light.global_transform.basis.z)
+		m.set_shader_parameter("storm", _storm)
+	if clear:
+		_mats.Horizon.set_shader_parameter("haze", (SKY.horizon as Color).lerp(HAZE[1], 0.35))
+	(grains.multimesh.mesh as QuadMesh).material.set_shader_parameter("streak", (Vector3(17, 0, 3) - _main.car.linear_velocity) * 0.022)
+
+func _physics_process(_delta: float) -> void:
+	# Off the road the car can cross to another part of the lap: main.gd looks for the road near the last place only.
+	_scan = (_scan + 1) % 12
+	if _scan or _main.car == null:
+		return
+	var q := Vector2(_main.car.global_position.x, _main.car.global_position.z)
+	var best := INF
+	for i in range(0, _main._trk.size(), 5):
+		var d := q.distance_squared_to(_main._trk[i])
+		if d < best:
+			best = d
+			_main._hint = i
+
+# ---------------- Questions main.gd asks ----------------
+func ground(p: Vector3) -> float: # height of the land under p
+	var u := clampf((p.x + HALF) / CELL, 0.0, N - 1.001)
+	var v := clampf((p.z + HALF) / CELL, 0.0, N - 1.001)
+	var k := int(v) * N + int(u)
+	var f := fposmod(u, 1.0)
+	var g := fposmod(v, 1.0)
+	if f + g < 1.0:
+		return _hd[k] + (_hd[k + 1] - _hd[k]) * f + (_hd[k + N] - _hd[k]) * g
+	return _hd[k + N + 1] + (_hd[k + N] - _hd[k + N + 1]) * (1.0 - f) + (_hd[k + 1] - _hd[k + N + 1]) * (1.0 - g)
+
+func lost(p: Vector3) -> bool: # out of the map, or in deep water
+	return maxf(absf(p.x), absf(p.z)) > EDGE or (p.y < Data.WATER - 0.9 and Data.POND.has_point(Vector2(p.x, p.z)))
+
+func guard(p: Vector3) -> Array: # car.gd: [left, m from the centreline, m to the rail]. Only the canyon has one.
+	var near: Vector2 = _main._nearest(p)
+	var i := int(near.x) % _rail.size()
+	var j := (i + 1) % _rail.size()
+	var k := fposmod(near.x, 1.0)
+	var f: Vector2 = (_main._tangent(i) as Vector2).lerp(_main._tangent(j), k).normalized()
+	var rail := lerpf(_rail[i], _rail[j], k) if _rail[i] > 0.0 and _rail[j] > 0.0 else 0.0
+	# from outside, or up on the rock, it is not there
+	var held: bool = rail > 0.0 and absf(near.y) < rail + 2.0 and p.y < _main._trk_y[i] + 8.0
+	return [Vector3(f.y, 0.0, -f.x), near.y, rail if held else INF]

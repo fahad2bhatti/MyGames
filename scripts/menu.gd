@@ -21,6 +21,7 @@ const SHOTS := {
 	start = [Vector3(5.0, 0.85, 6.0), Vector3(0, 0.75, 0), 37.0, Vector2(-1.8, 0.15), 0.0],
 	menu = [Vector3(-4.7, 1.35, 6.4), Vector3(0, 0.6, 0), 35.0, Vector2(-1.3, -0.4), 0.0],
 	mp = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
+	free = [Vector3(5.2, 1.5, 5.6), Vector3(0, 0.6, 0), 37.0, Vector2(-1.5, -0.2), 0.0],
 	room = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	engine = [Vector3(-3.3, 2.5, 5.2), Vector3(0, 0.7, 0.4), 36.0, Vector2(-0.2, -0.3), 0.0],
 	engine_rear = [Vector3(-3.4, 2.8, 5.2), Vector3(0, 0.6, 0.4), 36.0, Vector2(-0.2, -0.3), PI], # engine behind the seats
@@ -33,7 +34,7 @@ const SHOTS := {
 const STILL := 1.0 # s after the last change; the reflections need a few frames
 const TABS := {engine = "ENGINE", brakes = "BRAKES", paint = "PAINT", spoiler = "SPOILER", rims = "RIMS", kit = "BODY KIT"}
 
-static var page := "start" # "start", "menu", "garage", "mp", "room" or "" (driving); static so it survives a scene reload
+static var page := "start" # "start", "menu", "free", "garage", "mp", "room" or "" (driving); static so it survives a scene reload
 static var mode := "story" # what DRIVE started: "story", "delivery", "net" or "" (free drive)
 
 var main: Node
@@ -46,10 +47,13 @@ var _loaded: Array # the car on show and its parts, so a tap in the garage does 
 var _awake := 0.0 # s the showroom is still drawn: nothing moves there most of the time, so the picture just stays
 var _start: Control
 var _menu: Control
+var _free: Control
 var _garage: Control
 var _start_btn: Button
 var _story_btn: Button
 var _free_btn: Button
+var _city_btn: Button
+var _desert_btn: Button
 var _delivery_btn: Button
 var _garage_btn: Button
 var _net_btn: Button
@@ -75,6 +79,7 @@ func setup(m: Node) -> void:
 	_build_stage()
 	_start = _build_start()
 	_menu = _build_menu()
+	_free = _build_free()
 	_garage = _build_garage()
 	add_child(net_menu)
 	net_menu.setup(self)
@@ -85,6 +90,7 @@ func open(p: String) -> void:
 	visible = p != ""
 	_start.visible = p == "start"
 	_menu.visible = p == "menu"
+	_free.visible = p == "free"
 	_garage.visible = p == "garage"
 	if p != "" and p != "room":
 		Room.drop()
@@ -108,6 +114,8 @@ func open(p: String) -> void:
 	_look_at(_tab_shot() if p == "garage" else p)
 	if p == "menu":
 		(_free_btn if _story_btn.disabled else _story_btn).grab_focus()
+	elif p == "free":
+		(_desert_btn if main.desert else _city_btn).grab_focus()
 	elif p == "garage":
 		_garage_next.grab_focus()
 	elif p == "start":
@@ -125,13 +133,13 @@ func _next_chapter() -> int:
 	return cfg.get_value("story", "next", 0)
 
 # Start a fresh run. The scene is only reloaded when the car or the map differs from what is already built.
-func _drive(what: String) -> void:
+func _drive(what: String, map := "open") -> void:
 	var reload: bool = what == "net" or mode == "net" or main.car.spec.name != Car.CARS[Car.pick()].name or main.car.tune != Tuning.of(Car.pick())
 	mode = what
 	var next := _next_chapter()
 	if what != "story" or next < Story.CHAPTERS.size():
-		var map_name: String = Story.CHAPTERS[next]["map"] if what == "story" else "open"
-		if (map_name == "open") != main.open_world:
+		var map_name: String = Story.CHAPTERS[next]["map"] if what == "story" else map
+		if map_name != main.map_name:
 			var cfg := ConfigFile.new()
 			cfg.set_value("map", "name", map_name)
 			cfg.save(Story.MAP_FILE)
@@ -151,7 +159,7 @@ func _back() -> void:
 		get_tree().quit()
 	elif page == "menu":
 		open("start")
-	elif page == "garage" or page == "mp":
+	elif page in ["garage", "mp", "free"]:
 		open("menu")
 	elif page == "room":
 		open("mp")
@@ -386,7 +394,7 @@ func _build_menu() -> Control:
 	left.add_child(_logo(25))
 	left.add_child(_gap())
 	var cards: Array[Button] = []
-	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, highway and mountain", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Upgrades, paint and parts", false, 48]]:
+	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, mountain or desert", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Upgrades, paint and parts", false, 48]]:
 		var c := _card(d[0], d[1], d[2])
 		c[0].custom_minimum_size.y = _px(d[3])
 		left.add_child(c[0])
@@ -402,7 +410,7 @@ func _build_menu() -> Control:
 	_net_btn = cards[3]
 	_garage_btn = cards[4]
 	_story_btn.pressed.connect(_drive.bind("story"))
-	_free_btn.pressed.connect(_drive.bind(""))
+	_free_btn.pressed.connect(open.bind("free"))
 	_delivery_btn.pressed.connect(_drive.bind("delivery"))
 	_net_btn.pressed.connect(open.bind("mp"))
 	_garage_btn.pressed.connect(open.bind("garage"))
@@ -413,6 +421,32 @@ func _build_menu() -> Control:
 	row.add_child(right)
 	_car_title(right, 26)
 	right.add_child(_picker()[0])
+	return s[0]
+
+# FREE DRIVE: which map.
+func _build_free() -> Control:
+	var s := _screen([[Vector2(0, 0.5), Vector2(0.6, 0.5), 0.88], [Vector2(0, 0), Vector2(0.4, 0.45), 0.9]])
+	var col := _stack(true, 10)
+	s[1].add_child(col)
+	col.add_child(_label("FREE DRIVE", 34))
+	col.add_child(_gap())
+	var cards: Array[Button] = []
+	for d: Array in [["CITY", "Streets, highway and mountain"], ["DESERT", "Dunes, canyon, salt lake, oasis"]]:
+		var c := _card(d[0], d[1], d[0] == "DESERT")
+		c[0].custom_minimum_size = Vector2(_px(300), _px(66))
+		c[0].size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		col.add_child(c[0])
+		cards.append(c[0])
+	_city_btn = cards[0]
+	_desert_btn = cards[1]
+	_city_btn.pressed.connect(_drive.bind(""))
+	_desert_btn.pressed.connect(_drive.bind("", "desert"))
+	col.add_child(_gap())
+	var back := _button("BACK", 17)
+	back.custom_minimum_size = Vector2(_px(120), _px(44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	back.pressed.connect(_back)
+	col.add_child(back)
 	return s[0]
 
 func _car_title(to: BoxContainer, size: float) -> void:

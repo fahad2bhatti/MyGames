@@ -42,6 +42,7 @@ func _start() -> void:
 	main.menu._start_btn.pressed.emit()
 	await get_tree().create_timer(0.4).timeout
 	main.menu._free_btn.pressed.emit()
+	main.menu._city_btn.pressed.emit()
 	for i in 4:
 		await get_tree().process_frame
 	main = get_tree().current_scene
