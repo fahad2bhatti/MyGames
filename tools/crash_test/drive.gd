@@ -1,7 +1,9 @@
 extends Node
 # Drives by itself to find the crash on the phone. Only in the test app, never in the game.
-# user://variant.txt holds words: no* switches a suspect off, s_* asks for much more of it, only=city|valley picks the road,
-# loop=190-215 drives only those points of it again and again, hide=Traffic,Houses,Props,Streets,Lamplight,ui,sky hides parts of the city.
+# user://variant.txt holds words: no* switches a suspect off, s_* asks for much more of it (s_tris=4), only=city|valley picks the road,
+# plain: no game at all, only the engine's own balls; map=north|desert another map (its whole road), loop=190-215 drives only those points of it again and again,
+# hide=Traffic,Houses,Props,Streets,Lamplight,ui,sky,car hides parts of the map by name (all of them: hide=map),
+# hide=Decal,CPUParticles3D,... all nodes of a kind.
 var words: PackedStringArray
 var main: Node
 var car: RigidBody3D
@@ -15,6 +17,7 @@ var puts := 0
 var frames := 0
 var extra: Array[MultiMesh] = []
 var began := 0
+var made: Array = [] # pipelines built so far: canvas, mesh, surface, draw, specialization
 
 class Lines extends Control: # new lines and shapes every frame, as the little map does
 	func _process(_d: float) -> void:
@@ -39,11 +42,14 @@ func _ready() -> void:
 func _start() -> void:
 	car = null
 	await get_tree().create_timer(1.0).timeout
+	if words.has("plain"):
+		_plain()
+		return
 	main = get_tree().current_scene
 	main.menu._start_btn.pressed.emit()
 	await get_tree().create_timer(0.4).timeout
 	main.menu._free_btn.pressed.emit()
-	main.menu._city_btn.pressed.emit()
+	{"north": main.menu._north_btn, "desert": main.menu._desert_btn}.get(_word("map="), main.menu._city_btn).pressed.emit()
 	for i in 4:
 		await get_tree().process_frame
 	main = get_tree().current_scene
@@ -51,6 +57,10 @@ func _start() -> void:
 	leg = -1
 	car = main.car
 	_next_leg()
+	if words.has("list"): # what is left to draw besides the map
+		for n in main.find_children("*", "VisualInstance3D", true, false):
+			if n.is_visible_in_tree() and not (main.own if main.own else main.city).is_ancestor_of(n):
+				print("GPUTEST draws ", main.get_path_to(n), " ", n.get_class())
 	print("GPUTEST driving after %.1f s, roam %s" % [(Time.get_ticks_msec() - began) / 1000.0, main.roam])
 	if words.has("s_reload"):
 		await get_tree().create_timer(12.0).timeout
@@ -60,8 +70,59 @@ func _start() -> void:
 		await get_tree().process_frame
 		_start()
 
+# Nothing of the game: the engine's own balls, sun, sky and shadow at about the same load. If this faults too, it is not our game.
+func _plain() -> void:
+	get_tree().current_scene.free()
+	var world := Node3D.new()
+	get_tree().root.add_child(world)
+	get_tree().current_scene = world
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_SKY
+	env.environment.sky = Sky.new()
+	env.environment.sky.sky_material = ProceduralSkyMaterial.new()
+	world.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.9, 0.6, 0.0)
+	sun.shadow_enabled = not words.has("noshadow")
+	world.add_child(sun)
+	var cam := Camera3D.new()
+	cam.position = Vector3(0, 6, 22)
+	cam.rotation.x = -0.2
+	world.add_child(cam)
+	get_tree().root.msaa_3d = Viewport.MSAA_2X
+	get_tree().root.disable_3d = false # the menu had switched it off
+	for i in 150:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color.from_hsv(i / 150.0, 0.6, 0.8)
+		mat.roughness = (i % 10) / 10.0
+		var ball := MeshInstance3D.new()
+		ball.mesh = SphereMesh.new()
+		(ball.mesh as SphereMesh).radial_segments = 32
+		(ball.mesh as SphereMesh).rings = 16
+		ball.material_override = mat
+		ball.position = Vector3((i % 15 - 7) * 2.0, 0.0, -(i / 15) * 3.0)
+		world.add_child(ball)
+	print("GPUTEST plain scene")
+
 func _apply() -> void:
 	extra.clear()
+	if _word("s_tris="): # so many sheets of 320,000 small triangles before the camera: fills the chip's memory for geometry
+		var sheet := PlaneMesh.new()
+		sheet.size = Vector2(60, 28)
+		sheet.subdivide_width = 399
+		sheet.subdivide_depth = 399
+		sheet.orientation = PlaneMesh.FACE_Z
+		var mat := StandardMaterial3D.new()
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color = Color(0.5, 0.6, 0.7)
+		sheet.material = mat
+		for i in int(_word("s_tris=")):
+			var mi := MeshInstance3D.new()
+			mi.mesh = sheet
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.position = Vector3(0, 0, -30.0 - i * 0.2)
+			get_viewport().get_camera_3d().add_child(mi)
 	for w in words:
 		match w:
 			"noshadow":
@@ -102,19 +163,31 @@ func _apply() -> void:
 					extra.append(null)
 					q.set_meta("follow", true)
 
+func _word(start: String) -> String:
+	for w in words:
+		if w.begins_with(start):
+			return w.trim_prefix(start)
+	return ""
+
 func _next_leg() -> void:
 	leg += 1
 	var where := "city" if leg % 2 == 0 else "valley"
-	for w in words:
-		if w.begins_with("only="):
-			where = w.trim_prefix("only=")
-	way = _city() if where == "city" else PackedVector2Array(main._trk)
+	if _word("only="):
+		where = _word("only=")
+	if main.own: # its road, on the left lane
+		where = _word("map=")
+		way = PackedVector2Array()
+		for i in main._trk.size() - (8 if main.north else 0): # the last points are the gate to the next map
+			var p: Vector3 = main.north.on(i, -minf(main.north._half[i] * 0.5, 5.0), 0.0) if main.north else main._guard_point(i, -2.4)
+			way.append(Vector2(p.x, p.z))
+	else:
+		way = _city() if where == "city" else PackedVector2Array(main._trk)
 	for w in words:
 		if w.begins_with("loop="):
 			var ends := w.trim_prefix("loop=").split("-")
 			way = way.slice(int(ends[0]), int(ends[1]))
 	at = 0
-	_put(2, 0.0)
+	_put(main.north.START if main.north else 2, 0.0)
 	print("GPUTEST leg %d %s, %d points" % [leg, where, way.size()])
 
 func _city() -> PackedVector2Array: # the lap of tests/city_test.gd
@@ -149,6 +222,12 @@ func _city() -> PackedVector2Array: # the lap of tests/city_test.gd
 
 func _put(i: int, v: float) -> void:
 	i = mini(i, way.size() - 3)
+	if main.own:
+		main._put_car(i + int(_word("loop=").get_slice("-", 0)), 0.0, 0.0, v)
+		at = i
+		still = 0.0
+		puts += 1
+		return
 	var p := way[i]
 	var top := Vector3(p.x, 300.0, p.y)
 	var q := PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 600.0)
@@ -182,7 +261,7 @@ func _physics_process(delta: float) -> void:
 	var to := Vector3(way[aim].x - p.x, 0, way[aim].y - p.y)
 	var turn := car.global_basis.z.signed_angle_to(to, Vector3.UP)
 	car.steer_override = clampf(atan(6.2 * sin(turn) / to.length()) / car.steer_lock, -1.0, 1.0)
-	var vmax := 32.0
+	var vmax := 60.0 if main.own else 32.0
 	var j := at + 1
 	d = 0.0
 	while j < way.size() - 3 and d < v * v / 14.0 + 30.0:
@@ -202,8 +281,16 @@ func _hide(parts: PackedStringArray) -> void: # every frame: the game may show t
 					c.visible = false
 		elif part == "sky":
 			main._env.background_mode = Environment.BG_COLOR
+		elif part == "car":
+			car.visible = false
+		elif part in ["CPUParticles3D", "MultiMeshInstance3D", "Decal", "MeshInstance3D", "Label3D", "SpotLight3D", "OmniLight3D"]: # all of one kind
+			if frames % 60 == 1:
+				for n in main.find_children("*", part, true, false):
+					n.layers = 0 if n is not Decal and n is not Light3D else n.layers
+					n.visible = false
 		else:
-			var n := main.city.get_node_or_null(part) as Node3D
+			var land: Node3D = main.own if main.own else main.city
+			var n := land if part == "map" else land.get_node_or_null(part) as Node3D
 			if n:
 				n.visible = false
 			elif frames % 600 == 0:
@@ -212,6 +299,10 @@ func _hide(parts: PackedStringArray) -> void: # every frame: the game may show t
 func _process(delta: float) -> void:
 	secs += delta
 	frames += 1
+	var built := range(Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION + 1).map(func(k): return int(Performance.get_monitor(k)))
+	if built != made: # until the last kind is ready the thing is drawn with the engine's ubershader
+		print("GPUTEST shaders frame %d, point %d, %s" % [frames, at, built])
+		made = built
 	if not words.has("auto"):
 		if secs - said >= 2.0:
 			said = secs
@@ -223,6 +314,8 @@ func _process(delta: float) -> void:
 						sky = str(c.mode)
 				print("GPUTEST by hand t %.0f s, %d FPS, at %s, %.0f km/h, weather %s, car %s, paused %s, in menu %s, video %.0f MB" % [(Time.get_ticks_msec() - began) / 1000.0, Engine.get_frames_per_second(), m.car.global_position.snappedf(1.0), m.car.linear_velocity.length() * 3.6, sky, m.car.spec.name if "spec" in m.car else "?", get_tree().paused, m.menu != null and is_instance_valid(m.menu), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0])
 		return
+	if words.has("plain") and get_viewport().get_camera_3d() and not main:
+		get_viewport().get_camera_3d().position.x = 5.0 * sin(secs)
 	if car and is_instance_valid(car):
 		main._fps_t = 0.0 # the game must not change its picture by itself: that would switch the shadow on or off
 		main._sun.shadow_enabled = not words.has("noshadow")
@@ -246,4 +339,7 @@ func _process(delta: float) -> void:
 					extra[n].set_instance_transform((frames * 7 + k) % 300, Transform3D(Basis().scaled(Vector3.ONE * 0.1), o + Vector3(k * 0.1 - 3.0, 0, n * 0.2 - 4.0)))
 	if secs - said >= 5.0:
 		said = secs
-		print(("GPUTEST t %.0f s, %d FPS, frame %d, at %s, leg %d point %d, put back %d times, video %.0f MB, shadow " + str(is_instance_valid(main) and main._sun.shadow_enabled) + ", picture %.2f") % [(Time.get_ticks_msec() - began) / 1000.0, Engine.get_frames_per_second(), frames, car.global_position.snappedf(1.0) if car and is_instance_valid(car) else Vector3.ZERO, leg, at, puts, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0, get_viewport().scaling_3d_scale])
+		if words.has("plain"):
+			print("GPUTEST t %.0f s, plain, %d FPS, triangles %d k" % [(Time.get_ticks_msec() - began) / 1000.0, Engine.get_frames_per_second(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000])
+			return
+		print(("GPUTEST t %.0f s, %s, %d FPS, frame %d, at %s, leg %d point %d, put back %d times, video %.0f MB, triangles %d k in %d draws, shadow " + str(is_instance_valid(main) and main._sun.shadow_enabled) + ", picture %.2f") % [(Time.get_ticks_msec() - began) / 1000.0, main.map_name if is_instance_valid(main) and "map_name" in main else "?", Engine.get_frames_per_second(), frames, car.global_position.snappedf(1.0) if car and is_instance_valid(car) else Vector3.ZERO, leg, at, puts, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), get_viewport().scaling_3d_scale])
