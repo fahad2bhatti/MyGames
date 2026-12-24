@@ -64,6 +64,11 @@ func _run() -> void:
 				"%s: %s, headlights %s" % [map_name, want, "on" if lit else "off"])
 			_check(w._halos.size() == 2 and w._halos.all(func(h: Node3D) -> bool: return h.visible == (want != "CLEAR") and h.position.z > 1.0), "%s: %s, glow on the player's two headlights" % [map_name, want])
 			_check(w._roads.all(func(r: Array) -> bool: return not r[0] is ShaderMaterial or (r[0].get_shader_parameter("wet") == 1.0) == (want == "RAIN")), "%s: %s, road wet only in the rain" % [map_name, want])
+			main.car.linear_velocity = main.car.global_basis.z * 20.0
+			for i in 3:
+				await physics_frame
+				await process_frame
+			_check(w._spray.size() == 2 and w._spray.all(func(p: CPUParticles3D) -> bool: return p.emitting == (want == "RAIN")), "%s: %s, spray behind the wheels only in the rain" % [map_name, want])
 			_check((_look() == clear) == (want == "CLEAR") and (absf(main._sun.light_energy - sun) < 0.02) == (want == "CLEAR"), "%s: %s sky, fog and road" % [map_name, want])
 		if map_name == "open":
 			w.next()

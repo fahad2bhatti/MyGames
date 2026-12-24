@@ -45,6 +45,7 @@ var _halos: Array[MeshInstance3D] = [] # none on the F1, which has no headlights
 var _roads := []      # [material, dry values]
 var _clear := {}      # what main.gd built, to go back to
 var _fallen := 0.0
+var _spray: Array[CPUParticles3D] = [] # one behind each rear wheel
 var _paint: BaseMaterial3D
 
 func _ready() -> void:
@@ -63,6 +64,7 @@ func _ready() -> void:
 			elif m is BaseMaterial3D:
 				_roads.append([m, m.roughness, 0.0])
 	_build_rain()
+	_build_spray()
 	_lamp = SpotLight3D.new()
 	_lamp.position = Vector3(0, 0.8, 2.6)
 	_lamp.rotation = Vector3(deg_to_rad(-1.5), PI, 0)
@@ -111,6 +113,8 @@ func apply(to: String) -> void:
 	if _paint:
 		_paint.albedo_color = Color(0.88, 0.88, 0.78) * (0.3 if mode == "NIGHT" else 1.0)
 	_rain.visible = wet
+	for p in _spray:
+		p.emitting = false
 	_main.sfx.rain = 1.0 if wet else 0.0
 	_lamp.visible = mode != "CLEAR"
 	for h in _halos:
@@ -128,6 +132,15 @@ func _process(delta: float) -> void: # runs after main.gd's, which sets the clea
 	if _main._ring_mat:
 		_main._ring_mat.set_shader_parameter("haze", look.haze)
 	_rain.visible = mode == "RAIN" and not (_main.city and _main.city.in_tunnel(_main.car.global_position))
+	var v: Vector3 = _main.car.linear_velocity
+	for i in _spray.size():
+		var w: VehicleWheel3D = _main.car.rear_wheels[i]
+		_spray[i].emitting = _rain.visible and v.length() > 10.0 and w.is_in_contact() and not _main._on_dirt(w)
+		if _spray[i].emitting:
+			_spray[i].global_position = w.get_contact_point() + Vector3.UP * 0.2
+			_spray[i].direction = v.normalized() + Vector3.UP * 0.12
+			_spray[i].initial_velocity_min = v.length() * 0.55 # drags along behind the car
+			_spray[i].initial_velocity_max = v.length() * 0.8
 	if _rain.visible:
 		_fallen = fmod(_fallen + RAIN_FALL * delta, RAIN_BOX.y)
 		var m: ShaderMaterial = _rain.multimesh.mesh.material
@@ -161,6 +174,15 @@ func _build_halos() -> void:
 		h.position = Vector3(box.get_center().x + side * box.size.x * 0.38, box.get_center().y, box.end.z + 0.05)
 		body.add_child(h)
 		_halos.append(h)
+
+func _build_spray() -> void: # water thrown up by the rear tyres
+	for i in _main.car.rear_wheels.size():
+		var p: CPUParticles3D = _main._puffs(24, 0.5, 0.5, 3.0, 0.16)
+		p.color = Color(0.72, 0.77, 0.83)
+		p.spread = 9.0
+		p.emission_sphere_radius = 0.15
+		p.gravity = Vector3(0, -3.0, 0)
+		_spray.append(p)
 
 func _build_rain() -> void:
 	var sh := Shader.new()
