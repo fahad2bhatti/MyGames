@@ -19,7 +19,13 @@ while [ $((SECONDS - T0)) -lt $((limit - 15)) ]; do
 	while [ $((SECONDS - T0)) -lt $limit ]; do
 		sleep 2
 		now=$(a shell pidof $P 2>/dev/null | tr -d '\r')
-		if [ "$now" != "$pid" ]; then
+		if [ "$now" != "$pid" ]; then # the cable or the adb server may only have hiccuped: ask again, and go on listening
+			sleep 4; timeout 30 adb -s $D wait-for-device
+			if [ "$(a shell pidof $P 2>/dev/null | tr -d '\r')" = "$pid" ]; then
+				kill $L 2>/dev/null; wait $L 2>/dev/null; adb -s $D logcat -v time --pid=$pid -T 1 >> $log 2>/dev/null & L=$!
+				continue
+			fi
+			a logcat -d -v time --pid=$pid >> $log 2>/dev/null
 			timeout 8 adb -s $D get-state > /dev/null 2>&1 || { end="phone gone"; break; }
 			end=$(grep -qE 'DEVICE_LOST|device was lost' $log && echo "GPU FAULT" || echo "ended"); break
 		fi
@@ -30,6 +36,7 @@ while [ $((SECONDS - T0)) -lt $((limit - 15)) ]; do
 	if [ "$end" = "still alive" ] && ! a logcat -d -v brief --pid=$pid -t "$(a shell "date -d @\$((\$(date +%s) - 20)) '+%m-%d %H:%M:%S.000'" | tr -d '\r')" | grep -q 'GPUTEST t'; then end="FROZEN"; fi
 	last=$(grep -oE "GPUTEST t [0-9]+ s, [0-9]+ FPS.*" $log | tail -1)
 	echo "$(date +%H:%M) $label [$words] run $n: $end after $((SECONDS - start)) s | $last" | tee -a $S/logs/runs.txt
+	[ "$end" = "GPU FAULT" ] && [ ! -s $S/logs/kernel_$label.txt ] && bash "$(dirname "$0")/kernel.sh" $label
 	case "$end" in "still alive"|"phone gone"|"ended") break;; esac
 done
 a shell am force-stop $P
