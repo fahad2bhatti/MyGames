@@ -260,6 +260,7 @@ uniform vec3 gnd_col : source_color = vec3(0.45, 0.49, 0.50);
 uniform sampler2D clouds : filter_linear_mipmap, repeat_enable;
 uniform float cover = 0.5;
 uniform vec3 cloud_col : source_color = vec3(0.987, 0.991, 1.0);
+uniform float gleam = 0.0; // a bright band only reflections see: car paint shines under a dull sky; too high up for the road to mirror
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
@@ -279,6 +280,9 @@ void sky() {
 		vec3 ccol = cloud_col * mix(0.82, 1.0, smoothstep(cover, cover + 0.4, n));
 		ccol += LIGHT0_COLOR * pow(sd, 8.0) * 0.35;
 		col = mix(col, ccol, c * 0.9);
+	}
+	if (AT_CUBEMAP_PASS) {
+		col += gleam * smoothstep(0.4, 0.5, h) * (1.0 - smoothstep(0.65, 0.8, h));
 	}
 	COLOR = col;
 }

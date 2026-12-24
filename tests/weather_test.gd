@@ -26,10 +26,13 @@ func _load(map_name: String) -> void:
 
 func _look() -> Array:
 	var w: Node = main.weather
-	return [main._env.fog_density, main._env.fog_sky_affect, w._sky.get_shader_parameter("top_col"), w._roads.map(func(r: Array) -> Variant:
+	return [w._sky.get_shader_parameter("gleam"), main._env.fog_density, main._env.fog_sky_affect, w._sky.get_shader_parameter("top_col"), w._roads.map(func(r: Array) -> Variant:
 		return r[0].get_shader_parameter("rough_lo") if r[0] is ShaderMaterial else r[0].roughness)]
 
 func _run() -> void:
+	var car_script: GDScript = load("res://scripts/car.gd")
+	var picked: int = car_script.pick()
+	car_script.set_pick(3) # has headlights, the F1 has none
 	for map_name in ["open", "circuit"]:
 		await _load(map_name)
 		var w: Node = main.weather
@@ -59,6 +62,8 @@ func _run() -> void:
 			cfg.load(w.FILE)
 			_check(w.mode == want and button.text.ends_with(want) and cfg.get_value("weather", "name") == want and lit == (want != "CLEAR") and w._rain.visible == (want == "RAIN") and (main.sfx.rain > 0.0) == (want == "RAIN"),
 				"%s: %s, headlights %s" % [map_name, want, "on" if lit else "off"])
+			_check(w._halos.size() == 2 and w._halos.all(func(h: Node3D) -> bool: return h.visible == (want != "CLEAR") and h.position.z > 1.0), "%s: %s, glow on the player's two headlights" % [map_name, want])
+			_check(w._roads.all(func(r: Array) -> bool: return not r[0] is ShaderMaterial or (r[0].get_shader_parameter("wet") == 1.0) == (want == "RAIN")), "%s: %s, road wet only in the rain" % [map_name, want])
 			_check((_look() == clear) == (want == "CLEAR") and (absf(main._sun.light_energy - sun) < 0.02) == (want == "CLEAR"), "%s: %s sky, fog and road" % [map_name, want])
 		if map_name == "open":
 			w.next()
@@ -68,5 +73,6 @@ func _run() -> void:
 			_check(main.weather.mode == "RAIN" and main.weather._rain.visible, "remembered after a restart")
 			main.free()
 			DirAccess.remove_absolute("user://weather.cfg")
+	car_script.set_pick(picked)
 	print("PASS" if ok else "FAIL")
 	quit()

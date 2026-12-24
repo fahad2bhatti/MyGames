@@ -203,6 +203,7 @@ uniform float rough_hi = 0.95;
 uniform float bump_amt = 0.2;
 uniform float tri = 0.0;
 uniform float tint = 0.0; // 1: base times the vertex colour
+uniform float wet = 0.0; // rain: darker, with pools that mirror the sky
 varying vec3 wp;
 varying vec3 wn;
 
@@ -234,6 +235,22 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = mix(rough_lo, rough_hi, d.b);
 	vec2 b = (bb - 0.5) * 2.0 * bump_amt * near;
+	if (wet > 0.0) {
+		float pool = wet * smoothstep(0.46, 0.62, texture(detail, wp.xz * 0.04).r * 0.7 + big.g * 0.3);
+		ALBEDO *= mix(1.0, mix(0.6, 0.4, pool), wet);
+		ROUGHNESS = mix(ROUGHNESS, 0.05, pool);
+		SPECULAR = mix(0.5, 0.75, pool);
+		b *= mix(0.5, 0.1, pool);
+		float close = 1.0 - smoothstep(8.0, 25.0, length(wp - CAMERA_POSITION_WORLD));
+		if (close > 0.0) { // rings where drops land
+			vec2 cell = mod(floor(wp.xz * 3.0), 64.0);
+			vec2 rnd = fract(sin(vec2(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.14)))) * 437.58);
+			vec2 off = fract(wp.xz * 3.0) - 0.3 - 0.4 * rnd;
+			float age = fract(TIME * 1.6 + rnd.x);
+			float dist = length(off);
+			b += off / max(dist, 0.001) * smoothstep(0.07, 0.0, abs(dist - age * 0.3)) * (1.0 - age) * 0.35 * close * wet;
+		}
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x, b.y * tri, b.y)), 0.0)).xyz);
 }
 """

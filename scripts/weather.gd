@@ -6,8 +6,8 @@ extends Node3D
 const FILE := "user://weather.cfg"
 const NAMES := ["CLEAR", "RAIN", "FOG", "NIGHT"]
 const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: distant mountains darker / hidden in the haze
-	"RAIN": {top = Color(0.30, 0.34, 0.39), horizon = Color(0.50, 0.54, 0.58), cloud = Color(0.46, 0.49, 0.53), cover = 0.12,
-		sun = 0.45, sun_col = Color(0.80, 0.87, 0.95), haze = Color(0.47, 0.51, 0.55), fog = 0.0035, dim = 0.7, mist = 0.55},
+	"RAIN": {top = Color(0.24, 0.28, 0.33), horizon = Color(0.47, 0.51, 0.55), cloud = Color(0.42, 0.45, 0.49), cover = 0.3, gleam = 1.1,
+		sun = 0.35, sun_col = Color(0.80, 0.87, 0.95), haze = Color(0.45, 0.49, 0.53), fog = 0.0045, dim = 0.7, mist = 0.55},
 	"FOG": {top = Color(0.66, 0.70, 0.74), horizon = Color(0.72, 0.75, 0.78), cloud = Color(0.70, 0.73, 0.76), cover = 0.1,
 		sun = 0.4, sun_col = Color(1.0, 0.97, 0.92), haze = Color(0.70, 0.73, 0.76), fog = 0.013, dim = 1.0, mist = 1.0},
 	"NIGHT": {top = Color(0.09, 0.13, 0.25), horizon = Color(0.20, 0.26, 0.38), cloud = Color(0.24, 0.29, 0.40), cover = 0.5,
@@ -41,6 +41,7 @@ var _main: Node
 var _sky: ShaderMaterial
 var _rain: MultiMeshInstance3D
 var _lamp: SpotLight3D
+var _halos: Array[MeshInstance3D] = [] # none on the F1, which has no headlights
 var _roads := []      # [material, dry values]
 var _clear := {}      # what main.gd built, to go back to
 var _fallen := 0.0
@@ -71,6 +72,7 @@ func _ready() -> void:
 	_lamp.spot_angle = 40.0
 	_lamp.spot_attenuation = 0.75
 	_main.car.add_child(_lamp)
+	_build_halos()
 	var cfg := ConfigFile.new()
 	cfg.load(FILE)
 	var saved: String = cfg.get_value("weather", "name", "CLEAR")
@@ -86,7 +88,7 @@ func apply(to: String) -> void:
 	mode = to
 	var look: Dictionary = LOOK.get(mode, {})
 	var wet := mode == "RAIN"
-	for k: Array in [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "horizon"], ["cloud_col", "cloud"], ["cover", "cover"]]:
+	for k: Array in [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "horizon"], ["cloud_col", "cloud"], ["cover", "cover"], ["gleam", "gleam"]]:
 		_sky.set_shader_parameter(k[0], look.get(k[1])) # null = the shader's own value
 	var env: Environment = _main._env
 	env.fog_density = look.get("fog", _clear.fog)
@@ -101,8 +103,9 @@ func apply(to: String) -> void:
 		_main._ring_mat.set_shader_parameter("mist", look.get("mist", 0.0))
 	for r: Array in _roads:
 		if r[0] is ShaderMaterial:
-			r[0].set_shader_parameter("rough_lo", 0.12 if wet else r[1])
-			r[0].set_shader_parameter("rough_hi", 0.5 if wet else r[2])
+			r[0].set_shader_parameter("rough_lo", 0.2 if wet else r[1])
+			r[0].set_shader_parameter("rough_hi", 0.45 if wet else r[2])
+			r[0].set_shader_parameter("wet", 1.0 if wet else 0.0)
 		else:
 			r[0].roughness = 0.3 if wet else r[1]
 	if _paint:
@@ -110,6 +113,8 @@ func apply(to: String) -> void:
 	_rain.visible = wet
 	_main.sfx.rain = 1.0 if wet else 0.0
 	_lamp.visible = mode != "CLEAR"
+	for h in _halos:
+		h.visible = _lamp.visible
 	get_tree().call_group(&"headlights", &"set_headlights", _lamp.visible)
 
 func _process(delta: float) -> void: # runs after main.gd's, which sets the clear-day sun every frame
@@ -129,6 +134,34 @@ func _process(delta: float) -> void: # runs after main.gd's, which sets the clea
 		m.set_shader_parameter("fallen", _fallen)
 		m.set_shader_parameter("streak", (Vector3.DOWN * RAIN_FALL - _main.car.linear_velocity) * 0.03)
 
+# Soft light around the player's headlights: quads, because full-screen glow crashed the phone's GPU (see main.gd).
+func _build_halos() -> void:
+	var body: Node3D = _main.car.body
+	var box := AABB()
+	for mi: MeshInstance3D in body.find_children("*Headlight*", "MeshInstance3D", true, false):
+		var b := body.global_transform.affine_inverse() * mi.global_transform * mi.get_aabb()
+		box = b if box.size == Vector3.ZERO else box.merge(b)
+	if box.size == Vector3.ZERO:
+		return
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.albedo_texture = _main._soft_tex(4.0)
+	m.albedo_color = Color(1.0, 0.95, 0.82)
+	m.disable_fog = true
+	var q := QuadMesh.new()
+	q.size = Vector2(1.1, 1.1)
+	q.material = m
+	for side: float in [-1.0, 1.0]:
+		var h := MeshInstance3D.new()
+		h.mesh = q
+		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		h.position = Vector3(box.get_center().x + side * box.size.x * 0.38, box.get_center().y, box.end.z + 0.05)
+		body.add_child(h)
+		_halos.append(h)
+
 func _build_rain() -> void:
 	var sh := Shader.new()
 	sh.code = RAIN_SHADER
@@ -140,7 +173,7 @@ func _build_rain() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9
 	var drops: Array[Transform3D] = []
-	for i in 700:
+	for i in 1200:
 		drops.append(Transform3D(Basis.IDENTITY, Vector3(rng.randf(), rng.randf(), rng.randf()) * RAIN_BOX))
 	_rain = _main._mm(q, drops, false)
 	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
