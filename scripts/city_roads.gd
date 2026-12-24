@@ -249,6 +249,10 @@ func _asphalt() -> void:
 	var g := geo("Road", gate)
 	g.tag = Vector2.ZERO
 	g.flat(Rect2(gate.x - half, gate.y + Plan.KINDS.S.half, half * 2.0, area().end.y - gate.y - Plan.KINDS.S.half), 0.0)
+	var top := area().position.y
+	g = geo("Road", Plan.node(Plan.NORTH))
+	g.tag = Vector2.ZERO
+	g.flat(Rect2(Plan.node(Plan.NORTH).x - half, top, half * 2.0, Plan.ROWS[0] - Plan.KINDS.S.half - top), 0.0)
 
 func _strip(g: Geo, s: Plan.Street, u0: float, u1: float, v0: float, v1: float) -> void:
 	g.quad(up(s.at(u0, v0)), up(s.at(u0, v1)), up(s.at(u1, v1)), up(s.at(u1, v0)), Vector3.UP, Vector2(v0, u0), Vector2(v1, u0), Vector2(v1, u1), Vector2(v0, u1))
@@ -273,11 +277,12 @@ func _kerbs() -> void:
 	var curb := body("CurbBlocks")
 	for b in Plan.blocks():
 		_path(curb, func(inset: float) -> PackedVector2Array: return Plan.outline(b, inset))
-	# Outside the last streets: a footpath and the ground of one row of houses, open at the gate.
+	# Outside the last streets: a footpath and the ground of one row of houses, open at the two gates.
 	var a := area().grow(-Plan.KINDS.S.walk)
 	var out: float = Plan.KINDS.S.walk + 17.0
 	var gate := Plan.node(Plan.GATE).x
-	for r: Rect2 in [Rect2(a.position - Vector2(out, out), Vector2(a.size.x + out * 2.0, out)),
+	var north := Plan.node(Plan.NORTH).x
+	for r: Rect2 in [Rect2(a.position.x - out, a.position.y - out, north - 11.0 - a.position.x + out, out), Rect2(north + 11.0, a.position.y - out, a.end.x + out - north - 11.0, out),
 			Rect2(a.position.x - out, a.position.y - 1.0, out, a.size.y + 2.0), Rect2(a.end.x, a.position.y - 1.0, out, a.size.y + 2.0),
 			Rect2(a.position.x - out, a.end.y, gate - 11.0 - a.position.x + out, out), Rect2(gate + 11.0, a.end.y, a.end.x + out - gate - 11.0, out)]:
 		_path(curb, func(inset: float) -> PackedVector2Array: return Plan.round_rect(r.grow(-inset), [0.5, 0.5, 0.5, 0.5]))

@@ -155,9 +155,16 @@ func _block(q: Vector2, r: float, how := 2) -> void:
 
 func _mark() -> void:
 	_taken.resize(Data.SIZE.x * Data.SIZE.y)
-	for q: Vector2 in main._trk:
-		_block(q, 8.0)
-		_block(q, 12.0, 1)
+	for i: int in main._trk.size():
+		var wide: float = land._half[i] - land.HALF
+		if wide > 2.0 and i % 3 > 0: # these circles are big enough to skip two points
+			continue
+		_block(main._trk[i], 8.0 + wide)
+		_block(main._trk[i], 12.0 + wide, 1)
+		for side: float in [-1.0, 1.0]:
+			var bay: float = land.edge(i, side) - land._half[i]
+			if bay > 1.0:
+				_block(_flat(land.on(i, side * (land._half[i] + bay * 0.5 + 2.0))), bay * 0.5 + 6.0)
 	for r: PackedFloat32Array in Data.rivers():
 		for i in r.size() / 3:
 			_block(Vector2(r[3 * i], r[3 * i + 1]), 28.0)
@@ -216,6 +223,9 @@ func _pole(r0: float, r1: float, h: float, sides := 7) -> CylinderMesh: # radius
 	c.bottom_radius = r0; c.top_radius = r1; c.height = h
 	c.radial_segments = sides; c.rings = 0
 	return c
+
+func _main_ball(r: float) -> Mesh:
+	return main._ball(r, 7, 4)
 
 func _roof(x: float, y: float, z: float) -> PrismMesh:
 	var p := PrismMesh.new()
@@ -309,6 +319,15 @@ func _pine(tall: float, dark: float, snow: bool) -> ArrayMesh:
 			parts.append([_pole(r * 0.93, 0.0, 2.75 * tall, 6), _at(0, y + 0.13, 0, lean), Color(0.60, 0.66, 0.75).lerp(Color(0.72, 0.77, 0.85), u)])
 	return _baked(parts)
 
+func _acacia(tall: float) -> ArrayMesh: # flat-topped, of the dry plain
+	var parts := [[_pole(0.2, 0.13, 2.6 * tall, 5), _at(0, 1.2 * tall, 0, Vector3(0.1, 0, 0.12)), WOOD]]
+	for k in 5:
+		var a := k * TAU / 5.0
+		var out := Vector3(cos(a) * 1.25, 3.0 * tall + 0.25 * (k % 2), sin(a) * 1.25)
+		parts.append([_pole(0.08, 0.05, 1.9, 4), Transform3D(Basis(Quaternion(Vector3.UP, Vector3(out.x, 1.1, out.z).normalized())), Vector3(out.x * 0.5, 2.6 * tall, out.z * 0.5)), WOOD])
+		parts.append([_pole(1.0, 1.25, 0.55, 7), _at(out.x, out.y, out.z, Vector3(0.08 * k - 0.16, k, 0.1)), Color(0.085, 0.092, 0.030) * (0.85 + 0.12 * k)])
+	return _baked(parts)
+
 func _plants() -> void:
 	var fine: float = 1.0 if Gfx.high() else 0.5
 	var pines := [_pine(1.0, 1.0, false), _pine(1.25, 0.85, false), _pine(0.8, 1.2, false)]
@@ -338,13 +357,20 @@ func _plants() -> void:
 	var log_ := _baked([[_pole(0.32, 0.24, 6.0, 8), _at(0, 0.25, 0, Vector3(0, 0, PI / 2)), WOOD * 0.9], [_pole(0.08, 0.03, 1.2, 5), _at(1.0, 0.7, 0.2, Vector3(0.5, 0, 0.3)), WOOD], [main._ball(0.3, 6, 3), _at(-1.2, 0.42, 0), Color(0.13, 0.20, 0.05)]])
 	var kinds := { # mesh -> [reach, throws a shadow]
 		"tree": [640.0, true], "rock": [420.0, true], "low": [150.0, false]}
+	var acacia := [_acacia(1.0), _acacia(1.35)]
+	var lots_add := func(lots: Dictionary, mesh: Mesh, kind: String, at: Vector3, size: float) -> void:
+		if not lots.has(mesh):
+			lots[mesh] = [kind, [] as Array[Transform3D], [] as Array[Color]]
+		lots[mesh][1].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * size), at - Vector3.UP * 0.25))
+		lots[mesh][2].append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 	var ferns := _leaves(fern)
 	var thorns := _leaves(thorn)
 	var n: int = main._trk.size()
 	for from in range(0, n - 1, PIECE):
 		var lots := {} # mesh -> places
 		var to := mini(from + PIECE, n - 1)
-		var zone := 0 if from < Data.FEET[1] - 90 else 1 if from < Data.FEET[2] - 60 else 2
+		var zone := 0 if from < Data.FEET[1] - 90 else 1 if from < Data.FEET[2] - 60 else 2 if from < land.DRY[0] - 30 else 1 if from < land.DRY[1] - 60 else 3 if from < land.DRY[2] else 4
+		var plain := from < Data.FEET[0] - 60 # fields: few trees
 		var high: float = main._trk_y[from]
 		for k in int(290 * fine):
 			var i := _rng.randi_range(from, to)
@@ -363,10 +389,21 @@ func _plants() -> void:
 			var mesh: Mesh
 			match kind:
 				"tree":
+					if zone > 2:
+						if _rng.randf() < (0.86 if zone == 3 else 0.975) or steep > 0.5:
+							continue
+						lots_add.call(lots, acacia[k % 2], kind, at, size)
+						continue
+					if plain and _rng.randf() < 0.75:
+						continue
 					if steep > 0.95 or zone == 1 and _rng.randf() < 0.93 or zone == 2 and _rng.randf() < 0.3 + 0.7 * smoothstep(300.0, 500.0, high):
 						continue
 					mesh = white[k % 2] if zone == 2 else pines[k % 3]
 				"rock":
+					if steep > 0.9: # it would have rolled down
+						continue
+					if plain and _rng.randf() < 0.8 or zone == 4 and _rng.randf() < 0.7:
+						continue
 					if zone == 0 and _rng.randf() < 0.45:
 						continue
 					size *= size * (0.9 if zone == 0 else 1.5)
@@ -374,17 +411,17 @@ func _plants() -> void:
 						mesh = log_
 						size = 1.0
 					else:
-						mesh = moss[k % 2] if zone == 0 else bare[k % 3] if zone == 1 else icy[k % 2]
+						mesh = moss[k % 2] if zone == 0 else icy[k % 2] if zone == 2 else bare[k % 3]
 				"low":
-					if zone == 2 or steep > 0.8 or zone == 1 and k % 3 > 0:
+					if zone == 2 or steep > 0.8 or zone == 1 and k % 3 > 0 or zone == 4 and k % 2 > 0:
 						continue
-					mesh = thorns if zone == 1 else [ferns, bush, flowers[(from / PIECE + k / 58) % 3], ferns, flowers[k % 3]][k % 5]
+					mesh = thorns if zone > 0 else [ferns, bush, flowers[(from / PIECE + k / 58) % 3], ferns, flowers[k % 3]][k % 5]
 			if not lots.has(mesh):
 				lots[mesh] = [kind, [] as Array[Transform3D], [] as Array[Color]]
 			var turn := Basis(Vector3.UP, _rng.randf() * TAU)
 			if kind == "rock" and mesh != log_:
 				turn = Basis.from_euler(Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf() * TAU, 0))
-			lots[mesh][1].append(Transform3D(turn.scaled(Vector3.ONE * size), at - Vector3.UP * (0.3 + steep * 0.8 if kind == "tree" else 0.12 if kind == "low" and mesh != bush else 0.05)))
+			lots[mesh][1].append(Transform3D(turn.scaled(Vector3.ONE * size), at - Vector3.UP * (0.3 + steep * 0.8 if kind == "tree" else 0.12 if kind == "low" and mesh != bush else 0.05 + steep * size * 0.5)))
 			lots[mesh][2].append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 		for mesh: Mesh in lots:
 			var how: Array = kinds[lots[mesh][0]]
@@ -394,7 +431,7 @@ func _plants() -> void:
 			_many(mesh, lots[mesh][1], how[0], tint, how[1])
 	# stones along the foot of the slopes and cairns by the rail, on the second and third mountain
 	var pebbles: Array[Transform3D] = []
-	for i in range(Data.FEET[1], n - 12):
+	for i in range(Data.FEET[1], land.DRY[0]):
 		if i % 240 == 0:
 			_many(bare[1] if i < Data.FEET[2] else icy[0], pebbles, 420.0, [], false)
 			pebbles = []
@@ -517,7 +554,7 @@ func _house(snow: bool, k: int) -> ArrayMesh: # door to +z
 	return _baked(parts)
 
 func _houses() -> void:
-	var spots := _places(150, 640, 24.0, 95.0, 6.0, 7) + _places(Data.FEET[1] - 80, Data.FEET[1] + 90, 24.0, 90.0, 6.0, 3)
+	var spots := _places(Data.FEET[0] + 60, Data.FEET[0] + 640, 24.0, 95.0, 6.0, 7) + _places(Data.FEET[1] - 80, Data.FEET[1] + 90, 24.0, 90.0, 6.0, 3)
 	var cold := _places(Data.FEET[2] - 20, Data.FEET[2] + 230, 22.0, 90.0, 6.0, 6)
 	var plain := [_house(false, 0), _house(false, 1), _house(false, 2)]
 	var white := [_house(true, 0), _house(true, 1), _house(true, 2)]
@@ -559,7 +596,7 @@ func _goats() -> void:
 		return _baked(parts)
 	var kinds: Array[ArrayMesh] = [goat.call(true), goat.call(false)]
 	var coat := [Color(1.1, 1.08, 1.0), Color(0.25, 0.18, 0.13), Color(0.55, 0.36, 0.22), Color(0.14, 0.13, 0.13)]
-	var herds := _places(420, 640, 13.0, 26.0, 4.0, 1) + _places(1420, 1800, 13.0, 28.0, 4.0, 1) + _places(Data.FEET[1] + 330, Data.FEET[1] + 620, 13.0, 30.0, 4.0, 1)
+	var herds := _places(Data.FEET[0] + 420, Data.FEET[0] + 640, 13.0, 26.0, 4.0, 1) + _places(Data.FEET[0] + 1420, Data.FEET[0] + 1800, 13.0, 28.0, 4.0, 1) + _places(Data.FEET[1] + 330, Data.FEET[1] + 620, 13.0, 30.0, 4.0, 1)
 	for t in herds:
 		_herds.append(t.origin)
 		for m in 2:
@@ -793,9 +830,9 @@ func _words(at: Transform3D, text: String, size: Vector2, ink: Color, back: Colo
 	l.visibility_range_end = reach
 	add_child(l)
 
-func _board(i: int, side: float, text: String, back: Color, ink := Color.WHITE) -> void: # read by who comes from the south; side 1: left
+func _board(i: int, side: float, text: String, back: Color, ink := Color.WHITE, from := -6) -> void: # read by who comes from the south (from 6: from the north); side 1: left
 	var p: Vector3 = land.point(i, side * 8.7)
-	var back_to: Vector3 = land.point(maxi(i - 6, 0), side * 8.7)
+	var back_to: Vector3 = land.point(clampi(i + from, 0, main._trk.size() - 1), side * 8.7)
 	var t := _facing(p, back_to)
 	_one(_baked([[_box(0.12, 3.8, 0.12), _at(-1.3, 0.9, -0.1), Color(0.4, 0.42, 0.43)], [_box(0.12, 3.8, 0.12), _at(1.3, 0.9, -0.1), Color(0.4, 0.42, 0.43)]]), t, 200.0)
 	_words(t * _at(0, 2.5, 0), text, Vector2(3.8, 1.5), ink, back, 240.0)

@@ -5,7 +5,19 @@ coming down from one mountain, the next begins. Not a turn-off behind the city. 
 further than the one before. After the maps: the story, from its beginning.
 
 ## The road (tools/make_north.py)
-One map of 2.2 x 8 km with its own menu card and scene, as the desert map does it. 23.4 km from south to north.
+One map of 2.2 x 20 km with its own menu card and scene, as the desert map does it. 36.6 km from south to north.
+Since the evening of 2026-12-24 (asked for by the user) the world is one journey: city, highway, valleys, mountains, a very long
+highway that slowly turns into desert, the desert.
+
+| Stretch | Length | What is there |
+|---|---|---|
+| Tunnel from the city, highway | 3.8 km | four lanes, fields, farms, trees, power line, LARK PETROL |
+| Three mountains | 23.4 km | the table below |
+| Long highway | 9.4 km | snow melts, bare rock, dry grass, acacias, mud houses, sand, camels; SUMMIT FUEL, ZARD PETROLEUM, SEHRA FUEL |
+| Gate of the desert | | drives on into the desert map |
+
+City and northern road are too heavy for one scene on a phone: a tunnel hides the change (`main.travel`). The way from the desert
+back to the city belongs to the desert's own work and is not touched here.
 
 | Phase | Mountain | Pass | Climb | Harder than the last by |
 |---|---|---|---|---|
@@ -32,7 +44,8 @@ One map of 2.2 x 8 km with its own menu card and scene, as the desert map does i
 
 ## Order of work
 1. Road and land: done, checked by the generator itself.
-2. The land in the game, its menu card and the surroundings of all three phases, with weather that changes on the way up: done,
+2. Highways, petrol stations and the ways between the maps: done, tested on the computer.
+3. The land in the game, its menu card and the surroundings of all three phases, with weather that changes on the way up: done,
    tested on the computer.
-3. The phone run: frame rate (the forest of BARFANI TOP is the heaviest place), feel and sound.
-4. The story.
+4. The phone run: frame rate (the forest of BARFANI TOP is the heaviest place), feel and sound.
+5. The story.

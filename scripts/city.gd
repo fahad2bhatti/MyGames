@@ -51,6 +51,8 @@ var light: Roads.Light
 var _night: Array[Node3D] = [] # lamp glows, lit with the headlights
 var _rng := RandomNumberGenerator.new()
 var _lamp: OmniLight3D
+var _shutter: MeshInstance3D # of the tunnel to the northern road
+var _shut: CollisionShape3D
 var _map_at := Vector3.INF # where the car was when the streets were last put into map_lines
 var _land: PackedFloat32Array # the ground as drawn (the collider has the tunnel cut out of it)
 
@@ -139,6 +141,9 @@ func where(p: Vector3) -> Vector3:
 		var off := q.y - MID.y - Plan.FLY_Z
 		if h > 0.1 and absf(off) < Plan.FLY_HALF + 0.4 and p.y > Y + h - 1.5:
 			return Vector3(TOWN, h, off)
+		return Vector3(TOWN, 0, 0)
+	var gate := q - north_mouth()
+	if absf(gate.x) < 12.0 and gate.y < 1.0 and gate.y > -30.0: # in the tunnel to the northern road
 		return Vector3(TOWN, 0, 0)
 	for k in links.size():
 		if links[k].box.has_point(q):
@@ -235,6 +240,12 @@ func rescue(p: Vector3, facing: Vector2) -> Array:
 	if f.dot(facing) < 0.0:
 		f = -f
 	return [c + Vector3(-f.y, 0, f.x) * lane, f]
+
+func arrive() -> Array: # out of the tunnel from the northern road, in the right-hand lane
+	return [Vector3(north_mouth().x - 6.5, Y, north_mouth().y + 5.0), Vector2(0, 1)]
+
+func north_mouth() -> Vector2: # middle of the tunnel's mouth, in the row of houses at the northern edge
+	return Vector2(MID.x + Plan.COLS[Plan.NORTH.x], RECT.position.y)
 
 func start() -> Array: # outside the garage; the street to the highway is the next one on the right
 	return [Vector3(MID.x - 45.0, Y, MID.y + 3.2), Vector2(1, 0)]
@@ -454,6 +465,7 @@ func build(asphalt: Material, gravel: Material, grass: Material) -> void:
 	for k in links.size():
 		_link_road(k, asphalt, gravel)
 		_tunnel(k, grass)
+	_north_gate()
 	_forest()
 
 func traffic() -> CityTraffic: # only for drives started from the menu, like the traffic of the valley road
@@ -693,8 +705,63 @@ func _tunnel(k: int, grass: Material) -> void:
 	_portal(l, l.bore.y, b, -1.0, grass)
 
 # One real light goes along with the car in the tunnel and swells at every lamp: a light for each would be too much for a phone.
+# The way out to the northern road: a tunnel mouth between two houses. Free drive goes on into the other map a few metres
+# inside; for everything else (story, deliveries, races) its shutter is down.
+func _north_gate() -> void:
+	var m := north_mouth()
+	var deep := 26.0
+	var tube := _st()
+	var face := _st()
+	var lamps := _st()
+	var at := func(x: float, h: float, z: float) -> Vector3: return Vector3(m.x + x, Y + h, m.y - z)
+	for o: float in [-1.0, 1.0]:
+		tube.set_color(Color(0.62, 0.59, 0.52))
+		_quad(tube, at.call(o * 11.0, 0, 0), at.call(o * 11.0, 0, deep), at.call(o * 11.0, 6.4, deep), at.call(o * 11.0, 6.4, 0), Vector3(-o, 0, 0))
+		_quad(face, at.call(o * 11.4, 0, 0), at.call(o * 10.6, 0, 0), at.call(o * 10.6, 6.0, 0), at.call(o * 11.4, 6.0, 0), Vector3(0, 0, 1))
+		for z: float in [5.0, 13.0, 21.0]:
+			_quad(lamps, at.call(o * 5.5 - 0.3, 6.3, z), at.call(o * 5.5 + 0.3, 6.3, z), at.call(o * 5.5 + 0.3, 6.3, z + 4.0), at.call(o * 5.5 - 0.3, 6.3, z + 4.0), Vector3.DOWN)
+	tube.set_color(Color(0.30, 0.30, 0.31))
+	_quad(tube, at.call(-11.0, 6.4, 0), at.call(11.0, 6.4, 0), at.call(11.0, 6.4, deep), at.call(-11.0, 6.4, deep), Vector3.DOWN)
+	tube.set_color(Color(0.012, 0.013, 0.015)) # the road goes on into the dark
+	_quad(tube, at.call(-11.0, 0, deep), at.call(11.0, 0, deep), at.call(11.0, 6.4, deep), at.call(-11.0, 6.4, deep), Vector3(0, 0, 1))
+	tube.set_color(Color(0.09, 0.09, 0.095))
+	_quad(tube, at.call(-11.0, 0, 0), at.call(11.0, 0, 0), at.call(11.0, 0, deep), at.call(-11.0, 0, deep), Vector3.UP)
+	_box(face, Rect2(m.x - 11.6, m.y - 1.0, 23.2, 1.3), Y + 6.0, Y + 11.5)
+	_box(face, Rect2(m.x - 12.0, m.y - 1.2, 24.0, 1.7), Y + 11.5, Y + 12.2)
+	var tm := _colour(Color.WHITE, 0.8)
+	tm.vertex_color_use_as_albedo = true
+	tm.emission_enabled = true
+	tm.emission = Color(0.05, 0.038, 0.022)
+	_mesh(tube, tm, "North tunnel").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	var lm := _colour(Color(1.0, 0.90, 0.68))
+	lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mesh(lamps, lm, "North tunnel lamps")
+	_mesh(face, _paving(Color(0.50, 0.48, 0.45), 0.12), "North portal", true)
+	_board(Vector3(m.x, Y + 8.9, m.y + 0.4), Vector2(0, 1), "NORTHERN ROAD", Vector2(16.0, 2.4), Color(0.05, 0.28, 0.16), Color(1, 0.95, 0.8))
+	var steel := _st()
+	for k in 20:
+		_box(steel, Rect2(m.x - 11.0, m.y - 1.5 - 0.05 * (k % 2), 22.0, 0.1), Y + k * 0.31, Y + k * 0.31 + 0.31)
+	_shutter = _mesh(steel, _colour(Color(0.34, 0.36, 0.38), 0.6), "Shutter")
+	for b: Array in [[Vector3(m.x, Y - 1.0, m.y - deep * 0.5), Vector3(24, 2, deep), &"RoadNorthGate"], [Vector3(m.x, Y + 3.0, m.y - 2.0), Vector3(22, 7, 1), &"solid"]]:
+		var cs := CollisionShape3D.new()
+		cs.shape = BoxShape3D.new()
+		cs.shape.size = b[1]
+		var body := StaticBody3D.new()
+		body.name = b[2]
+		body.position = b[0]
+		body.add_child(cs)
+		add_child(body)
+		if b[2] == &"solid":
+			body.add_to_group(&"solid")
+			_shut = cs
+
 func _process(_delta: float) -> void:
 	var p: Vector3 = _main.car.global_position
+	if _shutter.visible == _main.roam:
+		_shutter.visible = not _main.roam
+		_shut.set_deferred("disabled", _main.roam)
+	if _main.roam and p.z < north_mouth().y - 5.0 and absf(p.x - north_mouth().x) < 12.0 and p.z > north_mouth().y - 30.0:
+		_main.travel("north", "NORTHERN ROAD")
 	if _map_at.distance_to(p) > 10.0:
 		_map_at = p
 		_map_streets(Vector2(p.x, p.z) - MID)

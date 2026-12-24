@@ -44,7 +44,8 @@ for c in "0 3 4" "5 6 7" "8 9 10"; do run "highway flat out, cars $c" --script r
 run "city traffic" --script res://tests/city_traffic_test.gd
 for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
 for p in land walls lost weather lap "lap 7"; do run "desert $p" --script res://tests/desert_test.gd -- $p; done
-for p in 0 1 2 life; do run "north $p" --fixed-fps 60 --script res://tests/north_test.gd -- $p; done
+for p in south "0 up" "0 down" "1 up" "1 down" "2 up" "2 down" dry far stops life; do run "north $p" --fixed-fps 60 --script res://tests/north_test.gd -- $p; done
+run "from map to map" --fixed-fps 60 --script res://tests/travel_test.gd
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
 run "guardrails" --script res://tests/barrier_test.gd

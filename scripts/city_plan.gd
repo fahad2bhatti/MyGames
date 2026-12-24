@@ -49,6 +49,7 @@ const FLY_X := [-355.0, -243.0, -207.0, -95.0] # foot of the west ramp, the leve
 const FLY_TOP := 6.4
 const FLY_HALF := 8.6       # clear width of its deck from the centreline
 const GATE := Vector2i(4, 6) # the highway comes in here from the south
+const NORTH := Vector2i(4, 0) # ...and here a tunnel leaves for the northern road, a map of its own
 
 class Street: # one stretch between two crossings; `a` is its west or north end
 	var a: Vector2i

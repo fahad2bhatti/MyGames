@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The northern road: one road over three mountains, each starting where the last one ends, and the land around it.
+"""The northern road: a highway from the city, three mountains, each starting where the last one ends, a long highway down to
+the edge of the desert, and the land around it all.
 
     python3 tools/make_north.py [picture.png]        needs numpy (and Pillow for the picture)
 
@@ -24,10 +25,30 @@ MOUNTAINS = [
 ]
 
 
+SOUTH = 3600.0             # m of highway from the city to the first valley (it runs at z > 0, the mountains at z < 0)
+NORTH = 8750.0             # ...and from the last valley to the desert
+SAND = 92.0                # height of the road where the desert begins
+WIDER = 4.0                # m that a highway is wider on each side than the mountain road
+BAY = 24.0                 # ...and the forecourt of a petrol station, on its side of the road
+STATIONS = [(0, 0.45, -1), (1, 0.16, -1), (1, 0.52, 1), (1, 0.86, -1)]  # highway, share of its length, side (1: left on the way north)
+
+
+def step01(a, b, x):
+    k = np.clip((x - a) / (b - a), 0, 1)
+    return k * k * (3 - 2 * k)
+
+
 # ---------------- The road ----------------
 def layout():
     """Bends [x, z, radius], and marks [bend number, height]: between two marks the road climbs evenly."""
-    p, marks, z = [(0.0, 0.0, 0.0)], [(0, START)], -60.0
+    p, marks = [(-120.0, SOUTH, 0.0)], [(0, START)]
+    rnd = np.random.default_rng(1)
+    n = 5
+    for k in range(1, n):                            # long bends
+        p.append((-60 + (150 + 60 * rnd.random()) * (-1) ** k, SOUTH * (1 - k / n), 430.0))
+    p.append((0.0, 0.0, 160.0))
+    marks.append((len(p) - 1, START))
+    z = -60.0
     x, low = 0.0, START
     for m in MOUNTAINS:
         rnd = np.random.default_rng(m['seed'])
@@ -63,8 +84,13 @@ def layout():
                 marks.append((len(p) - 1, m['end']))
                 z -= 130
         low = m['end']
-    p.append((x * 0.3, z - 260, 0.0))
+    p.append((x * 0.3, z - 260, 300.0))
     marks.append((len(p) - 1, low))
+    x, z, n = x * 0.3, z - 260, 11
+    for k in range(1, n):
+        p.append((x * (1 - k / n) + (190 + 90 * rnd.random()) * (-1) ** k, z - NORTH * k / n, 480.0))
+    p.append((60.0, z - NORTH, 0.0))
+    marks.append((len(p) - 1, SAND))
     return p, marks
 
 
@@ -117,18 +143,20 @@ def heading(c):
 def warp(q):
     """Bends the whole plan, so that legs above each other follow the same spurs and gullies and keep their distance."""
     x, z = q[:, 0], q[:, 1]
-    z2 = z + 46 * np.sin(x / 118 + z / 900) + 17 * np.sin(x / 47 + z / 520 + 1)
-    return np.c_[x + 48 * np.sin(z / 210 + 0.5) + 20 * np.sin(z / 95), z2]
+    calm = 1 - (1 - step01(120, -120, z)) - (1 - step01(LAST - 250, LAST, z))  # not on the highways
+    z2 = z + calm * (46 * np.sin(x / 118 + z / 900) + 17 * np.sin(x / 47 + z / 520 + 1))
+    return np.c_[x + calm * (48 * np.sin(z / 210 + 0.5) + 20 * np.sin(z / 95)), z2]
 
 
 corners, marks = layout()
+LAST = corners[marks[-2][0]][1]                      # z where the long highway begins
 raw = centreline(corners)
 bends = warp(np.array([q[:2] for q in corners]))
 raw = warp(raw)
 c, s = resample(np.c_[smooth(raw[:, 0], 9), smooth(raw[:, 1], 9)], 1.0)
 k0 = np.abs(np.gradient(heading(c)))
 near = np.array([k0[max(0, i - 55):i + 56].max() for i in range(len(k0))])
-sway = smooth(np.clip((1 / 34 - near) / (1 / 34 - 1 / 70), 0, 1), 81) * np.clip((np.minimum(s, s[-1] - s) - 70) / 80, 0, 1)
+sway = smooth(np.clip((1 / 34 - near) / (1 / 34 - 1 / 70), 0, 1), 81) * step01(40, -120, c[:, 1]) * step01(LAST - 120, LAST + 40, c[:, 1])
 c[:, 1] += sway * (9 * np.sin(c[:, 0] / 41 + 0.6) + 6 * np.sin(c[:, 0] / 23 + 2.1))  # spurs and gullies: every leg of a face swings alike
 for _ in range(400):                                 # open up what the warp made too tight
     k0 = np.abs(np.gradient(heading(c)))
@@ -155,12 +183,26 @@ for (a, b), (ya, yb) in zip(zip(at, at[1:]), zip([m[1] for m in marks], [m[1] fo
 flat = [i for i, (m0, m1) in enumerate(zip(marks, marks[1:])) if m0[1] == m1[1]]
 for i in flat:                                       # valley roads roll a little
     a, b = at[i], at[i + 1]
-    y[a:b + 1] += 2.5 * np.sin((s[a:b + 1] - s[a]) / 55) * np.clip(np.minimum(s[a:b + 1] - s[a], s[b] - s[a:b + 1]) / 80, 0, 1)
+    swell, long = (5.5, 150) if i == flat[0] else (2.5, 55)
+    y[a:b + 1] += swell * np.sin((s[a:b + 1] - s[a]) / long) * np.clip(np.minimum(s[a:b + 1] - s[a], s[b] - s[a:b + 1]) / 80, 0, 1)
+a, b = at[-2], at[-1]                                # the long highway falls evenly, over long swells
+y[a:b + 1] += 7 * np.sin((s[a:b + 1] - s[a]) / 210) * np.clip(np.minimum(s[a:b + 1] - s[a], s[b] - s[a:b + 1]) / 200, 0, 1)
 y = smooth(y, 15)
+ways = [(0, at[1]), (at[-2], at[-1])]                # the highways, as road points
+n = np.arange(len(c))
+wider = WIDER * np.maximum(step01(ways[0][1], ways[0][1] - 60, n), step01(ways[1][0], ways[1][0] + 60, n))
+stations = [(int(ways[w][0] + share * (ways[w][1] - ways[w][0])), side) for w, share, side in STATIONS]
+for i, _ in stations:                                # level at a petrol station; the rest of its highway makes up for it
+    a, b = next(w for w in ways if w[0] <= i <= w[1])
+    level = step01(48, 24, np.abs(n[a:b] - i))
+    rest = np.prod([1 - step01(48, 24, np.abs(n[a:b] - k)) for k, _ in stations], axis=0) * step01(0, 60, np.minimum(n[a:b] - a, b - n[a:b]))
+    g = np.diff(y[a:b + 1])
+    y[a + 1:b] += np.cumsum(rest * (g * level).sum() / rest.sum() - g * level)[:-1]
+flat = [i for i in flat if i > 0]                    # from here on: the valleys
 
 # ---------------- The land ----------------
 Z0 = math.floor((c[:, 1].min() - 350) / 40) * 40.0
-Z1 = 360.0
+Z1 = SOUTH + 360.0
 COARSE = 10.0
 nx, nz = int(2 * WIDE / COARSE) + 1, int((Z1 - Z0) / COARSE) + 1
 XX, ZZ = np.meshgrid(-WIDE + np.arange(nx) * COARSE, Z0 + np.arange(nz) * COARSE)
@@ -246,15 +288,23 @@ wet = (from_river < 14) & (from_road > 45)
 known |= wet
 value[wet] = water[wet] - 2.5
 rim = (np.abs(XX) > WIDE - 15) | (ZZ < Z0 + 15) | (ZZ > Z1 - 15)
+wild = np.minimum(1 - 0.86 * step01(-150, 2200, ZZ), 1 - 0.88 * step01(LAST - 900, LAST - 5600, ZZ))  # hills by the city, dunes by the desert
 climb = np.interp(-ZZ, -c[::-1, 1][::-1], np.maximum.accumulate(y) * 0 + y)  # height of the road at about this z
 peaks = 170 + 300 * noise(420, 21, XX, ZZ) + 150 * noise(190, 22, XX, ZZ)
 rim &= from_river > 60
 known |= rim
-value[rim] = (climb + peaks)[rim]
+value[rim] = (climb + peaks * wild)[rim]
 h = fill(known, value)
 crag = sum(k * (1 - np.abs(2 * noise(size, seed, XX, ZZ) - 1) * 2.4) for k, size, seed in [(1.0, 230, 1), (0.5, 110, 2), (0.25, 52, 3)])
 far = np.clip((from_road - 35) / 260, 0, 1) * np.clip((from_river - 25) / 120, 0, 1)
-h += far * (60 * crag + 90 * np.clip((from_road - 150) / 400, 0, 1))
+h += wild * far * (60 * crag + 90 * np.clip((from_road - 150) / 400, 0, 1))
+
+sandy = 1 - step01(LAST - 6600, LAST - 4200, ZZ)     # dunes, steep on one side
+u = (XX * 0.8 + ZZ * 0.6) / 170 + 2.2 * noise(420, 61, XX, ZZ)
+u -= np.floor(u)
+h += sandy * np.clip((from_road - 30) / 130, 0, 1) * np.where(u < 0.72, u / 0.72, (1 - u) / 0.28) ** 1.3 * 17 * noise(260, 62, XX, ZZ)
+MOUTH = 34                                           # road point where the tunnel from the city ends: a hill stands over it
+h += 46 * step01(c[MOUTH, 1] - 25, c[MOUTH, 1] + 60, ZZ) * step01(520, 200, np.abs(XX - c[MOUTH, 0]))
 
 # to 5 m, then the road's bed is cut into it
 fx, fz = int(2 * WIDE / CELL) + 1, int((Z1 - Z0) / CELL) + 1
@@ -262,7 +312,14 @@ X, Z = np.meshgrid(-WIDE + np.arange(fx) * CELL, Z0 + np.arange(fz) * CELL)
 for _ in range(1):
     a = np.empty((fz, nx)); a[::2] = h; a[1::2] = (h[:-1] + h[1:]) / 2
     H = np.empty((fz, fx)); H[:, ::2] = a; H[:, 1::2] = (a[:, :-1] + a[:, 1:]) / 2
-d5, w5 = distance(c, X, Z, 60)
+d5, w5 = distance(c, X, Z, 90)
+way = np.gradient(c, axis=0)
+way /= np.hypot(*way.T)[:, None]
+left = (X - c[w5, 0]) * way[w5, 1] - (Z - c[w5, 1]) * way[w5, 0]
+bay = np.zeros((2, len(c)))                          # left, right
+for i, side in stations:
+    bay[int(side < 0)] = np.maximum(bay[int(side < 0)], BAY * step01(46, 18, np.abs(n - i)))
+d5 = np.maximum(d5 - wider[w5] - np.where(left > 0, bay[0][w5], bay[1][w5]), 0)
 small = (noise(24, 5, X, Z) - 0.5) * 5 + (noise(11, 6, X, Z) - 0.5) * 2
 H += small * np.clip((d5 - 14) / 30, 0, 1)
 t = np.clip((d5 - 11.5) / 13, 0, 1)
@@ -350,6 +407,7 @@ if len(sys.argv) > 1:
         draw.ellipse([u[0] - 5, u[1] - 5, u[0] + 5, u[1] + 5], fill=(230, 40, 40))
     img.save(sys.argv[1])
 
+print('from the desert end: highway', ways, 'stations', stations)
 assert grade.max() < 0.12 and 1 / curve.max() > 18 and legs > 34, 'too steep, too tight or too close'
 TILE = 40                                            # cells along one side of a drawn square, TILE in north.gd
 spans = [v for j in range(0, fz - 1, TILE) for i in range(0, fx - 1, TILE)
@@ -369,6 +427,11 @@ const PASSES := [%s] # road point at the top of each mountain
 const FEET := [%s] # ...and where each valley begins; the last one is the end of the road
 const FALLS := [%s] # waterfalls: road point, side (1: left), m from the road to the lip
 const LAKE := Vector4(%.1f, %.1f, %.1f, %.1f) # x, z, half width, half length; its water is the second river's
+const HIGHWAYS := [%s] # first and last point of each
+const STATIONS := [%s] # petrol stations: road point, side (1: left)
+const WIDER := %.1f # m that a highway is wider on each side
+const BAY := %.1f # ...and a forecourt
+const MOUTH := %d # road point where the tunnel from the city ends
 const STEP := %.1f # m between the road's points
 # ground heights in assets/north_land.bin: 32 bit floats, row by row from the north-west corner
 const AT := Vector2(%.1f, %.1f)
@@ -383,5 +446,5 @@ static func road() -> PackedFloat32Array:
 # the same for each river's water
 static func rivers() -> Array[PackedFloat32Array]:
 	return [%s]
-''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), ', '.join('Vector3(%d, %d, %.1f)' % g for g in FALLS), *LAKE, STEP, -WIDE, Z0, fx, fz, CELL, table(spans),
+''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), ', '.join('Vector3(%d, %d, %.1f)' % g for g in FALLS), *LAKE, ', '.join('Vector2i(%d, %d)' % w for w in ways), ', '.join('Vector2i(%d, %d)' % g for g in stations), WIDER, BAY, MOUTH, STEP, -WIDE, Z0, fx, fz, CELL, table(spans),
        table(np.c_[c, y].ravel()), ',\n\t\t'.join('PackedFloat32Array([%s])' % table(np.c_[l[::4], v[::4]].ravel()) for l, v in rivers)))

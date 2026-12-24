@@ -14,6 +14,8 @@ const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: dista
 		sun = 0.55, sun_col = Color(1.0, 0.78, 0.55), haze = Color(0.72, 0.49, 0.30), fog = 0.009, dim = 0.8, mist = 0.9},
 	"CLOUDY": {top = Color(0.34, 0.42, 0.52), horizon = Color(0.62, 0.68, 0.74), cloud = Color(0.66, 0.70, 0.75), cover = 0.26, gleam = 0.5, # these four: the northern road
 		sun = 0.7, sun_col = Color(0.92, 0.95, 1.0), haze = Color(0.58, 0.65, 0.72), fog = 0.0011, dim = 1.0, lamp = 0.0},
+	"HAZE": {top = Color(0.34, 0.50, 0.70), horizon = Color(0.86, 0.76, 0.60), cloud = Color(0.95, 0.90, 0.82), cover = 0.62, gleam = 0.1, # hot and dusty, by the desert
+		sun = 1.15, sun_col = Color(1.0, 0.92, 0.76), haze = Color(0.80, 0.68, 0.50), fog = 0.0013, dim = 1.0, lamp = 0.0},
 	"CLOUDS": {top = Color(0.50, 0.57, 0.65), horizon = Color(0.72, 0.76, 0.80), cloud = Color(0.74, 0.77, 0.81), cover = 0.2,
 		sun = 0.6, sun_col = Color(1.0, 0.98, 0.95), haze = Color(0.70, 0.74, 0.79), fog = 0.0062, dim = 1.0},
 	"SNOW": {top = Color(0.44, 0.50, 0.58), horizon = Color(0.66, 0.71, 0.77), cloud = Color(0.68, 0.72, 0.77), cover = 0.16, gleam = 0.5,

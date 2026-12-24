@@ -878,7 +878,8 @@ func _outside() -> void: # one row of houses, open where the highway comes in
 	var r := Rect2(Vector2(Plan.COLS[0], Plan.ROWS[0]), Vector2(Plan.COLS[-1] - Plan.COLS[0], Plan.ROWS[-1] - Plan.ROWS[0])).grow(Plan.KINDS.S.half + Plan.KINDS.S.walk)
 	var c := corners(r)
 	var gate: float = Plan.COLS[Plan.GATE.x]
-	for e: Array in [[c[1], c[0]], [c[2], c[1]], [c[0], c[3]], [c[3], Vector2(gate - 11.3, r.end.y)], [Vector2(gate + 11.3, r.end.y), c[2]]]:
+	var north: float = Plan.COLS[Plan.NORTH.x]
+	for e: Array in [[c[1], Vector2(north + 11.3, r.position.y)], [Vector2(north - 11.3, r.position.y), c[0]], [c[2], c[1]], [c[0], c[3]], [c[3], Vector2(gate - 11.3, r.end.y)], [Vector2(gate + 11.3, r.end.y), c[2]]]:
 		_row(e[0], e[1], 14.0, Vector2(8, 13), _shophouse)
 		var out: Vector2 = -(e[1] - e[0]).normalized().orthogonal() * 14.0
 		_solid([e[0], e[1], e[1] + out, e[0] + out])

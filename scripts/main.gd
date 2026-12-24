@@ -75,6 +75,9 @@ var own: Node3D      # the desert or the northern road, whichever is loaded
 var north: Node3D
 var desert: Node3D   # its own map: open, but without the city, the mountain, gates and traffic
 var map_name := "open"
+static var _from := ""     # the map we have just driven out of, see travel()
+static var _speed := 0.0   # ...and how fast
+var _leaving := false
 var roam := false          # free drive: starts in the city, no gates and no clock (set by menu.gd)
 var score := 0            # close passes of the traffic this run
 var _close_label: Label
@@ -541,10 +544,40 @@ func _on_dirt(w: VehicleWheel3D) -> bool:
 # ---------------- Car placement ----------------
 func _place_car_at_road_start() -> void:
 	if roam and city:
-		var at: Array = city.start()
+		var at: Array = city.arrive() if _from == "north" else city.start()
 		_set_car(at[0], at[1], 0.0)
+	elif north:
+		_put_car(north.start()[0], north.start()[1], 0.0, 0.0)
+	else:
+		_put_car(0, -ROAD_HALF * 0.5, 0.0, 0.0)
+
+# Free drive: over the edge of this map into the next one. The scene is built anew behind a dark screen.
+func travel(to: String, sign_: String) -> void:
+	if _leaving:
 		return
-	_put_car(0, -ROAD_HALF * 0.5, 0.0, 0.0)
+	_leaving = true
+	_from = map_name
+	_speed = car.linear_velocity.length()
+	var cfg := ConfigFile.new()
+	cfg.set_value("map", "name", to)
+	cfg.save(MAP_FILE)
+	var top := CanvasLayer.new()
+	top.layer = 100
+	add_child(top)
+	var dark := ColorRect.new()
+	dark.color = Color(0.02, 0.025, 0.03)
+	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	top.add_child(dark)
+	var words := Label.new()
+	words.text = sign_
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	words.add_theme_font_size_override("font_size", int(_ui_size.y * 0.09))
+	dark.add_child(words)
+	for i in 3: # until it is really on the screen
+		await get_tree().process_frame
+	get_tree().reload_current_scene()
 
 # ---------------- UI ----------------
 func _mk_btn(text: String, accent: Color, pos: Vector2, size_frac: Vector2, font_frac: float = 0.055) -> Button:
@@ -1019,7 +1052,9 @@ func _restart() -> void:
 		_move_gate()
 	_set_paused(false)
 	_place_car_at_road_start()
-	car.linear_velocity = Vector3.ZERO
+	car.linear_velocity = car.global_basis.z * minf(_speed, 14.0 if city else 25.0) # still rolling when it comes from another map
+	_from = ""
+	_speed = 0.0
 	car.angular_velocity = Vector3.ZERO
 	car.gear = 0
 	_lap_prog = 0.0; _lap_prev = _nearest(car.global_position).x / _trk.size()
