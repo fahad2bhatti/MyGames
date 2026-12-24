@@ -13,8 +13,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 src = json.load(open(os.path.join(HERE, 'mountain_land.json')))
 land = np.array(src['land']).reshape(301, 151)       # from x -1500, z -4500
 highway = np.array(src['highway'])                   # x, height, z
-NORTH, SOUTH = 1450.0, 215.0                         # where the road leaves the highway, m along it from the ring road
+NORTH = 1450.0                                       # where the road leaves the highway, m along it from the ring road
+VALLEY = np.array([-165.0, 40.07, -802.0])           # its south end, where the short link to the valley road takes over: LINKS in city.gd. Placed so that the points up to the fork kept their places
 TOP = 432.0                                          # height of the road at the top
+DOWN = 0.10440                                       # slope from the top down past the fork, before the bends ease it
 PEAK = 552.0                                         # ...and of the peak, where the trail ends
 PX, PZ = -800.0, -1650.0
 ROUND = 15.0                                         # radius of the turning place there, ROUND in mountain.gd
@@ -26,7 +28,7 @@ def on_highway(s):
     return highway[i] + (highway[i + 1] - highway[i]) * (s / 10 - i)
 
 
-n0, n1 = on_highway(NORTH), on_highway(SOUTH)
+n0, n1 = on_highway(NORTH), VALLEY
 # x, z and radius of every bend, from the north end to the south end. Hairpins are two bends of 18 m, 42 m apart.
 CORNERS = [
     (n0[0], n0[2], 0),
@@ -47,7 +49,7 @@ CORNERS = [
     (-400, -1232, 140), (-622, -1215, 18), (-612, -1172, 18),    # 12
     (-400, -1136, 150), (-200, -1140, 90), (-98, -1112, 36), (-108, -1036, 36),  # the shoulder above the south mouth
     (-270, -1012, 120), (-420, -992, 70), (-472, -920, 48), (-392, -864, 60),
-    (-200, -925, 120), (n1[0] - 45, n1[2], 60), (n1[0], n1[2], 0)]
+    (-210, -918, 45), (n1[0], n1[2], 0)]
 
 # The trail leaves the road at its westernmost bend. Every bend by its angle (0 = east of the peak, 90 = south), its distance
 # from the peak and its radius: round the south side, one hairpin in the west, then the other way round and up.
@@ -122,7 +124,9 @@ w *= np.clip((np.minimum(s, length - s) - 30) / 60, 0, 1) * np.clip((np.abs(s - 
 up = s < s[top]
 g = np.zeros_like(s)
 g[up] = w[up] * (TOP - n0[1]) / (w[up].sum() * STEP)
-g[~up] = -w[~up] * (TOP - n1[1]) / (w[~up].sum() * STEP)
+late = np.clip((s[~up] - s[top] - 600) / 600, 0, 1)   # the first part down, past the fork, keeps its slope: the lower part takes what is left
+more = ((TOP - n1[1]) / STEP - DOWN * w[~up].sum()) / (w[~up] * late).sum()
+g[~up] = -w[~up] * (DOWN + more * late)
 y = smooth(n0[1] + np.r_[0, np.cumsum((g[1:] + g[:-1]) * STEP / 2)], 9)
 y[0], y[-1] = n0[1], n1[1]
 

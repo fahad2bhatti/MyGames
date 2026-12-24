@@ -41,7 +41,9 @@ func _run(main: Node) -> void:
 				for f in 150:
 					await physics_frame
 					var near: Vector2 = main._nearest(car.global_position)
-					worst = maxf(worst, absf(near.y))
+					var side_road: Vector3 = main.city.where(car.global_position) # through a junction onto one of these: its own rails count
+					if side_road.x < 0.0 or side_road.y > main.City.MOUTH and absf(side_road.z) > main.city._rail_off(main.city.links[int(side_road.x)], side_road.y):
+						worst = maxf(worst, absf(near.y))
 					low = maxf(low, main._trk_y[int(near.x) % n] - car.global_position.y)
 					up = minf(up, car.global_transform.basis.y.y)
 				runs += 1

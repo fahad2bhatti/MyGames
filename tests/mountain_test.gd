@@ -4,11 +4,13 @@ extends SceneTree
 # its lane, a parked car that stays on the steepest slope, and an autopilot that drives over the top in both directions and,
 # coming from the city, up the trail to the peak and back.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/mountain_test.gd        -- rest | walls | north | south | trail runs one part
+const Tracks := preload("res://scripts/net_tracks.gd")
 var main: Node
 var car: RigidBody3D
 var city: Node3D
 var hill: Node3D
 var hw
+var up # the link from the valley road to the foot of the pass
 var ok := true
 
 func _initialize() -> void:
@@ -31,6 +33,7 @@ func _run() -> void:
 	city = main.city
 	hill = main.mountain
 	hw = city.links[0]
+	up = city.links[1]
 	main.roam = true
 	main._restart()
 	for i in 30:
@@ -137,7 +140,7 @@ func _junctions() -> void:
 			var last := INF
 			for i in range(-19, 90): # from the far side of the highway into the mountain road
 				var s: float = i * 0.5 if end == 0 else hill.length - i * 0.5
-				if i > 22 and absf(k * 0.5) > hill._rail(s, 0) - 0.3: # behind the corner's rail
+				if (i > 22 or end == 1) and absf(k * 0.5) > hill._rail(s, 0) - 0.3: # behind the corner's rail; the south end runs straight on into its link
 					last = INF
 					continue
 				var p: Vector3 = hill.point(s, k * 0.5)
@@ -259,8 +262,9 @@ func _walls() -> void:
 		for a: float in [0.3, 0.7, 1.1]:
 			for sd: float in [1.0, -1.0]:
 				cases.append([absf(e - 45.0), 0.0, hill.dir_at(absf(e - 45.0)).rotated(a * sd) * (1.0 if e > 0.0 else -1.0), 25.0])
+				cases.append([city.point(up, up.length - 30.0, 0.0), city.dir_at(up, up.length - 30.0).rotated(a * sd), 25.0]) # where the link becomes the pass road
 				cases.append([hill.Data.TOP * 3.0 + 30.0 * sd, -8.0, hill.dir_at(hill.Data.TOP * 3.0).rotated(a) * -sd, 28.0])
-				var g: float = hw.gaps[0 if e > 0.0 else 1]
+				var g: float = hw.gaps[0]
 				cases.append([city.point(hw, g - 40.0 * sd, 5.2), city.dir_at(hw, g).rotated(-a * sd) * sd, 25.0])
 	s = hill.TRAIL + 45.0
 	while s < hill.peak_s + 5.0: # the trail's banks, slower, as nobody gets faster there
@@ -287,10 +291,13 @@ func _walls() -> void:
 			var w: Vector3 = hill._find(car.global_position)
 			var h: Vector2 = city.along(hw, Vector2(car.global_position.x, car.global_position.z))
 			var on_hw: bool = absf(h.y) < city.HRAIL
-			var y: float = city.point(hw, h.x, h.y).y if on_hw else hill.road_y(w)
+			var l: Vector3 = city.where(car.global_position)
+			var on_up: bool = l.x == 1.0 and hill.where(car.global_position).x < 0.0
+			var y: float = city.point(hw, h.x, h.y).y if on_hw else city.road_y(l) if on_up else hill.road_y(w)
 			if absf(car.global_position.y - y - 0.5) > 1.6: why = "height %.1f" % (car.global_position.y - y)
 			elif car.global_basis.y.y < 0.65: why = "tipped"
-			elif not on_hw and (w.x < 0.0 or absf(w.z) > hill._rail(w.y, 0 if w.z > 0.0 else 1)) and not (absf(w.y - hill.fork) < hill.TSIDE + 1.0 and w.z < 0.0 and w.z > -hill.TSIDE): why = "past the rail %.1f" % w.z # in the fork the trail goes on
+			elif on_up and absf(l.z) > city._rail_off(up, l.y): why = "past the link's rail"
+			elif not on_hw and not on_up and (w.x < 0.0 or absf(w.z) > hill._rail(w.y, 0 if w.z > 0.0 else 1)) and not (absf(w.y - hill.fork) < hill.TSIDE + 1.0 and w.z < 0.0 and w.z > -hill.TSIDE): why = "past the rail %.1f" % w.z # in the fork the trail goes on
 			if why != "":
 				bad.append([p0.snappedf(1.0), snappedf(w.y, 1.0), snappedf(c[-2].angle(), 0.1), c[-1], why, f])
 				break
@@ -335,23 +342,42 @@ func _lane(a: float, b: float, off := 2.7) -> PackedVector2Array:
 		s += 3.0 * way
 	return line
 
-# way 1: from behind the barrier over the top and right onto the highway to the valley.
-# way -1: up from the valley, left across the highway, over the top, and left across it towards the city.
-func _tour(way: float) -> void:
-	var line := _lane(60.0, hill.length - 33.0) if way > 0.0 else _turn_in(hw.gaps[0], -1.0)
-	line.append_array(_turn_out(hw.gaps[0], -1.0) if way > 0.0 else _lane(hill.length - 33.0, 33.0))
+# Up the link from the valley road in the right-hand lane, or down it.
+func _link(way: float) -> PackedVector2Array:
+	var line := PackedVector2Array()
+	var s := 26.0
+	while s < up.length:
+		line.append(_flat(city.point(up, s, -2.7 * way)))
+		s += 3.0
 	if way < 0.0:
-		line.append_array(_turn_out(hw.gaps[1], 1.0))
-	var r := await _drive(line, hill.point(60.0, 0.0).y if way > 0.0 else city.point(hw, hw.gaps[0] - 120.0, 0.0).y, 15.0)
+		line.reverse()
+	return line
+
+# way 1: from behind the barrier over the top and down to the valley road.
+# way -1: up from the valley road, over the top, and left across the highway towards the city.
+func _tour(way: float) -> void:
+	var line := _lane(60.0, hill.length) if way > 0.0 else _link(1.0)
+	line.append_array(_link(-1.0) if way > 0.0 else _lane(hill.length, 33.0))
+	if way < 0.0:
+		line.append_array(_turn_out(hw.gaps[0], 1.0))
+	var r := await _drive(line, hill.point(60.0, 0.0).y if way > 0.0 else city.point(up, 26.0, 0.0).y, 15.0)
 	_check("%s over the top %s" % [car.spec.name, "to the valley" if way > 0.0 else "to the city"], r.done and r.crest, "%s, %.0f km/h on average, highest %.0f m" % [r.how, hill.length / r.time * 3.6, r.high])
 	_check("clean drive", r.touched == 0 and r.loose.size() < 10 and r.kick < 3.0 and r.air < 20, "rail %d ticks, off the asphalt %d ticks %s, over the middle line %d ticks, in the air %d, biggest kick %.1f m/s at %s" % [r.touched, r.loose.size(), str(r.loose.slice(0, 2)), r.wrong, r.air, r.kick, r.kick_at.snappedf(1.0)])
 
-# From the city: right off the highway and up; at the fork left into the trail, round the turning place on the peak, back down
+# From the city: right off the highway onto the valley road, and right again up the pass; at the fork left into the trail, round the turning place on the peak, back down
 # and left to the car park. Then the fork's other two turns.
 func _trail() -> void:
-	var line := _turn_in(hw.gaps[0], 1.0)
-	line.append_array(_lane(hill.length - 33.0, hill.length - 250.0))
-	var r := await _drive(line, city.point(hw, hw.gaps[0] + 120.0, 0.0).y, 15.0)
+	var line := PackedVector2Array()
+	for k in range(200, 35, -3):
+		line.append(_flat(city.point(hw, k, lerpf(3.0, 5.4, smoothstep(60.0, 110.0, k)))))
+	var ring := func(i: int) -> Vector2: return _flat(main._guard_point(i, up.side * 3.0)) # the right-hand lane
+	Tracks._corner(line, line[-1], ring.call(hw.ring), ring.call(hw.ring + 6))
+	for i in range(hw.ring + 7, up.ring - 6):
+		line.append(ring.call(i))
+	Tracks._corner(line, ring.call(up.ring - 6), ring.call(up.ring), _flat(city.point(up, 35.0, -2.7)))
+	line.append_array(_link(1.0).slice(4))
+	line.append_array(_lane(hill.length, hill.length - 250.0))
+	var r := await _drive(line, city.point(hw, 200.0, 0.0).y, 15.0, 15.0)
 	_check("off the highway, coming from the city", r.done and r.touched == 0 and r.kick < 3.0, "%s, rail %d ticks, biggest kick %.1f m/s" % [r.how, r.touched, r.kick])
 	var t0: float = hill.TRAIL
 	line = _lane(hill.fork + 120.0, hill.fork + 18.0)

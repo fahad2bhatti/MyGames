@@ -44,6 +44,17 @@ func _run() -> void:
 	_check(Vector2(p.x, p.z).distance_to(m) < 25.0 and main.car.global_basis.z.z > 0.9 and main.city.where(p).x == main.city.TOWN, "out of the northern gate, facing the city")
 	main._restart()
 	_check(main.car.global_position.distance_to(p) > 100.0, "RESTART starts at the garage again")
+	for k in [2, 3]: # the valley road's two gates
+		var l = main.city.links[k]
+		main.roam = false
+		main._set_car(main.city.point(l, 30.0, -2.5), main.city.dir_at(l, 30.0), 12.0)
+		var out: bool = await _go(1.0, 300)
+		_check(not out and main.city.along(l, Vector2(main.car.global_position.x, main.car.global_position.z)).x < main.city.ARCH, "%s is barred in a delivery" % l.name)
+		main.roam = true
+		main._set_car(main.city.point(l, 30.0, -2.5), main.city.dir_at(l, 30.0), 12.0)
+		_check(await _go(1.0, 400) and main.map_name == l.map, "through the gate %s" % l.name)
+		main.travel("open", "")
+		await _loaded()
 	main.roam = false # as in a delivery
 	main._set_car(Vector3(m.x + 6.0, main.city.Y, m.y + 45.0), Vector2(0, -1), 15.0)
 	_check(not await _go(1.0, 300) and main.car.global_position.z > m.y - 2.0, "shut in a delivery: the car stands %.1f m before it" % (main.car.global_position.z - m.y))

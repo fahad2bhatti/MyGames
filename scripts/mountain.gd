@@ -1,5 +1,5 @@
 extends Node3D
-# FALCON PASS, the old road over the mountains. The way up leaves the highway south of the tunnel and climbs in hairpins; just
+# FALCON PASS, the old road over the mountains. The way up leaves the valley road (link 1 of city.gd) and climbs in hairpins; just
 # before the top a trail, dirt and stones, forks off to the peak. The road itself goes on over the top and comes down to the
 # highway north of the tunnel, exit only. The lines of both and the hills under them are in mountain_data.gd. Metres (s) count
 # along the road from its north end; the trail's start at TRAIL.
@@ -50,7 +50,7 @@ var fork: float                 # s of the fork, on the road
 var brink: float                # m from the road's middle to its rail there
 var horn: Vector2               # the rock with the flag beyond the turning place
 var map_lines: Array[PackedVector2Array] = [] # for the minimap
-var ends: Array[float] = []     # where the two ends meet the highway, m along it
+var ends: Array[float] = []     # where the north end meets the highway, m along it
 var _main: Node
 var _paint: StandardMaterial3D  # vertex colours: rails, lines, signs, huts
 var _lamps: Array[Node3D] = []  # lit with the headlights
@@ -81,8 +81,7 @@ func plan(m: Node) -> void: # after city.plan(), before the terrain is shaped
 	for i in n:
 		bend.append((dir[_next(i, 1)] - dir[_next(i, -1)]).dot(left[i]) / (2.0 * STEP))
 	var hw = m.city.links[0]
-	for e: int in [0, first - 1]:
-		ends.append(m.city.along(hw, Vector2(pts[e].x, pts[e].z)).x)
+	ends.append(m.city.along(hw, Vector2(pts[0].x, pts[0].z)).x)
 	for i in n:
 		var s := i * STEP if i < first else TRAIL + (i - first) * STEP
 		var tight := 0.0 # 1 in a hairpin: wider, and banked
@@ -92,7 +91,7 @@ func plan(m: Node) -> void: # after city.plan(), before the terrain is shaped
 			tight += absf(b)
 			lean += b
 		edge.append(HALF + 1.3 * minf(tight, 1.0) if i < first else THALF + 1.6 * minf(tight, 1.0))
-		var j := 0 if s < length * 0.5 else 1 # near the highway the surface lies in its plane, and the trail's in the road's
+		var j := 0 # near the highway the surface lies in its plane, and the trail's in the road's
 		var f: Vector2 = m.city.dir_at(hw, ends[j]) if i < first else dir[Data.FORK]
 		var hs: float = (m.city.height(hw, ends[j] + 5.0) - m.city.height(hw, ends[j] - 5.0)) / 10.0 if i < first else (pts[Data.FORK + 1].y - pts[Data.FORK - 1].y) / (2.0 * STEP)
 		roll.append(hs * f.dot(left[i]) * (1.0 - smoothstep(12.0, 50.0, _end(s))) - 0.05 * clampf(lean, -1.0, 1.0))
@@ -120,8 +119,8 @@ func _spot(s: float) -> Vector2:
 	var i := clampi(int(k), 0, first - 2) if s < TRAIL * 0.5 else clampi(int(k), first, pts.size() - 2)
 	return Vector2(i, k - i)
 
-func _end(s: float) -> float: # m from the nearer junction with the highway, or for the trail from the road's middle
-	return minf(s, length - s) if s < TRAIL * 0.5 else s - TRAIL
+func _end(s: float) -> float: # m from the junction with the highway, or for the trail from the road's middle
+	return s if s < TRAIL * 0.5 else s - TRAIL
 
 # Widens one side of the road (0 = left) round point i: `full` m to each side at full depth, then a taper.
 func _lay_by(side: int, i: int, full: float, taper: float, depth: float) -> void:
@@ -144,6 +143,8 @@ func _raster() -> void:
 	best.resize(FW * FH)
 	best.fill(INF)
 	for i in range(0, pts.size(), 2):
+		if i == first: # it lies in the middle of the road, which has the say there
+			continue
 		var p := pts[i]
 		var r := maxf(wide[0][i], wide[1][i]) + 16.0
 		var x0 := maxi(ceili((p.x - r - AREA.position.x) / CELL), 0)
@@ -170,7 +171,7 @@ func _is_fine(tx: int, tz: int) -> bool:
 # x: 0 on this road, -1 off it; y: m along it; z: m to the left of its middle. The junctions' mouths belong to the highway.
 func where(p: Vector3) -> Vector3:
 	var w := _find(p)
-	return w if w.x >= 0.0 and (w.y > TRAIL * 0.5 or _end(w.y) > 20.0) else Vector3(-1, 0, 0)
+	return w if w.x >= 0.0 and (w.y > TRAIL * 0.5 or w.y > 20.0 and w.y <= length) else Vector3(-1, 0, 0)
 
 func _find(p: Vector3) -> Vector3:
 	var gx := roundi((p.x - AREA.position.x) / CELL)
@@ -226,10 +227,9 @@ func point(s: float, off: float) -> Vector3:
 		if e < brink + TSIDE: # beside the road it lies in its surface
 			p = p.lerp(point(fork + off * signf(_left_at(s).dot(dir_at(fork))), -e), smoothstep(brink + TSIDE - THALF, brink, e))
 	elif e < MOUTH: # beside the highway it follows that road's bend and slope
-		var j := 0 if s < length * 0.5 else 1
 		var hw = _main.city.links[0]
-		var way := signf(_left_at(s).dot(_main.city.dir_at(hw, ends[j])))
-		p = p.lerp(_main.city.point(hw, ends[j] + off * way, e), smoothstep(MOUTH, HRAIL, e))
+		var way := signf(_left_at(s).dot(_main.city.dir_at(hw, ends[0])))
+		p = p.lerp(_main.city.point(hw, ends[0] + off * way, e), smoothstep(MOUTH, HRAIL, e))
 	return p
 
 # The trail is rough: humps, and hollows that tilt the car. Level at the fork and on the peak.
@@ -240,7 +240,7 @@ func _rough(s: float, off: float) -> float:
 func road_y(w: Vector3) -> float:
 	return point(w.y, w.z).y
 
-# Half width of the asphalt (or dirt) on one side (0 = left), flared into the highway at either end, and the trail into the road.
+# Half width of the asphalt (or dirt) on one side (0 = left), flared into the highway at the north end, and the trail into the road.
 func _wide(s: float, side: int) -> float:
 	var i := _spot(s)
 	var trail := s > TRAIL * 0.5
@@ -262,7 +262,7 @@ func _rail(s: float, side: int) -> float:
 # Same answer as main._guard_at(), or nothing when this road has no say.
 func guard(p: Vector3) -> Array:
 	var w := _find(p)
-	if w.x < 0.0:
+	if w.x < 0.0 or w.y > length and w.y < TRAIL * 0.5: # past its end in the valley the link has the say
 		return []
 	var side := 0 if w.z > 0.0 else 1
 	var l := _out(w.y, side) * (1.0 - 2.0 * side)
@@ -271,7 +271,7 @@ func guard(p: Vector3) -> Array:
 	if _end(w.y) < MOUTH and w.y < TRAIL * 0.5: # beside the highway
 		var hw = _main.city.links[0]
 		var h: Vector2 = _main.city.along(hw, Vector2(p.x, p.z))
-		if h.y < 0.0 or absf(h.x - ends[0 if w.y < MOUTH else 1]) > SIDE:
+		if h.y < 0.0 or absf(h.x - ends[0]) > SIDE:
 			return []
 		return [Vector3(l.x, 0, l.y), w.z, INF] if h.y > HRAIL - 0.5 or _turns(_main.city.dir_at(hw, h.x), 1.0) else []
 	var a := _rail(w.y, 0)
@@ -290,7 +290,7 @@ func _turns(f: Vector2, side: float) -> bool:
 func rescue(p: Vector3, facing: Vector2) -> Array:
 	var s := _find(p).y
 	var trail := s > TRAIL * 0.5
-	s = clampf(s, TRAIL + 24.0, peak_s) if trail else clampf(s, MOUTH + 12.0, length - MOUTH - 12.0)
+	s = clampf(s, TRAIL + 24.0, peak_s) if trail else clampf(s, MOUTH + 12.0, length - 12.0)
 	var way := 1.0 if dir_at(s).dot(facing) >= 0.0 and s > 50.0 else -1.0 # out of the closed end, not into the barrier
 	return [point(s, 0.0 if trail else -LANE * way), dir_at(s) * way, (point(s + 2.0, 0).y - point(s - 2.0, 0).y) / 4.0 * way]
 
@@ -309,9 +309,16 @@ func shape(hd: PackedFloat32Array, done: PackedByteArray) -> void:
 			if h > 150.0:
 				hd[r * w + c] = lerpf(h, 150.0 + (h - 150.0) * 0.42, clampf((1150.0 - absf(c * 20.0 - 1500.0)) / 150.0, 0.0, 1.0))
 	var new := Data.hills()
+	var link = _main.city.links[1]
 	for r in Data.BOX.size.y:
 		for c in Data.BOX.size.x:
-			hd[(r + Data.BOX.position.y) * w + c + Data.BOX.position.x] = new[r * Data.BOX.size.x + c]
+			var k: int = (r + Data.BOX.position.y) * w + c + Data.BOX.position.x
+			var q: Vector2 = Vector2(k % w, k / w) * 20.0 + _main.GRID_AT
+			var t := 1.0 # beside the link the ground stays as it was levelled for it
+			if link.box.has_point(q):
+				var s: Vector2 = _main.city.along(link, q)
+				t = smoothstep(29.0, 75.0, maxf(absf(s.y), s.x - link.length))
+			hd[k] = lerpf(old[k], new[r * Data.BOX.size.x + c], t)
 	for k in range(100 * w, 190 * w):
 		if absf(hd[k] - old[k]) > 0.01:
 			done[k] = 1
@@ -429,7 +436,7 @@ func _carve() -> void:
 			off = w.z
 		var o := _rail(s, 0 if off > 0.0 else 1)
 		var t := smoothstep(o + 7.4, o + 10.8, absf(off))
-		if t < 1.0:
+		if t < 1.0 and (k < FW * (FH - 1) or i >= first): # along the last row the coarse land joins it, already level
 			fine[k] = lerpf(minf(point(s, off).y - 0.5, nat[k] - 1.0), nat[k], t)
 	_fine = fine
 
@@ -594,13 +601,12 @@ var _kind: Array[Array] = [] # of each of them [left, right]: a byte per row
 func _lay_rows() -> void:
 	var s := HRAIL
 	var rows := PackedFloat32Array([HWAY - 2.0, HWAY - 1.0, HWAY, HWAY + 1.0])
-	while s < length - HRAIL:
+	while s < length - 1.0:
 		rows.append(s)
 		var i := clampi(int(s / STEP), 0, first - 4)
-		s = s + 1.0 if minf(s, length - s) < MOUTH + 2.0 else snappedf(s, STEP) + (STEP if maxf(absf(bend[i]), absf(bend[i + 3])) > 0.012 else STEP * 2.0)
-	rows.append(length - HRAIL)
-	for lead: float in [HWAY + 1.0, HWAY, HWAY - 1.0, HWAY - 2.0]:
-		rows.append(length - lead)
+		s = s + 1.0 if s < MOUTH + 2.0 else snappedf(s, STEP) + (STEP if maxf(absf(bend[i]), absf(bend[i + 3])) > 0.012 else STEP * 2.0)
+	rows.append(length)
+	rows.append(length + 0.5) # laps over the link's end
 	_rows.append(rows)
 	rows = PackedFloat32Array([TRAIL + brink - 3.0, TRAIL + brink - 2.0, TRAIL + brink - 1.0])
 	s = TRAIL + brink
@@ -658,7 +664,7 @@ func _build_road(line: int, top: Material, gravel: Material, rock: Material) -> 
 		var edges := white.slice(0, 2)
 		if line == 0:
 			road.row(1, PackedVector3Array([point(at, _wide(at, 0)) + lift, point(at, 0.0) + lift, point(at, -_wide(at, 1)) + lift]), white)
-			at = clampf(at, HWAY, length - HWAY) # nothing but asphalt on the highway itself
+			at = maxf(at, HWAY) # nothing but asphalt on the highway itself
 		else: # two ruts that wander about, snow left between and beside them
 			dark = DIRT
 			var worn := DIRT.lerp(Color(0.05, 0.034, 0.022), smoothstep(peak_s - 12.0, peak_s - 26.0, at) * smoothstep(8.0, 24.0, e))
@@ -920,14 +926,17 @@ func _signs() -> void:
 	var c: Node = _main.city
 	var hw = c.links[0]
 	var top := Data.TOP * STEP
-	for k in 2: # on the highway, 90 m before the junction from either side, and at the end of this road
-		for way: float in [1.0, -1.0]: # driving away from the valley, and towards it
-			if k == 0 and way > 0.0:
-				continue # no way up there, and the other one is behind the car
-			var s := ends[k] - 90.0 * way
-			var text := "FALCON PASS\nAFTER THE TUNNEL" if k == 0 else ("<< FALCON PASS\n%.1f km" if way > 0.0 else "FALCON PASS >>\n%.1f km") % ((length - top) / 1000.0)
-			_sign(c.point(hw, s, -14.2 * way) + Vector3.DOWN * 0.8, -c.dir_at(hw, s) * way, text, Vector2(5.2, 1.9), 2.6)
-		_sign(c.point(hw, ends[k], -14.2) + Vector3.DOWN * 0.8, _left_of_highway(ends[k]), "<< LARKHAVEN     TUNNEL >>" if k == 0 else "<< TUNNEL     VALLEY >>", Vector2(8.0, 1.5), 1.8)
+	for l in c.links: # on the valley road, 80 m before every turn from either side
+		for way: int in [1, -1]:
+			var i := posmod(l.ring - 14 * way, _main._trk.size())
+			var wide_ := maxf(4.4, l.name.length() * 0.52)
+			_sign(_main._guard_point(i, l.side * (8.8 + wide_ * 0.5)) + Vector3.DOWN * 0.4, -_main._tangent(i) * way, l.name + " >>" if l.side * way < 0.0 else "<< " + l.name, Vector2(wide_, 1.5), 2.2)
+	_sign(c.point(hw, ends[0] + 90.0, 14.2) + Vector3.DOWN * 0.8, c.dir_at(hw, ends[0] + 90.0), "FALCON PASS\nFROM THE VALLEY", Vector2(5.2, 1.9), 2.6) # no way up there
+	_sign(c.point(hw, ends[0], -14.2) + Vector3.DOWN * 0.8, _left_of_highway(ends[0]), "<< LARKHAVEN     TUNNEL >>", Vector2(8.0, 1.5), 1.8)
+	var up = c.links[1]
+	_sign(c.point(up, 40.0, -10.6), -c.dir_at(up, 40.0), "FALCON PASS\n%.1f km" % ((length - top + up.length) / 1000.0), Vector2(4.2, 1.8), 2.0)
+	var across: Vector3 = _main._guard_point(up.ring, -up.side * 10.4) # over the valley road, for those who come down
+	_sign(across, c.dir_at(up, 0.0), "<< CITY, DESERT\nNORTHERN ROAD >>", Vector2(7.0, 2.2), 1.6)
 	# on the way up: how far to the top, on the right-hand side
 	for d in range(500, int(length - top) - 60, 500):
 		_beside(top + d, -1.0, "TOP\n%.1f km" % (d / 1000.0), Vector2(1.5, 1.1))
@@ -1072,16 +1081,13 @@ func _side(s: float, off: float) -> Vector3:
 	p.y = ground(Vector2(p.x, p.z), true)
 	return p
 
-# main._build_guardrails(): the highway's rails with an opening at each junction, and walls along this road. [points, side, no beam]
+# main._build_guardrails(): the highway's rails with an opening at the junction, and walls along this road. [points, side, no beam]
 func rails(runs: Array) -> Array:
 	var c: Node = _main.city
 	var hw = c.links[0]
 	var gaps: Array[float] = hw.gaps
-	var out := []
-	for run: Array in runs:
-		if run[1] < 0.0:
-			out.append(run)
-			continue
+	var out := runs.slice(1)
+	for run: Array in [runs[0]]: # the highway's left side
 		var part := PackedVector3Array()
 		var g := 0
 		for p: Vector3 in run[0]:
@@ -1103,7 +1109,7 @@ func rails(runs: Array) -> Array:
 				if _kind[line][side][r] == OPEN and not run.is_empty():
 					out.append([run, 1.0 - 2.0 * side, true])
 					run = PackedVector3Array()
-				elif _kind[line][side][r] != OPEN and _end(at) > [HRAIL, brink][line] - 0.5:
+				elif _kind[line][side][r] != OPEN and _end(at) > [HRAIL, brink][line] - 0.5 and (line == 1 or at <= length):
 					run.append(point(at, _rail(at, side) * (1.0 - 2.0 * side)))
 			out.append([run, 1.0 - 2.0 * side, true])
 	return out

@@ -79,7 +79,8 @@ func _surface() -> void:
 		var s := 7.0
 		while s < l.length:
 			for o: float in ([-5.5, -3.0, 0.0, 3.0, 5.5] if s < 90.0 or s > l.length - 45.0 else [-9.7, -5.0, -1.0, 1.0, 5.0, 9.7]):
-				spots.append(city.point(l, s, o))
+				if not l.half or absf(o) < l.half: # the short links are narrow
+					spots.append(city.point(l, s, o))
 			if s < 40.0: # the flare
 				for o: float in [-1.0, 1.0]:
 					spots.append(city.point(l, s, o * (city._wide(l, s) - 1.0)))
@@ -144,9 +145,9 @@ func _lanes() -> void:
 	var bad := []
 	var n := 0
 	for l in city.links:
-		for lane: float in [-8.4, -5.2, -2.0, 2.0, 5.2, 8.4]:
+		for lane: float in ([-3.4, 3.4] if l.half else [-8.4, -5.2, -2.0, 2.0, 5.2, 8.4]):
 			var s := 2.0
-			while s < l.length + 8.0:
+			while s < (l.length - 8.0 if l.half else l.length + 8.0): # behind a gate to another map the road ends at a wall
 				var f: Vector2 = city.dir_at(l, minf(s, l.length))
 				var o := lane * clampf(minf((s + 20.0) / 100.0, (l.length + 105.0 - s) / 110.0), 0.4, 1.0) # the road is narrower at its ends
 				var p: Vector3 = city.point(l, minf(s, l.length), o) + Vector3(f.x, 0, f.y) * maxf(s - l.length, 0.0)
@@ -345,10 +346,13 @@ func _walls() -> void:
 				cases.append([city.point(l, 34.0, 0.0), -city.dir_at(l, 34.0).rotated(a * sd), v]) # at the junction corners
 				cases.append([city.point(l, l.length - 10.0, sd), -city.dir_at(l, l.length - 10.0).rotated(a * sd * 0.6), v]) # past the gate, at the barrier's nose
 				cases.append([city.point(l, 85.0, -0.5 * sd), city.dir_at(l, 85.0).rotated(a * sd * 0.2), v]) # ...and its other one
+				if l.half: # a short link: neither barrier nor tunnel
+					continue
 				cases.append([city.point(l, 330.0, -5.2 * sd), city.dir_at(l, 330.0).rotated(a), v * 1.15]) # barrier or rail in the open
 				cases.append([city.point(l, 900.0, -5.2 * sd), city.dir_at(l, 900.0).rotated(-a), v * 1.15]) # and in the tunnel
 				cases.append([city.point(l, 445.0, -5.2 * sd), city.dir_at(l, 445.0).rotated(-a * sd), v * 1.15]) # at the tunnel's front
 	var bad := []
+	main._leaving = true # the gates to other maps stay shut for this
 	for c: Array in cases:
 		main._set_car(c[0], c[1], c[2])
 		car.throttle_override = 0.6
@@ -358,6 +362,8 @@ func _walls() -> void:
 			await physics_frame
 			var p := car.global_position
 			var w: Vector3 = city.where(p)
+			if main.mountain.where(p).x >= 0.0: # up the pass road: mountain_test.gd looks after that
+				break
 			var y: float = city.road_y(w) if w.x >= 0.0 else main._trk_y[int(main._nearest(p).x) % main._trk.size()]
 			if p.y < y - 1.0 or p.y > y + 2.5: why = "height %.1f" % (p.y - y)
 			elif car.global_basis.y.y < 0.7: why = "tipped"
@@ -368,6 +374,7 @@ func _walls() -> void:
 				bad.append([c[0].snappedf(1.0), snappedf(c[1].angle(), 0.1), c[2], why, f, p.snappedf(0.1)])
 				break
 	car.throttle_override = 0.0
+	main._leaving = false
 	_check("walls and rails hold", bad.is_empty(), "%d of %d: %s" % [bad.size(), cases.size(), str(bad.slice(0, 5))])
 
 # ---------------- the tour ----------------
