@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""The northern road: one road over three mountains, each starting where the last one ends, and the land around it.
+
+    python3 tools/make_north.py [picture.png]        needs numpy (and Pillow for the picture)
+
+Change MOUNTAINS to move things. Writes assets/north_land.bin (ground heights) and scripts/north_data.gd (road, river, places).
+x: across, z: the way north is -z, metres.
+"""
+import math, os, sys
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STEP = 3.0                 # m between the road's points
+CELL = 5.0                 # m between ground heights
+WIDE = 1100.0              # the land reaches from -WIDE to WIDE
+START = 40.0               # height of the first valley
+SLOPE = 0.078              # wanted climb
+RADIUS = 24.0              # of a hairpin
+# foot: valley road before the climb, m; top: height of the pass; end: height of the next valley; legs: [half width, distance between legs] up, down
+MOUNTAINS = [
+    dict(name='CHEENAR PASS', foot=700, top=255, end=115, up=(300, 84), down=(270, 80), at=-60, seed=3),   # green: long easy legs
+    dict(name='SHEESHA PASS', foot=1000, top=390, end=215, up=(215, 74), down=(240, 76), at=110, seed=8),  # rock: a long run by the lake, then narrow and tight
+    dict(name='BARFANI TOP', foot=600, top=545, end=250, up=(400, 104), down=(370, 100), at=-40, seed=5),  # snow: wide sweeps
+]
+
+
+# ---------------- The road ----------------
+def layout():
+    """Bends [x, z, radius], and marks [bend number, height]: between two marks the road climbs evenly."""
+    p, marks, z = [(0.0, 0.0, 0.0)], [(0, START)], -60.0
+    x, low = 0.0, START
+    for m in MOUNTAINS:
+        rnd = np.random.default_rng(m['seed'])
+        n = max(2, round(m['foot'] / 210))
+        for k in range(n):                           # winding along the river
+            z -= m['foot'] / n
+            x = m['at'] * (k + 1) / n + (70 + 35 * rnd.random()) * (-1) ** k
+            p.append((x, z, 95.0))
+        marks.append((len(p) - 1, low))
+        for way, rise in (('up', m['top'] - low), ('down', m['top'] - m['end'])):
+            half, gap = m[way]
+            legs = max(3, round(rise / (SLOPE * (2 * half + gap * 0.6))))
+            side = 1 if x < m['at'] else -1
+            z -= 115
+            for k in range(legs):
+                reach = half * (0.82 + 0.3 * rnd.random())
+                x = m['at'] + side * reach
+                tilt = 14 * rnd.random()
+                p.append((x, z - tilt, RADIUS))
+                p.append((x + side * 6, z - gap - tilt, RADIUS))
+                z -= gap
+                side = -side
+            z -= 60
+            x = m['at'] + side * 60
+            if way == 'up':                          # over the pass
+                p.append((x, z - 70, 55.0))
+                marks.append((len(p) - 1, m['top']))
+                z -= 260
+                x = m['at'] + side * 20
+                p.append((x, z, 55.0))
+            else:
+                p.append((x, z - 70, 55.0))
+                marks.append((len(p) - 1, m['end']))
+                z -= 130
+        low = m['end']
+    p.append((x * 0.3, z - 260, 0.0))
+    marks.append((len(p) - 1, low))
+    return p, marks
+
+
+def centreline(corners):
+    """Straights joined by arcs, a point about every metre."""
+    p = np.array([r[:2] for r in corners], float)
+    ends = [(p[0], p[0])]
+    for i in range(1, len(p) - 1):
+        a, b = p[i - 1] - p[i], p[i + 1] - p[i]
+        a, b = a / np.hypot(*a), b / np.hypot(*b)
+        th = math.pi - math.acos(np.clip(a @ b, -1, 1))
+        t = corners[i][2] * math.tan(th / 2)
+        ends.append((p[i] + a * t, p[i] + b * t, a, b, th, corners[i][2], t))
+    ends.append((p[-1], p[-1]))
+    pts = [p[0]]
+    for i in range(1, len(p)):
+        s0, e0 = ends[i - 1][1], ends[i][0]
+        d = p[i] - p[i - 1]
+        gap = (e0 - s0) @ d / np.hypot(*d)
+        assert gap >= 0, 'bends overlap before corner %d %s by %.1f m' % (i, corners[i], -gap)
+        n = max(1, int(gap))
+        pts += [s0 + (e0 - s0) * k / n for k in range(1, n + 1)]
+        if i < len(p) - 1:
+            _, _, a, b, th, r, t = ends[i]
+            if th > 1e-3:
+                mid = p[i] + (a + b) / np.hypot(*(a + b)) * math.hypot(r, t)
+                v, w = ends[i][0] - mid, ends[i][1] - mid
+                turn = np.sign(v[0] * w[1] - v[1] * w[0]) * th
+                n = max(1, int(r * th))
+                for k in range(1, n + 1):
+                    c, s = math.cos(turn * k / n), math.sin(turn * k / n)
+                    pts.append(mid + np.array([v[0] * c - v[1] * s, v[0] * s + v[1] * c]))
+    return np.array(pts)
+
+
+def resample(p, step):
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    s = np.linspace(0, d[-1], round(d[-1] / step) + 1)
+    return np.c_[np.interp(s, d, p[:, 0]), np.interp(s, d, p[:, 1])], s
+
+
+def smooth(a, n):
+    return np.convolve(np.pad(a, (n // 2, n // 2), mode='edge'), np.ones(n) / n, mode='valid')
+
+
+def heading(c):
+    return np.unwrap(np.arctan2(np.gradient(c[:, 1]), np.gradient(c[:, 0])))
+
+
+def warp(q):
+    """Bends the whole plan, so that legs above each other follow the same spurs and gullies and keep their distance."""
+    x, z = q[:, 0], q[:, 1]
+    z2 = z + 46 * np.sin(x / 118 + z / 900) + 17 * np.sin(x / 47 + z / 520 + 1)
+    return np.c_[x + 48 * np.sin(z / 210 + 0.5) + 20 * np.sin(z / 95), z2]
+
+
+corners, marks = layout()
+raw = centreline(corners)
+bends = warp(np.array([q[:2] for q in corners]))
+raw = warp(raw)
+c, s = resample(np.c_[smooth(raw[:, 0], 9), smooth(raw[:, 1], 9)], 1.0)
+k0 = np.abs(np.gradient(heading(c)))
+near = np.array([k0[max(0, i - 55):i + 56].max() for i in range(len(k0))])
+sway = smooth(np.clip((1 / 34 - near) / (1 / 34 - 1 / 70), 0, 1), 81) * np.clip((np.minimum(s, s[-1] - s) - 70) / 80, 0, 1)
+c[:, 1] += sway * (9 * np.sin(c[:, 0] / 41 + 0.6) + 6 * np.sin(c[:, 0] / 23 + 2.1))  # spurs and gullies: every leg of a face swings alike
+for _ in range(400):                                 # open up what the warp made too tight
+    k0 = np.abs(np.gradient(heading(c)))
+    tight = smooth(np.where(k0 > 1 / 21, 1.0, 0.0), 41) > 0
+    if not tight.any():
+        break
+    f = smooth(tight.astype(float), 31)[:, None]
+    c = c * (1 - f) + np.c_[smooth(c[:, 0], 21), smooth(c[:, 1], 21)] * f
+    c, s = resample(c, 1.0)
+c, s = resample(c, STEP)
+length = s[-1]
+curve = np.abs(np.gradient(heading(c))) / STEP
+at = [0]                                             # marks as road points
+for k, _ in marks[1:]:
+    q = bends[k]
+    d = np.hypot(*(c - q).T)
+    d[:at[-1]] = 1e9
+    at.append(int(np.argmin(d)))
+y = np.zeros(len(s))
+ease = 1 - 0.4 * smooth(np.clip(curve * 20, 0, 1), 15)
+for (a, b), (ya, yb) in zip(zip(at, at[1:]), zip([m[1] for m in marks], [m[1] for m in marks][1:])):
+    w = ease[a:b + 1] * np.clip(np.minimum(s[a:b + 1] - s[a], s[b] - s[a:b + 1]) / 70, 0.02, 1)
+    y[a:b + 1] = ya + (yb - ya) * np.r_[0, np.cumsum((w[1:] + w[:-1]) / 2)] / ((w[1:] + w[:-1]) / 2).sum()
+flat = [i for i, (m0, m1) in enumerate(zip(marks, marks[1:])) if m0[1] == m1[1]]
+for i in flat:                                       # valley roads roll a little
+    a, b = at[i], at[i + 1]
+    y[a:b + 1] += 2.5 * np.sin((s[a:b + 1] - s[a]) / 55) * np.clip(np.minimum(s[a:b + 1] - s[a], s[b] - s[a:b + 1]) / 80, 0, 1)
+y = smooth(y, 15)
+
+# ---------------- The land ----------------
+Z0 = math.floor((c[:, 1].min() - 350) / 40) * 40.0
+Z1 = 360.0
+COARSE = 10.0
+nx, nz = int(2 * WIDE / COARSE) + 1, int((Z1 - Z0) / COARSE) + 1
+XX, ZZ = np.meshgrid(-WIDE + np.arange(nx) * COARSE, Z0 + np.arange(nz) * COARSE)
+
+
+def distance(points, X, Z, reach=1e9):
+    """To the nearest of the points, and which one that is. Works in strips, so far strips never look at far points."""
+    best, who = np.full(X.shape, 1e9), np.zeros(X.shape, int)
+    for r0 in range(0, X.shape[0], 16):
+        zs = Z[r0:r0 + 16]
+        idx = np.where((points[:, 1] > zs.min() - reach) & (points[:, 1] < zs.max() + reach))[0]
+        for part in np.array_split(idx, max(1, len(idx) // 128)):
+            if len(part):
+                d = (X[r0:r0 + 16, :, None] - points[part, 0]) ** 2 + (zs[:, :, None] - points[part, 1]) ** 2
+                k = d.argmin(2)
+                v = np.take_along_axis(d, k[..., None], 2)[..., 0]
+                m = v < best[r0:r0 + 16]
+                best[r0:r0 + 16][m] = v[m]
+                who[r0:r0 + 16][m] = part[k][m]
+    return np.sqrt(best), who
+
+
+def noise(cell, seed, X, Z):
+    """Smooth random hills, 0 to 1: slopes chosen at the corners of a grid that is turned differently for every seed."""
+    r = np.random.default_rng(seed).random((256, 256)) * math.tau
+    c, s = math.cos(seed * 1.3 + 0.4), math.sin(seed * 1.3 + 0.4)
+    u, v = (X * c - Z * s) / cell + 1000, (X * s + Z * c) / cell + 1000
+    i, j = np.floor(u).astype(int), np.floor(v).astype(int)
+    a, b = u - i, v - j
+    dot = lambda di, dj: np.cos(r[(j + dj) % 256, (i + di) % 256]) * (a - di) + np.sin(r[(j + dj) % 256, (i + di) % 256]) * (b - dj)
+    p, q = a ** 3 * (a * (a * 6 - 15) + 10), b ** 3 * (b * (b * 6 - 15) + 10)
+    n = (dot(0, 0) * (1 - p) + dot(1, 0) * p) * (1 - q) + (dot(0, 1) * (1 - p) + dot(1, 1) * p) * q
+    return np.clip(0.5 + n * 0.75, 0, 1)
+
+
+def fill(known, value):
+    """A smooth surface through the known cells: first from coarser and coarser averages, then relaxed."""
+    w, v = [known.astype(float)], [np.where(known, value, 0.0)]
+    while min(w[-1].shape) > 2:
+        a = np.pad(w[-1], ((0, w[-1].shape[0] % 2), (0, w[-1].shape[1] % 2)))
+        b = np.pad(v[-1], ((0, v[-1].shape[0] % 2), (0, v[-1].shape[1] % 2)))
+        q = lambda t: t[::2, ::2] + t[1::2, ::2] + t[::2, 1::2] + t[1::2, 1::2]
+        tot = q(a)
+        val = np.where(tot > 0, q(b) / np.maximum(tot, 1e-9), 0)
+        w.append(np.minimum(tot, 1)); v.append(val * w[-1])
+    out = v[-1] / np.maximum(w[-1], 1e-9)
+    for lw, lv in zip(w[-2::-1], v[-2::-1]):
+        up = np.repeat(np.repeat(out, 2, 0), 2, 1)[:lw.shape[0], :lw.shape[1]]
+        mean = lv / np.maximum(lw, 1e-9)
+        out = np.where(lw >= 1, mean, lw * mean + (1 - lw) * up)
+        for _ in range(60):
+            e = np.pad(out, 1, mode='edge')
+            avg = (e[:-2, 1:-1] + e[2:, 1:-1] + e[1:-1, :-2] + e[1:-1, 2:]) / 4
+            out = np.where(lw >= 1, mean, avg)
+    return out
+
+
+from_road, who = distance(c[::2], XX, ZZ)
+known = from_road < COARSE * 0.75
+value = y[::2][who].copy()
+# the river runs beside the valley roads, on the side away from the next climb, and leaves the map to the west
+rivers = []
+for i in flat:
+    a, b = at[i], at[i + 1]
+    if b - a < 40:
+        continue
+    t = np.arange(a, b, 4)
+    f = np.gradient(c, axis=0)[t]
+    f /= np.hypot(*f.T)[:, None]
+    mid = np.array([smooth(c[:, 0], 121)[t], c[t, 1]]).T
+    line = mid + np.array([-150.0, 0])
+    line = np.r_[[[-WIDE, line[0, 1] + 60]], line, [[-WIDE, line[-1, 1] - 60]]]
+    line, _ = resample(np.c_[line[:, 0], line[:, 1]], 5.0)
+    line[:, 0], line[:, 1] = smooth(line[:, 0], 61), smooth(line[:, 1], 61)
+    rivers.append((line, np.full(len(line), y[a:b].min() - 11.0)))
+from_river = np.full(XX.shape, 1e9)
+water = np.zeros(XX.shape)
+for line, h in rivers:
+    d, k = distance(line, XX, ZZ)
+    m = d < from_river
+    from_river[m], water[m] = d[m], h[k][m]
+wet = (from_river < 14) & (from_road > 45)
+known |= wet
+value[wet] = water[wet] - 2.5
+rim = (np.abs(XX) > WIDE - 15) | (ZZ < Z0 + 15) | (ZZ > Z1 - 15)
+climb = np.interp(-ZZ, -c[::-1, 1][::-1], np.maximum.accumulate(y) * 0 + y)  # height of the road at about this z
+peaks = 170 + 300 * noise(420, 21, XX, ZZ) + 150 * noise(190, 22, XX, ZZ)
+rim &= from_river > 60
+known |= rim
+value[rim] = (climb + peaks)[rim]
+h = fill(known, value)
+crag = sum(k * (1 - np.abs(2 * noise(size, seed, XX, ZZ) - 1) * 2.4) for k, size, seed in [(1.0, 230, 1), (0.5, 110, 2), (0.25, 52, 3)])
+far = np.clip((from_road - 35) / 260, 0, 1) * np.clip((from_river - 25) / 120, 0, 1)
+h += far * (60 * crag + 90 * np.clip((from_road - 150) / 400, 0, 1))
+
+# to 5 m, then the road's bed is cut into it
+fx, fz = int(2 * WIDE / CELL) + 1, int((Z1 - Z0) / CELL) + 1
+X, Z = np.meshgrid(-WIDE + np.arange(fx) * CELL, Z0 + np.arange(fz) * CELL)
+for _ in range(1):
+    a = np.empty((fz, nx)); a[::2] = h; a[1::2] = (h[:-1] + h[1:]) / 2
+    H = np.empty((fz, fx)); H[:, ::2] = a; H[:, 1::2] = (a[:, :-1] + a[:, 1:]) / 2
+d5, w5 = distance(c, X, Z, 60)
+small = (noise(24, 5, X, Z) - 0.5) * 5 + (noise(11, 6, X, Z) - 0.5) * 2
+H += small * np.clip((d5 - 14) / 30, 0, 1)
+t = np.clip((d5 - 11.5) / 13, 0, 1)
+t = t * t * (3 - 2 * t)
+H = np.where(d5 < 60, (y[w5] - 0.25) * (1 - t) + H * t, H)
+
+# ---------------- Check, write ----------------
+grade = np.abs(np.gradient(y, STEP))
+legs = min(np.where(np.abs(s - s[i]) > 130, np.hypot(*(c - c[i]).T), 1e9).min() for i in range(0, len(c), 4))
+gz, gx = np.gradient(H, CELL)
+steep = np.degrees(np.arctan(np.hypot(gx, gz)))
+print('road %.1f km, steepest %.1f %%, tightest radius %.1f m, legs at least %.0f m apart' % (length / 1000, grade.max() * 100, 1 / curve.max(), legs))
+for m, i in zip(MOUNTAINS, [k for k, q in enumerate(marks) if q[1] in [m['top'] for m in MOUNTAINS]]):
+    print('  %s: %.1f km up to %d m, %.1f km down' % (m['name'], (s[at[i]] - s[at[i - 1]]) / 1000, y[at[i]], (s[at[i + 1]] - s[at[i]]) / 1000))
+print('land %d x %d m, %d x %d heights, %.0f to %.0f m; beside the road (15-40 m) half is steeper than %.0f deg, worst tenth %.0f deg'
+      % (2 * WIDE, Z1 - Z0, fx, fz, H.min(), H.max(), *np.percentile(steep[(d5 > 15) & (d5 < 40)], [50, 90])))
+if len(sys.argv) > 1:
+    from PIL import Image, ImageDraw
+    light = np.clip((0.6 * gx + 0.7 + 0.4 * gz) / np.sqrt(gx ** 2 + gz ** 2 + 1), 0, 1)[..., None]
+    zone = np.interp(Z, [c[at[i], 1] for i in range(len(at) - 1, -1, -1)], [marks_i for marks_i in np.linspace(3, 0, len(at))])
+    tint = np.where((zone < 1)[..., None], [92, 132, 70], np.where((zone < 2)[..., None], [158, 136, 110], [225, 230, 238]))
+    img = Image.fromarray((tint * (0.3 + 0.85 * light)).clip(0, 255).astype(np.uint8))
+    draw = ImageDraw.Draw(img)
+    to = lambda q: [((p[0] + WIDE) / CELL, (p[1] - Z0) / CELL) for p in q]
+    for line, _ in rivers:
+        draw.line(to(line), fill=(60, 150, 170), width=5)
+    draw.line(to(c), fill=(20, 20, 25), width=3)
+    for i, q in enumerate(at):
+        u = to([c[q]])[0]
+        draw.ellipse([u[0] - 5, u[1] - 5, u[0] + 5, u[1] + 5], fill=(230, 40, 40))
+    img.save(sys.argv[1])
+
+assert grade.max() < 0.12 and 1 / curve.max() > 18 and legs > 34, 'too steep, too tight or too close'
+low, high = H.min(), H.max()                         # 16 bit are enough: steps of 2 cm
+np.round((H - low) / (high - low) * 65535).astype('<u2').tofile(os.path.join(HERE, '..', 'assets', 'north_land.bin'))
+
+
+def table(v):
+    return ',\n\t\t'.join(','.join('%.2f' % x for x in v[i:i + 30]) for i in range(0, len(v), 30))
+
+
+passes = [at[i] for i, q in enumerate(marks) if q[1] in [m['top'] for m in MOUNTAINS]]
+feet = [at[i] for i in flat]
+open(os.path.join(HERE, '..', 'scripts', 'north_data.gd'), 'w').write('''# The northern road and its rivers, made by tools/make_north.py: change it there, not here.
+const NAMES := [%s]
+const PASSES := [%s] # road point at the top of each mountain
+const FEET := [%s] # ...and where each valley begins; the last one is the end of the road
+const STEP := %.1f # m between the road's points
+# ground heights in assets/north_land.bin: 16 bit each, row by row from the north-west corner
+const AT := Vector2(%.1f, %.1f)
+const SIZE := Vector2i(%d, %d)
+const CELL := %.1f
+const LOW := %.3f
+const HIGH := %.3f
+# x, z, height of the middle of the road, from south to north
+static func road() -> PackedFloat32Array:
+	return PackedFloat32Array([%s])
+# the same for each river's water
+static func rivers() -> Array[PackedFloat32Array]:
+	return [%s]
+''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), STEP, -WIDE, Z0, fx, fz, CELL, low, high,
+       table(np.c_[c, y].ravel()), ',\n\t\t'.join('PackedFloat32Array([%s])' % table(np.c_[l[::4], v[::4]].ravel()) for l, v in rivers)))
