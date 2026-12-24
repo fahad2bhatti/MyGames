@@ -267,6 +267,9 @@ small = (noise(24, 5, X, Z) - 0.5) * 5 + (noise(11, 6, X, Z) - 0.5) * 2
 H += small * np.clip((d5 - 14) / 30, 0, 1)
 t = np.clip((d5 - 11.5) / 13, 0, 1)
 t = t * t * (3 - 2 * t)
+jj, ii = np.mgrid[0:fz, 0:fx]                        # the land falls away to its border, or its edge shows as a sheer wall
+rim = np.clip(np.minimum(np.minimum(ii, fx - 1 - ii), np.minimum(jj, fz - 1 - jj)) * CELL / 280, 0, 1)
+H = 16 + (H - 16) * (0.05 + 0.95 * rim * rim * (3 - 2 * rim))
 H = np.where(d5 < 60, (y[w5] - 0.25) * (1 - t) + H * t, H)
 
 # ---------------- Check, write ----------------
@@ -296,8 +299,10 @@ if len(sys.argv) > 1:
     img.save(sys.argv[1])
 
 assert grade.max() < 0.12 and 1 / curve.max() > 18 and legs > 34, 'too steep, too tight or too close'
-low, high = H.min(), H.max()                         # 16 bit are enough: steps of 2 cm
-np.round((H - low) / (high - low) * 65535).astype('<u2').tofile(os.path.join(HERE, '..', 'assets', 'north_land.bin'))
+TILE = 40                                            # cells along one side of a drawn square, TILE in north.gd
+spans = [v for j in range(0, fz - 1, TILE) for i in range(0, fx - 1, TILE)
+         for v in (H[j:j + TILE + 1, i:i + TILE + 1].min(), H[j:j + TILE + 1, i:i + TILE + 1].max())]
+H.astype('<f4').tofile(os.path.join(HERE, '..', 'assets', 'north_land.bin'))
 
 
 def table(v):
@@ -311,17 +316,18 @@ const NAMES := [%s]
 const PASSES := [%s] # road point at the top of each mountain
 const FEET := [%s] # ...and where each valley begins; the last one is the end of the road
 const STEP := %.1f # m between the road's points
-# ground heights in assets/north_land.bin: 16 bit each, row by row from the north-west corner
+# ground heights in assets/north_land.bin: 32 bit floats, row by row from the north-west corner
 const AT := Vector2(%.1f, %.1f)
 const SIZE := Vector2i(%d, %d)
 const CELL := %.1f
-const LOW := %.3f
-const HIGH := %.3f
+# lowest and highest ground of every square of 40 x 40 cells, in the same order
+static func spans() -> PackedFloat32Array:
+	return PackedFloat32Array([%s])
 # x, z, height of the middle of the road, from south to north
 static func road() -> PackedFloat32Array:
 	return PackedFloat32Array([%s])
 # the same for each river's water
 static func rivers() -> Array[PackedFloat32Array]:
 	return [%s]
-''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), STEP, -WIDE, Z0, fx, fz, CELL, low, high,
+''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), STEP, -WIDE, Z0, fx, fz, CELL, table(spans),
        table(np.c_[c, y].ravel()), ',\n\t\t'.join('PackedFloat32Array([%s])' % table(np.c_[l[::4], v[::4]].ravel()) for l, v in rivers)))

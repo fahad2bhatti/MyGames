@@ -32,7 +32,7 @@ One map of 2.2 x 8 km with its own menu card and scene, as the desert map does i
 
 ## Order of work
 1. Road and land: done, checked by the generator itself.
-2. The land in the game: ground, road, rails, water, menu card, a test that drives all 23 km. Waits for the desert map to reach
+2. The land in the game: ground, road, rails, water and a test that drives all 23 km: done in a copy joined with the desert map (`main.own` stands for the map of its own). Left: the lines in main.gd and the menu card. Waits for the desert map to reach
    `main`: both need the same lines in main.gd, menu.gd and weather.gd.
 3. Phase 1, phase 2, phase 3, each with pictures, tests, a phone run and its own commit.
 4. The story.
