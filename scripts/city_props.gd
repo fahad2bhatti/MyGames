@@ -357,7 +357,7 @@ func _physics_process(delta: float) -> void:
 	for x in range(c.x - 1, c.x + 2):
 		for z in range(c.y - 1, c.y + 2):
 			for t: Thing in _cells.get(Vector2i(x, z), []):
-				if t.loose == null and p.y < t.spec.h and t.spec.hold < INF:
+				if t.loose == null and p.y - t.xf.origin.y < t.spec.h and t.spec.hold < INF:
 					_meet(t, car, p, delta)
 
 # Will the car touch this post in the next step, and hard enough to break it? This has to be known before the physics step:
@@ -370,7 +370,7 @@ func _meet(t: Thing, car: RigidBody3D, p: Vector3, delta: float) -> void:
 	var arm := t.at - Vector2(p.x, p.z)
 	var q := Vector2(arm.dot(left), arm.dot(ahead))     # where the post is, seen from the car...
 	var w := Vector2(go.dot(left), go.dot(ahead))       # ...and how fast it comes closer
-	var hull_: Vector2 = Vector2(1.1, 2.75) + Vector2.ONE * t.spec.r # half of the car's, see car.gd
+	var hull_: Vector2 = Vector2(car.spec.hull.x, car.spec.hull.z) + Vector2.ONE * t.spec.r # half of the car's, see car.gd
 	var next := (q - w * delta * 1.5).abs() - hull_
 	if next.x > 0.0 or next.y > 0.0:
 		return
@@ -393,8 +393,11 @@ func _meet(t: Thing, car: RigidBody3D, p: Vector3, delta: float) -> void:
 	var kick := (arm.x * n.y - arm.y * n.x) * lost / (car.inertia.y / m) * TWIST
 	car.angular_velocity.y += clampf(kick, -0.9, 0.9)
 	_fall(t, up(n), after * share / t.spec.mass, above / swing)
+	_noise(t, lost)
+
+func _noise(t: Thing, lost: float) -> void:
 	if t.spec.hold > 100.0: # sound, sparks, damage...
-		car.rail_hit.emit(global_position + up(t.at, minf(STRUCK, t.spec.h * 0.5)), clampf(lost * 2.0, 3.1, 14.0))
+		_main.car.rail_hit.emit(global_position + up(t.at, t.xf.origin.y + minf(STRUCK, t.spec.h * 0.5)), clampf(lost * 2.0, 3.1, 14.0))
 	else: # ...but a cone only makes a noise
 		_main.sfx.one("thud", -14.0, _rng.randf_range(1.5, 1.9), 0.05)
 

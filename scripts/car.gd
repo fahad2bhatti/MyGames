@@ -8,7 +8,6 @@ const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the e
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
 const HOLD_BRAKE := 40.0 # no input and nearly stopped: strong enough to stop the car on the valley road's 27 % grade
-const REST_LEN := 0.15
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
 const ROLL_SOFT := deg_to_rad(3.5)  # normal hard cornering sits at ~2-4 deg
 const TILT_MAX := deg_to_rad(6.0)   # absolute cap on roll/pitch vs the ground, even on rail/curb hits
@@ -41,10 +40,15 @@ var _wall_last := true
 const DRIFT_HOLD := 0.3      # s of held steering before the tail steps out, so quick taps keep full grip
 const DRIFT_LOSS := 0.4      # share of rear grip a drift car gives up at the start of a slide
 const TURN_MAX := 78.0       # m/s^2 of cornering the steering may ask for: beyond it the outer side of the body hits the road and the turn breaks
+const STEER_WHEEL := 7.0     # turns of the steering wheel per turn of the wheels
 const STEER_TIME := 0.12     # s from straight to full lock: quick, for the sharp bends (the buttons are on/off)
 var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
 var _grip := 1.0            # average of the four
 var _wheelbase := 3.0
+var _links: Array[Callable] = [] # moves the arms, springs, axles... of a model that has them
+var _whip := Vector2.ZERO   # how far the aerial is bent (to the side, back), rad
+var _whip_v := Vector2.ZERO
+var _whip_prev := Vector3.ZERO
 var steer_lock := 0.45        # full lock at the current speed (autopilots scale by it)
 const BASE := { # every car starts from these; its CARS row lists only what differs
 	paint = null,          # F1 body colour; null keeps the model's own
@@ -55,6 +59,12 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	top_kmh = 400.0,       # drive fades out over the last 10 % before this
 	grip_front = 1.8,      # friction coefficient on asphalt; downforce adds load, so corners get faster with speed
 	grip_rear = 1.9,
+	awd = false,           # the front wheels pull too: the same force, spread over four tyres
+	hull = Vector3(1.1, 0.3, 2.75), # what hits things, m: half the width, floor, half the length
+	cab = Vector4.ZERO,    # above the body, for tall cars: half the width, height, back, front
+	rest = 0.15,           # m, length of a spring without load: a wheel can go up no further than this
+	travel = 0.16,         # m the wheels can move up and down from there
+	roll = 1.0,            # lean in bends, share of ROLL_PER_G
 	gravel_grip = 0.7,     # share of the grip left on the shoulders...
 	grass_grip = 0.55,     # ...and on open ground
 	downforce = 6.0,       # N per (m/s)^2: ~0.8 g at 150 km/h, ~2.3 g at 250 km/h
@@ -62,6 +72,7 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	steer = 0.45,          # rad, full lock when slow
 	brake = 64.5,          # per wheel: 1.4 g, 100-0 km/h in about 27 m
 	ride = 0.04,           # m the body sits above its modelled height, so dips in the road never cut into it
+	eye = Vector2(0.95, -0.3), # m: height of the bonnet camera, and how far ahead of the middle
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
 const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
@@ -84,6 +95,12 @@ const CARS := [
 		mass = 1500.0, force = 9150.0, top_kmh = 302.0, grip_front = 2.68, grip_rear = 2.85, gravel_grip = 0.5, grass_grip = 0.4, downforce = 7.0, brake = 77.0},
 	{name = "SULTAN W16", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
 		mass = 1950.0, force = 12600.0, top_kmh = 320.0, grip_front = 2.35, grip_rear = 2.5, gravel_grip = 0.5, grass_grip = 0.4, downforce = 8.0, brake = 96.5},
+	{name = "SEHRA 4X4", model = "res://assets/sehra.glb", wheel_f = 0.43, wheel_r = 0.43, eye = Vector2(1.42, 0.95), # expedition wagon: heavy, slow to turn on asphalt, but sand hardly bothers it (gravel is WRC RALLY's: at least 20 % ahead of all others)
+		mass = 2000.0, force = 7600.0, top_kmh = 190.0, ride = 0.03, grip_front = 1.7, grip_rear = 1.85, gravel_grip = 0.85, grass_grip = 0.92, downforce = 2.0, spring = 32.0, rest = 0.25, travel = 0.24, roll = 1.4,
+		awd = true, hull = Vector3(1.05, 0.3, 2.35), cab = Vector4(0.72, 1.95, -2.05, 0.45), brake = 70.0},
+	{name = "BAGOLA BUGGY", model = "res://assets/bagola.glb", wheel_f = 0.39, wheel_r = 0.45, eye = Vector2(1.2, 0.75), # light and nimble: the most grip on sand
+		mass = 950.0, force = 4900.0, top_kmh = 205.0, ride = 0.03, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.78, grass_grip = 0.92, downforce = 2.5, spring = 28.0, rest = 0.28, travel = 0.26, roll = 1.2,
+		hull = Vector3(1.0, 0.33, 2.3), cab = Vector4(0.5, 1.6, -0.6, 0.25), brake = 34.0},
 ]
 const Tuning := preload("res://scripts/tuning.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
@@ -130,10 +147,15 @@ func _ready() -> void:
 	# Underside 0.3 m up: a 10 cm floor clearance bottomed out on every dip and slammed the road. Nose and tail slope up
 	# like a sled: a square lower edge caught road-mesh seams and the end face of the bridge slab at speed.
 	var hull := PackedVector3Array()
-	for c: Vector3 in [Vector3(1.0, 0.3, 1.75), Vector3(1.1, 0.62, 2.7), Vector3(1.08, 1.05, 2.75)]: # half width, height, half length
+	var h: Vector3 = spec.hull
+	for c: Vector3 in [Vector3(h.x - 0.1, h.y, h.z - 1.0), Vector3(h.x, h.y + 0.32, h.z - 0.05), Vector3(h.x - 0.02, 1.05, h.z)]: # half width, height, half length
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
 				hull.append(Vector3(c.x * sx, c.y, c.z * sz))
+	if spec.cab.y > 0.0:
+		for sx in [-1.0, 1.0]:
+			hull.append(Vector3(spec.cab.x * sx, spec.cab.y, spec.cab.z))
+			hull.append(Vector3(spec.cab.x * sx, spec.cab.y, spec.cab.w))
 	var shape := ConvexPolygonShape3D.new()
 	shape.points = hull # before assigning: an empty hull logs an error
 	box.shape = shape
@@ -152,10 +174,10 @@ func _ready() -> void:
 		var p := to_local(w.global_position)
 		# Static sag is g/(4k) (Godot scales spring force by chassis mass): raising the mount by rest - sag
 		# makes the loaded wheel sit exactly on the modelled hub instead of 5-6 cm up inside the fender.
-		vw.position = p + Vector3.UP * (REST_LEN - 9.8 / (4.0 * spec.spring))
+		vw.position = p + Vector3.UP * (spec.rest - 9.8 / (4.0 * spec.spring))
 		vw.wheel_radius = spec.wheel_f if front else spec.wheel_r
-		vw.wheel_rest_length = REST_LEN
-		vw.suspension_travel = 0.16 # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
+		vw.wheel_rest_length = spec.rest
+		vw.suspension_travel = spec.travel # bump stop: enough stroke to absorb dips and landings without the chassis touching the road
 		vw.suspension_stiffness = spec.spring
 		# Default 6000 bottomed out the loaded outer wheels in hard turns. Twice the load at top speed: with less, weight and
 		# downforce push a heavy fast car's floor onto the road, which throws it into the air (SULTAN with STAGE 3, 316 km/h).
@@ -164,7 +186,7 @@ func _ready() -> void:
 		vw.damping_relaxation = 0.705 * sqrt(spec.spring)
 		vw.wheel_roll_influence = 0.02 # tyre side-force barely rolls the body (default 0.1 tipped it over in fast turns)
 		vw.use_as_steering = front
-		vw.use_as_traction = not front
+		vw.use_as_traction = spec.awd or not front
 		add_child(vw)
 		var turn := global_basis.inverse() * w.global_basis # some models have one wheel mesh, turned round for the other side
 		w.reparent(vw, false)
@@ -177,6 +199,57 @@ func _ready() -> void:
 	_wheelbase = zs.max() - zs.min()
 	# Model kept at its designed scale: the old 0.9 vertical squash dragged the arches down onto the tyres.
 	_polish(model)
+	_link(model)
+
+# Parts that follow the wheels, in models that have them as nodes of their own: Arm_FL (turns round its joint on the car),
+# Coil_FL (hangs from the car down to the wheel), Axle_F (joins two wheels), SteerWheel, Whip (aerial).
+func _link(model: Node3D) -> void:
+	var hub := {}  # FL... -> [wheel, its place in the model]
+	for w: VehicleWheel3D in _hub_y:
+		hub[str(w.get_child(0).name).trim_prefix("Wheel_").left(2)] = [w, Vector3(w.position.x, _hub_y[w], w.position.z)]
+	for n: Node3D in model.find_children("*", "Node3D", true, false):
+		var key := str(n.name).get_slice("_", 1)
+		var rest := n.transform
+		match str(n.name).get_slice("_", 0):
+			"Arm":
+				var a: Vector3 = hub[key][1] - rest.origin
+				_links.append(func():
+					var b: Vector3 = _hub(hub[key][0]) - rest.origin
+					n.basis = Basis(Vector3.BACK, Vector2(a.x, a.y).angle_to(Vector2(b.x, b.y))) * rest.basis)
+			"Coil":
+				var down := rest.basis.y # its lower end is where the wheel's hub is, but for a fixed step
+				var long := (n as MeshInstance3D).get_aabb().end.y
+				_links.append(func():
+					var b: Vector3 = down * long + Vector3.UP * (_hub(hub[key][0]).y - hub[key][1].y)
+					n.basis = Basis(Quaternion(down, b.normalized())) * rest.basis * Basis.from_scale(Vector3(1, b.length() / long, 1)))
+			"Axle":
+				_links.append(func():
+					var l := _hub(hub[key + "L"][0])
+					var r := _hub(hub[key + "R"][0])
+					n.position.y = (l.y + r.y) * 0.5
+					n.basis = Basis(Vector3.BACK, atan2(r.y - l.y, r.x - l.x)) * rest.basis)
+			"SteerWheel":
+				_links.append(func(): n.basis = rest.basis * Basis(Vector3.UP, steering * STEER_WHEEL))
+			"Whip":
+				_links.append(func(): n.basis = Basis.from_euler(Vector3(-_whip.y, 0.0, _whip.x)) * rest.basis)
+
+func _hub(w: VehicleWheel3D) -> Vector3: # the wheel's middle, seen from the drawn body
+	return w.position - body.position
+
+func _process(delta: float) -> void:
+	if _links.is_empty() or delta <= 0.0:
+		return
+	# The aerial is a spring that the car's own acceleration and the wind bend.
+	var push := (linear_velocity - _whip_prev) / delta
+	_whip_prev = linear_velocity
+	if push.length() < 60.0: # not after a restart
+		push = global_basis.inverse() * (push + linear_velocity * 0.12)
+		var steps := ceili(delta / 0.01)
+		for i in steps:
+			_whip_v += (Vector2(push.x, -push.z) * 0.9 - _whip * 170.0 - _whip_v * 3.0) * delta / steps
+			_whip = (_whip + _whip_v * delta / steps).limit_length(0.5)
+	for l in _links:
+		l.call()
 
 func _polish(n: Node) -> void:
 	var mi := n as MeshInstance3D
@@ -332,7 +405,8 @@ func _physics_process(delta: float) -> void:
 		w.wheel_friction_slip = (spec.grip_front if w.use_as_steering else spec.grip_rear * (1.0 - DRIFT_LOSS * _loose)) * _wheel_grip[w]
 		_grip += _wheel_grip[w] / _hub_y.size()
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
-	engine_force = t * spec.force * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * spec.force * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
+	var pull: float = spec.force * (0.5 if spec.awd else 1.0)
+	engine_force = t * pull * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * pull * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
 	brake = spec.brake if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
 	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
@@ -398,7 +472,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	# the low centre of mass the raw body leaned INTO turns. A real car leans away from the turn by an amount
 	# set by cornering force, so steer the roll toward that (yaw rate x speed = centripetal accel, + = left).
 	var a_lat := av.dot(_ground_n) * state.linear_velocity.dot(fwd)
-	var target := clampf(a_lat / 9.8 * ROLL_PER_G, -ROLL_SOFT, ROLL_SOFT)
+	var target := clampf(a_lat / 9.8 * ROLL_PER_G * spec.roll, -ROLL_SOFT * spec.roll, ROLL_SOFT * spec.roll)
 	# Tyre impulses land after this callback, so cancel last step's measured kick (disturbance observer).
 	_roll_kick = lerpf(_roll_kick, av.dot(fwd) - _roll_set, 0.5)
 	var roll_rate := (target - roll) * 7.0 - _roll_kick # critically-damped approach: the anti-roll bar + damper in one
@@ -487,7 +561,7 @@ func _guard_slide(state: PhysicsDirectBodyState3D) -> float:
 	var g: Array = guard.call(state.transform.origin)
 	var left: Vector3 = g[0]
 	var b := state.transform.basis
-	var reach := absf(b.x.dot(left)) * 1.1 + absf(b.z.dot(left)) * 2.75 # body half extents towards the rail
+	var reach: float = absf(b.x.dot(left)) * spec.hull.x + absf(b.z.dot(left)) * spec.hull.z # body half extents towards the rail
 	var side := signf(g[1])
 	var out := left * side
 	var gap: float = g[2] - absf(g[1]) - reach

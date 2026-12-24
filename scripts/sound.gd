@@ -24,6 +24,8 @@ const ENGINES := {
 		tone = [150.0, 480.0, 1400.0], ring = 0.008, rough = 0.26, db = -7.0, turbo = 0.8, pops = 1.0, soft = 0.0},
 	"SHAHEEN V12": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1300.0, red = 8000.0, db = -1.0, turbo = 0.0, pops = 0.7, soft = 900.0},
 	"SULTAN W16": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 850.0, red = 6600.0, db = -2.5, turbo = 0.7, pops = 0.3, soft = 1000.0},
+	"SEHRA 4X4": {file = "sehra", bands = [757.0, 1419.0, 2209.0, 3530.0], idle = 700.0, red = 5200.0, db = -1.5, turbo = 0.3, pops = 0.0, soft = 900.0}, # big slow six
+	"BAGOLA BUGGY": {file = "bagola", bands = [1610.0, 3314.0, 4530.0, 6300.0], idle = 1100.0, red = 7400.0, db = -1.5, turbo = 0.0, pops = 0.7, soft = 1000.0}, # open pipes
 }
 
 var car: VehicleBody3D

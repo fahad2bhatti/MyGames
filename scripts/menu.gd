@@ -432,7 +432,7 @@ func _build_free() -> Control:
 	col.add_child(_label("FREE DRIVE", 34))
 	col.add_child(_gap())
 	var cards: Array[Button] = []
-	for d: Array in [["CITY", "Streets, highway and mountain"], ["DESERT", "Dunes, canyon, salt lake, oasis"], ["NORTHERN ROAD", "Highway, three mountains, desert road"]]:
+	for d: Array in [["CITY", "Streets, highway and mountain"], ["DESERT", "Old town, dunes, canyon, oasis"], ["NORTHERN ROAD", "Highway, three mountains, desert road"]]:
 		var c := _card(d[0], d[1], d[0] == "DESERT")
 		c[0].custom_minimum_size = Vector2(_px(300), _px(66))
 		c[0].size_flags_horizontal = Control.SIZE_SHRINK_BEGIN

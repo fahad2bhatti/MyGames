@@ -392,7 +392,7 @@ func _build_fx() -> void:
 	var si := MultiMeshInstance3D.new()
 	si.multimesh = skid_mm
 	si.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	si.custom_aabb = AABB(Vector3(-900, -100, -900), Vector3(1800, 600, 1800)) # skip AABB rebuilds as marks are added
+	si.custom_aabb = AABB(Vector3(-1600, -100, -4600), Vector3(3200, 800, 6200)) # skip AABB rebuilds as marks are added
 	add_child(si)
 
 	for i in 2:
@@ -499,11 +499,12 @@ func _update_fx(delta: float) -> void:
 		var cp := w.get_contact_point()
 		var on_dirt := w.is_in_contact() and _on_dirt(w)
 		dirt_n += int(on_dirt)
-		var marking := w.is_in_contact() and not on_dirt and (drift or hard_brake)
+		var sand: bool = on_dirt and desert != null # soft: every tyre leaves its track
+		var marking := w.is_in_contact() and (sand or not on_dirt and (drift or hard_brake))
 		# Smoke only for a real slide (or a locked wheel at speed) -- not for launches or ordinary braking.
 		var slide: bool = lat > 4.5 and spd > 10.0
 		var locked: bool = hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45
-		smoke[i].emitting = marking and (slide or locked)
+		smoke[i].emitting = marking and not sand and (slide or locked)
 		if not marking:
 			_skid_last[i] = Vector3.INF
 			continue
@@ -512,15 +513,15 @@ func _update_fx(delta: float) -> void:
 			_skid_last[i] = cp
 			continue
 		var d := cp - _skid_last[i]
-		if d.length() < 0.35:
+		if d.length() < (0.7 if sand else 0.35):
 			continue
 		var n := w.get_contact_normal()
 		var z := d.normalized()
 		var x := n.cross(z).normalized()
-		var mid := (cp + _skid_last[i]) * 0.5 + n * 0.02
-		var xf := Transform3D(Basis(x * 0.24, n, z * (d.length() + 0.03)), mid)
+		var mid := (cp + _skid_last[i]) * 0.5 + n * (0.05 if sand else 0.02) # the drawn sand is a little off the solid one
+		var xf := Transform3D(Basis(x * (0.34 if sand else 0.24), n, z * (d.length() + (0.0 if sand else 0.03))), mid)
 		skid_mm.set_instance_transform(skid_n % SKID_MAX, xf)
-		skid_mm.set_instance_color(skid_n % SKID_MAX, Color(0.08, 0.08, 0.08, clampf(0.12 + lat / 30.0, 0.15, 0.4)))
+		skid_mm.set_instance_color(skid_n % SKID_MAX, Color(0.05, 0.01, 0.0, clampf(0.2 + lat / 30.0, 0.0, 0.4)) if sand else Color(0.08, 0.08, 0.08, clampf(0.12 + lat / 30.0, 0.15, 0.4)))
 		skid_n += 1
 		skid_mm.visible_instance_count = mini(skid_n, SKID_MAX)
 		_skid_last[i] = cp
@@ -537,7 +538,7 @@ func _update_fx(delta: float) -> void:
 		sparks.global_position = car.rail_pos
 
 func _on_dirt(w: VehicleWheel3D) -> bool:
-	if _place(w.get_contact_point()): # city, highway or mountain road: by what the wheel stands on
+	if desert or _place(w.get_contact_point()): # desert, city, highway or mountain road: by what the wheel stands on
 		return car._surface(w.get_contact_body()) < 1.0
 	return absf(_radial_off(w.get_contact_point())) > SH_IN
 
@@ -760,7 +761,7 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		for l: PackedVector2Array in city.map_lines + mountain.map_lines if city else []:
+		for l: PackedVector2Array in city.map_lines + mountain.map_lines if city else desert.town.map_lines:
 			for i in range(0, l.size() - 1, 2):
 				var a := (l[i] - me) * kk
 				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
@@ -1036,7 +1037,7 @@ func close_pass(points: int) -> void: # called by traffic.gd
 func _respawn() -> void: # back onto the nearest road sample, facing along it
 	sfx.one("respawn", -10.0)
 	_off_t = 0.0
-	var on := _place(car.global_position)
+	var on: Node = _place(car.global_position) if desert == null else desert.town if desert.town.near(car.global_position) else null
 	if on:
 		var to: Array = on.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
 		_set_car(to[0], to[1], 0.0, to[2] if to.size() > 2 else 0.0)
@@ -1244,7 +1245,7 @@ func _process(delta: float) -> void:
 	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
-		cam.global_position = car.global_transform * Vector3(0, 0.95 + car.body.position.y, -0.3)
+		cam.global_position = car.global_transform * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
 		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
