@@ -1,6 +1,7 @@
 extends Node
 # Drives by itself to find the crash on the phone. Only in the test app, never in the game.
-# user://variant.txt holds words: no* switches a suspect off, s_* asks for much more of it, only=city|valley picks the road.
+# user://variant.txt holds words: no* switches a suspect off, s_* asks for much more of it, only=city|valley picks the road,
+# loop=190-215 drives only those points of it again and again, hide=Traffic,Houses,Props,Streets,Lamplight,ui,sky hides parts of the city.
 var words: PackedStringArray
 var main: Node
 var car: RigidBody3D
@@ -107,6 +108,10 @@ func _next_leg() -> void:
 		if w.begins_with("only="):
 			where = w.trim_prefix("only=")
 	way = _city() if where == "city" else PackedVector2Array(main._trk)
+	for w in words:
+		if w.begins_with("loop="):
+			var ends := w.trim_prefix("loop=").split("-")
+			way = way.slice(int(ends[0]), int(ends[1]))
 	at = 0
 	_put(2, 0.0)
 	print("GPUTEST leg %d %s, %d points" % [leg, where, way.size()])
@@ -188,6 +193,21 @@ func _physics_process(delta: float) -> void:
 	car.brake_override = clampf((v - vmax) / 5.0, 0.0, 1.0) if v > vmax + 1.0 else 0.0
 	car.throttle_override = 0.0 if v > vmax else 0.9
 
+func _hide(parts: PackedStringArray) -> void: # every frame: the game may show them again
+	for part in parts:
+		if part == "ui":
+			for c in main.get_children():
+				if c is CanvasLayer:
+					c.visible = false
+		elif part == "sky":
+			main._env.background_mode = Environment.BG_COLOR
+		else:
+			var n := main.city.get_node_or_null(part) as Node3D
+			if n:
+				n.visible = false
+			elif frames % 600 == 0:
+				print("GPUTEST nothing to hide called ", part)
+
 func _process(delta: float) -> void:
 	secs += delta
 	frames += 1
@@ -207,6 +227,9 @@ func _process(delta: float) -> void:
 		main._sun.shadow_enabled = not words.has("noshadow")
 		if words.has("stillsun"):
 			main._day = 0.0
+		for w in words:
+			if w.begins_with("hide="):
+				_hide(w.trim_prefix("hide=").split(","))
 		if words.has("nodecal"):
 			main.contact_shadow.visible = false
 		if words.has("s_resize") and frames % 10 == 0:
