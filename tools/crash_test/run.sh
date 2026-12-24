@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # gt.sh <label> <apk name or -> <limit s> [variant words...]: runs the test app on the phone until it dies or the time is up, and again
 # after a crash while time is left. One line per run goes to logs/runs.txt. Touches only com.example.gputest.
+# ONCE=1: stops at the first crash and leaves out the kernel's lines (90 s): enough to tell whether a part is needed for the crash.
 S=$(cd "$(dirname "$0")/../.." && pwd)/build/crash_test; mkdir -p "$S/logs"; D=${ANDROID_SERIAL:-$(adb get-serialno)}; P=com.example.gputest
 label=$1; apk=$2; limit=$3; shift 3; words="auto $*" # auto: it drives by itself
 a() { timeout 20 adb -s $D "$@"; }
@@ -34,9 +35,10 @@ while [ $((SECONDS - T0)) -lt $((limit - 15)) ]; do
 	kill $L 2>/dev/null; wait $L 2>/dev/null
 	# OpenGL does not die of a GPU fault: the picture stops for good while the app lives on. drive.gd writes a line every 5 s.
 	if [ "$end" = "still alive" ] && ! a logcat -d -v brief --pid=$pid -t "$(a shell "date -d @\$((\$(date +%s) - 20)) '+%m-%d %H:%M:%S.000'" | tr -d '\r')" | grep -q 'GPUTEST t'; then end="FROZEN"; fi
-	last=$(grep -oE "GPUTEST t [0-9]+ s, [0-9]+ FPS.*" $log | tail -1)
+	last=$(grep -oE "GPUTEST t [0-9]+ s, .*FPS.*" $log | tail -1)
 	echo "$(date +%H:%M) $label [$words] run $n: $end after $((SECONDS - start)) s | $last" | tee -a $S/logs/runs.txt
-	[ "$end" = "GPU FAULT" ] && [ ! -s $S/logs/kernel_$label.txt ] && bash "$(dirname "$0")/kernel.sh" $label
+	[ -z "$ONCE" ] && [ "$end" = "GPU FAULT" ] && bash "$(dirname "$0")/kernel.sh" ${label}_$n
+	[ -n "$ONCE" ] && break
 	case "$end" in "still alive"|"phone gone"|"ended") break;; esac
 done
 a shell am force-stop $P
