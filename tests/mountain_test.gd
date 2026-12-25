@@ -96,9 +96,9 @@ func _surface() -> void:
 		if hill._find(Vector3(q.x, 0, q.y)).x < 0.0:
 			var hit := _down(Vector3(q.x, 300, q.y), 400.0, 400.0)
 			var y: float = hit.position.y if hit else -INF
-			if hit and (hit.collider.is_in_group("solid") or hit.collider.get_parent() != main and hit.collider.get_parent() != hill): # a rock, a tree, the highway
+			if hit and (hit.collider.is_in_group("solid") or hit.collider.get_parent() != main.valley): # a rock, a tree, the highway
 				continue
-			if absf(y - hill.ground(q)) > 1.0: # the coarse ground shows a little at the outer corners of the fine tiles
+			if absf(y - hill.ground(q)) > 1.0:
 				bad.append([q.snappedf(1.0), y, hill.ground(q), str(hit.collider.name) if hit else "nothing", hill.close(q)])
 	_check("no holes in the ground", bad.is_empty(), "%d of 3000 %s" % [bad.size(), str(bad.slice(0, 4))])
 	# the ground is cut away beside the road, and the tops of the walls are drawn over that: no gap between the two

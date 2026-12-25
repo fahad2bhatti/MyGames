@@ -9,15 +9,14 @@ const Gfx := preload("res://scripts/gfx.gd")
 const Data := preload("res://scripts/north_data.gd")
 const City := preload("res://scripts/city.gd")
 const Desert := preload("res://scripts/desert.gd")
+const Tunnel := preload("res://scripts/tunnel.gd")
 const BORDER := [-4170.0, -24360.0]   # z where one region ends and the next begins: in the tunnel, on the sand
 const BAR := 3.0          # s that a toll bar takes to go up
 const TUBE := 11.0        # half width of the tunnel, like both its ends
 const RAIL := 10.4        # m from the middle that the car is held in there
-const MOUTH := 26.0       # m of the tunnel that belong to city.gd
 const NARROW := 120.0     # m on which the sand road goes from the width of a highway to that of the ring
 const WIDE := [9.0, 6.0]
 const BESIDE := 24.0      # m from the middle of the sand road that still count as on it
-const LAMPS := 15.0       # m from lamp to lamp
 
 var map_lines: Array[PackedVector2Array] = [] # for the minimap
 var _lines: Array[PackedVector3Array] = []    # tunnel, sand: from south to north, z always falls
@@ -93,7 +92,7 @@ func on(p: Vector3) -> int: # 0: in the tunnel, 1: on the sand road, -1: elsewhe
 			return k
 	return -1
 
-func inside(p: Vector3) -> bool: # in a tunnel, also in the last bit of it, which north_stops.gd makes
+func inside(p: Vector3) -> bool: # in the tunnel, also in the last bit of it, where the northern road has begun
 	return p.z < _lines[0][0].z and p.z > _mouth and absf(p.x - _lines[0][-1].x) < 40.0
 
 func road_y(p: Vector3) -> float:
@@ -181,48 +180,31 @@ func _lane(k: int, i: int) -> float: # half width between the edge lines
 func _lean(k: int, i: int) -> float: # the sand road's end lies on the ring's slope
 	return 0.0 if k == 0 else _tilt * smoothstep(_lines[1].size() - 14.0, _lines[1].size() - 3.0, i)
 
-func _tunnel(asphalt: Material) -> void:
-	var a := roundi(MOUTH / 3.0)
+func _tunnel(asphalt: Material) -> void: # from the city's gate to the portal that north_stops.gd builds
 	var b := _lines[0].size() - 1
 	var road := _st()
-	_band(road, 0, a - 1, b, func(_i: int) -> Array: return [Vector2(TUBE, 0), Vector2(-TUBE, 0)])
+	_band(road, 0, 0, b, func(_i: int) -> Array: return [Vector2(TUBE, 0), Vector2(-TUBE, 0)])
 	_mesh("RoadTunnel", road, asphalt, &"road")
-	_paint(0, a, b)
-	var tube := _st()
+	_paint(0, 0, b)
 	var wall := _st()
-	var cut := func(i: int) -> float: return smoothstep(a, a + 6.0, i) # from the city's square mouth to the northern road's section
 	for side: float in [-1.0, 1.0]:
-		var foot := func(_i: int) -> Vector2: return Vector2(side * TUBE, -0.3)
-		var shoulder := func(i: int) -> Vector2: return Vector2(side * TUBE, lerpf(6.4, 5.0, cut.call(i)))
-		var crown := func(i: int) -> Vector2: return Vector2(side * 7.0, lerpf(6.4, 6.9, cut.call(i)))
-		_band(tube, 0, a, b, func(i: int) -> Array: return [foot.call(i), shoulder.call(i)], Color(0.62, 0.59, 0.52))
-		_band(tube, 0, a, b, func(i: int) -> Array: return [shoulder.call(i), crown.call(i)], Color(0.34, 0.34, 0.35))
-		_band(wall, 0, a, b, func(_i: int) -> Array: return [Vector2(side * TUBE, -1.0), Vector2(side * TUBE, 6.0)])
-	_band(tube, 0, a, b, func(i: int) -> Array: return [Vector2(-7.0, lerpf(6.4, 6.9, cut.call(i))), Vector2(7.0, lerpf(6.4, 6.9, cut.call(i)))], Color(0.34, 0.34, 0.35))
-	var tm := _plain(Color.WHITE)
-	tm.vertex_color_use_as_albedo = true
-	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	tm.emission_enabled = true # its own lamps, day and night
-	tm.emission = Color(0.30, 0.23, 0.13)
-	var mi := _mesh("Tunnel", tube, tm)
-	mi.layers = 2 # like the tunnel under FALCON PASS: no sun
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		_band(wall, 0, 0, b, func(_i: int) -> Array: return [Vector2(side * TUBE, -1.0), Vector2(side * TUBE, 6.0)])
 	_mesh("Walls", wall, null, &"rail").visible = false # behind the line that guard() gives
-	var bulb := BoxMesh.new()
-	bulb.size = Vector3(0.5, 0.06, 6.0)
-	bulb.material = _plain(Color(1.0, 0.90, 0.68), true)
-	var lamps := MultiMesh.new()
-	lamps.transform_format = MultiMesh.TRANSFORM_3D
-	lamps.mesh = bulb
-	lamps.instance_count = (b - a - 6) / 5 * 2
-	for i in lamps.instance_count:
-		var k := a + 6 + i / 2 * 5
-		var l := _left(0, k)
-		lamps.set_instance_transform(i, Transform3D(Basis(Vector3.UP, -l.angle()), _lines[0][k] + Vector3(l.x, 0, l.y) * (4.5 if i % 2 else -4.5) + Vector3.UP * 6.8))
-	var mm := MultiMeshInstance3D.new()
-	mm.multimesh = lamps
-	mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mm)
+	var way := Curve3D.new()
+	for p in _lines[0]:
+		way.add_point(p)
+	var r := Data.road()
+	for i in range(1, Data.MOUTH + 1):
+		way.add_point(Vector3(r[3 * i], r[3 * i + 2], r[3 * i + 1]))
+	var long := way.get_baked_length()
+	var place := func(s: float, off: float, up: float) -> Vector3:
+		var t := way.sample_baked(s + 1.0) - way.sample_baked(s - 1.0)
+		var l := Vector2(t.z, -t.x).normalized() * off
+		return way.sample_baked(s) + Vector3(l.x, up, l.y)
+	var tube := Tunnel.new()
+	tube.name = "Tunnel"
+	add_child(tube)
+	tube.build(get_parent(), place, 0.0, long, TUBE, "", [2.4, 6.7], null, [false, false])
 	_lamp = OmniLight3D.new() # goes along with the car, as in city.gd
 	_lamp.light_color = Color(1.0, 0.85, 0.6)
 	_lamp.omni_range = 26.0
@@ -233,7 +215,7 @@ func light(p: Vector3) -> void: # every frame, by regions.gd
 	_lamp.visible = inside(p)
 	if _lamp.visible:
 		_lamp.global_position = p + Vector3.UP * 5.0
-		_lamp.light_energy = 1.7 - 0.6 * cos((_lines[0][0].z - p.z) / LAMPS * TAU)
+		_lamp.light_energy = 1.7 - 0.6 * cos((_lines[0][0].z - p.z) / Tunnel.LAMPS * TAU)
 
 func _sand(asphalt: Material) -> void:
 	var b := _lines[1].size() - 1
@@ -246,7 +228,7 @@ func _sand(asphalt: Material) -> void:
 		var rim := func(i: int) -> Vector2: return Vector2(s * _half(1, i), s * _lean(1, i) * _half(1, i))
 		var out := func(i: int) -> Vector2: return rim.call(i) + Vector2(s * 3.0, -0.6)
 		_band(side, 1, 0, b, func(i: int) -> Array: return [out.call(i), rim.call(i)] if s > 0.0 else [rim.call(i), out.call(i)])
-	_mesh("ShoulderSand", side, Gfx._surface_mat(Color(0.40, 0.27, 0.15), 0.35, 0.35, 0.18, 0.45, 0.85, 1.0, 0.45, false), &"road")
+	_mesh("ShoulderSand", side, Gfx._surface_mat(Color(0.64, 0.45, 0.25), 0.35, 0.35, 0.18, 0.45, 0.85, 1.0, 0.45, false), &"road")
 
 # ---------------- Toll bars ----------------
 func _toll(k: int) -> void:

@@ -12,6 +12,8 @@ const Data := preload("res://scripts/desert_data.gd")
 const Town := preload("res://scripts/desert_town.gd")
 const Folk := preload("res://scripts/desert_folk.gd")
 const Props := preload("res://scripts/desert_props.gd")
+const Roadside := preload("res://scripts/roadside.gd")
+const Route := preload("res://scripts/route.gd")
 const AT := Vector3(-30, 0, -25860) # its middle in the world; its ground points then meet those of the northern road
 const Out := preload("res://scripts/north_data.gd")
 const WAY := Vector2(-55, 884) # the road from the north runs along this x, from the edge of the land to this z at the ring
@@ -19,6 +21,7 @@ const AIR := {fog_density = 0.00055, fog_sky_affect = 0.05, ambient_light_energy
 	ambient_light_sky_contribution = 0.55} # the rest comes back from the sand, in the haze's colour (light())
 const DUST := [Color(0.70, 0.36, 0.16), Color(0.70, 0.38, 0.19)] # behind the car, off a rail
 const HALF := 1500.0   # half width of the land
+const SALT := Rect2(-960, -1185, 1420, 500) # the salt lake: nothing grows there
 const EDGE := 1420.0   # beyond this the car is lost
 const CELL := 10.0
 const N := 301         # ground points along one side
@@ -497,6 +500,7 @@ func build(main: Node) -> void:
 	folk.name = "Folk"
 	add_child(folk)
 	folk.build(self, main)
+	_trees()
 	props.herd(_herd, folk)
 	props.glow((town.get_meta(&"glow") as MultiMeshInstance3D).multimesh)
 
@@ -807,6 +811,48 @@ func _oasis() -> void:
 		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mm.custom_aabb = AABB(Vector3(r.position.x, Data.WATER - 1.0, r.position.y), Vector3(r.size.x, 2.0, r.size.y))
 		mm.visibility_range_end = 350.0
+
+# Groups of flat acacias and of dead trees beside the ring road, where nothing else is. They are not solid.
+func _trees() -> void:
+	var trees := Roadside.new()
+	trees.name = "Trees"
+	trees.position = -AT # it counts in the world
+	add_child(trees)
+	var mid := Vector2(AT.x, AT.z)
+	trees.begin(self, 71, mid - Vector2.ONE * HALF, Vector2i(N, N), CELL)
+	var way := Route.new() # the road from the north
+	way._main = _main
+	trees.add_child(way)
+	for z in range(int(HALF) - 20, int(WAY.y) + 40, -10):
+		way.add(Vector3(mid.x + WAY.x, 0, mid.y + z), Vector2(-1, 0), [Route.RAIL, Route.RAIL] as Array[float])
+	for i in _main._trk.size():
+		trees._block(_main._trk[i], 60.0 if _rail[i] > 0.0 else 14.0) # the canyon
+	var places := Data.props()
+	for kind: String in places:
+		var a: PackedFloat32Array = places[kind]
+		var size: Vector3 = (_lib[kind] as Mesh).get_aabb().size if _lib.has(kind) else Vector3.ONE * 12.0
+		for i in a.size() / 5:
+			trees._block(mid + Vector2(a[5 * i], a[5 * i + 2]), maxf(size.x, size.z) * 0.5 * a[5 * i + 4] + 4.0)
+	for street: Array in Data.streets():
+		for i in street[1].size() / 3:
+			trees._block(mid + Vector2(street[1][3 * i], street[1][3 * i + 2]), 32.0)
+	for walk: PackedFloat32Array in Data.walks():
+		for i in walk.size() / 3:
+			trees._block(mid + Vector2(walk[3 * i], walk[3 * i + 2]), 8.0)
+	for r: Rect2 in [Data.POND.grow(30.0), SALT, Rect2(WAY.x - 16.0, WAY.y, 32.0, HALF - WAY.y)]:
+		trees._block_box(Rect2(r.position + mid, r.size))
+	trees._groves(6, _main._trk.size() - 6, 42.0, 3, 22.0, 70.0, Vector2(2.4, 1.05), [Color(0.24, 0.30, 0.07), Color(0.34, 0.34, 0.09)] as Array[Color])
+	trees._groves(6, _main._trk.size() - 6, 75.0, 2, 20.0, 60.0, Vector2(1.5, 1.2), [Color.WHITE] as Array[Color], true)
+	trees.land = way
+	trees._groves(0, way.at.size(), 11.0, 3, 17.0, 27.0, Vector2(2.4, 1.05), [Color(0.24, 0.30, 0.07), Color(0.34, 0.34, 0.09)] as Array[Color])
+	trees._groves(0, way.at.size(), 20.0, 2, 17.0, 27.0, Vector2(1.5, 1.2), [Color.WHITE] as Array[Color], true)
+
+func point(i: int, off: float, up := 0.0) -> Vector3: # in the world, off m to the left of the ring road's middle; for roadside.gd
+	return _main_point(i, off) + AT + Vector3.UP * up
+
+func _left(i: int) -> Vector2:
+	var f: Vector2 = _main._tangent(i)
+	return Vector2(f.y, -f.x)
 
 func _dust_banks() -> void:
 	var at: Array[Transform3D] = []

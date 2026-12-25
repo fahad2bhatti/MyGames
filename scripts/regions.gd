@@ -8,7 +8,7 @@ extends Node
 const Gfx := preload("res://scripts/gfx.gd")
 const Borders := preload("res://scripts/borders.gd")
 const NEXT := {open = ["north"], north = ["open", "desert"], desert = ["north"]}
-const PER_MAP := ["_trk", "_trk_y", "_guard_face", "_gate", "_ring_mat", "city", "mountain", "north", "desert", "own"] # what main.gd knows of one
+const PER_MAP := ["_trk", "_trk_y", "_guard_face", "_gate", "_ring_mat", "valley", "city", "mountain", "north", "desert", "own"] # what main.gd knows of one
 const SIGHT := {open = 700.0, north = 3200.0, desert = 3200.0} # m from its border: closer than this it can be seen from the next one
 const OVER := 10.0      # m past a border: no going to and fro on it
 const SLICE := 3000     # microseconds of a frame for moving nodes over
