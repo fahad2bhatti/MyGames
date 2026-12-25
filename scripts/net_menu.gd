@@ -184,7 +184,7 @@ func _build_room() -> Control:
 		var b: Button = _menu._button("◀" if step < 0 else "▶", 20)
 		b.custom_minimum_size = Vector2(_menu._px(52), _menu._px(52))
 		b.pressed.connect(func():
-			Car.set_pick(posmod(Car.pick() + step, Car.CARS.size()))
+			Car.set_pick(Car.next_pick(step))
 			Room.current.set_car(Car.pick()))
 		row.add_child(b)
 	_car = _menu._label("", 20)

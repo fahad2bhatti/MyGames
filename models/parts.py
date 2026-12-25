@@ -35,6 +35,15 @@ CARS = {
     "sultan": dict(tips=[(x, 2.37, 0.385) for x in (-0.235, -0.10, 0.10, 0.235)], mid=True, scoop=(1.38, 0.26), deck=1.92, wing=2.08, wing_z=0.3),
     "sehra": dict(lift=0.36, tips=[(0.62, 2.27, 0.44)], scoop=(-1.38, 0.28), deck=1.62, wing=1.78, wing_z=0.17),
     "bagola": dict(lift=0.24, tips=[(-0.30, 2.10, 0.56), (0.30, 2.10, 0.56)], mid=True, scoop=(1.40, 0.24), deck=1.72, wing=1.92, wing_z=0.32),
+    # the luxury cars (luxury_cars.py). tips y None: taken from the car's own pipes. tip: radius of the new ones
+    "sardar": dict(lift=0.22, tips=[(-0.55, None, 0.49), (0.55, None, 0.49)], tip=0.068, scoop=(-1.5, 0.3), deck=1.7, wing=1.88, wing_z=-0.05),
+    "faulad": dict(lift=0.22, tips=[(-0.58, None, 0.52), (0.58, None, 0.52)], tip=0.068, scoop=(-1.55, 0.3), deck=1.62, wing=1.8, wing_z=-0.07),
+    "nawab": dict(tips=[(-0.52, None, 0.40), (0.52, None, 0.40)], tip=0.075, scoop=(-1.6, 0.26), deck=1.98, wing=2.14, wing_z=0.24),
+    "badshah": dict(tips=[(-0.55, None, 0.45), (0.55, None, 0.45)], tip=0.072, scoop=(-1.6, 0.26), deck=2.05, wing=2.2, wing_z=0.24),
+    "shahanshah": dict(tips=[(x, None, 0.40) for x in (-0.62, -0.46, 0.46, 0.62)], tip=0.062, scoop=(-1.35, 0.28), deck=1.88, wing=2.03, wing_z=0.28),
+    "toofan": dict(tips=[(x, None, 0.37) for x in (-0.50, -0.34, 0.34, 0.50)], tip=0.066, scoop=(-1.45, 0.28), deck=1.95, wing=2.1, wing_z=0.28),
+    "nafees": dict(tips=[(-0.48, None, 0.37), (0.48, None, 0.37)], tip=0.073, scoop=(-1.35, 0.28), deck=1.86, wing=2.0, wing_z=0.28),
+    "baaz": dict(tips=[(0.0, None, 0.575)], tip=0.108, mid=True, scoop=(1.35, 0.24), deck=1.62, wing=2.02, wing_z=0.3),
 }
 
 
@@ -333,13 +342,17 @@ def build(name):
     width = max(side(y, 0.45) for y in (-0.2, 0.0, 0.2))
 
     # ---- engine ----
+    pipes = [o.matrix_world @ v.co for o in stock if o.name == "Exhaust" for v in o.data.vertices]
+
     def tips(p, r, m):
         for x, y, z in cfg["tips"]:
+            if y is None:
+                y = max(q.y for q in pipes) - 0.04
             p.lathe((x, y - 0.12, z), (0, 1, 0), [(0, r * 0.9), (0.2, r), (0.215, r * 1.04), (0.215, r * 0.86), (0.06, r * 0.8), (0.06, 0)], m, 20)
             p.lathe((x, y - 0.12, z), (0, 1, 0), [(0.061, r * 0.8), (0.0615, 0)], dark(), 12)
 
     sy, sw = cfg["scoop"]
-    tip_r = 0.05 if len(cfg["tips"]) > 2 else 0.065
+    tip_r = cfg.get("tip", 0.05 if len(cfg["tips"]) > 2 else 0.065)
 
     def scoop(p, m):  # a raised duct on the hood (mouth forward) or on the engine deck
         length = 0.62

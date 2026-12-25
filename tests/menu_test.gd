@@ -146,9 +146,16 @@ func _run() -> void:
 	var cam := view.get_camera_3d()
 	var at := cam.unproject_position(Vector3(0, 0.6, 0)) / Vector2(view.size)
 	_check(not cam.is_position_behind(Vector3(0, 0.6, 0)) and at.distance_to(Vector2(0.5, 0.6)) < 0.2, "garage camera looks at the car, drawn at %s" % at)
-	main.Car.set_pick(7)
+	var order: Array = main.Car.garage()
+	var by_kind: Array = order.map(func(i): return [main.Car.STYLES.find(main.Car.spec_of(i).style), main.Car.spec_of(i).top_kmh])
+	var sorted: Array = by_kind.duplicate()
+	sorted.sort()
+	var every: Array = order.duplicate()
+	every.sort()
+	_check(every == range(main.Car.CARS.size()) and by_kind == sorted and by_kind.all(func(k): return k[0] >= 0), "garage order: every car once, by style and then speed")
+	main.Car.set_pick(7) # WRC RALLY, the slowest of the SPORT cars: STREET COUPE comes next
 	menu._garage_next.pressed.emit()
-	_check(menu._names[1].text == "RETRO GT" and menu._car_holder.get_child_count() == 2, "garage picker shows %s" % menu._names[1].text)
+	_check(menu._names[1].text == "STREET COUPE" and menu._car_holder.get_child_count() == 2, "garage picker shows %s" % menu._names[1].text)
 	for tab in menu._tabs:
 		menu._tabs[tab].pressed.emit()
 		await _frames(3)

@@ -54,6 +54,7 @@ var _whip_prev := Vector3.ZERO
 var steer_lock := 0.45        # full lock at the current speed (autopilots scale by it)
 const BASE := { # every car starts from these; its CARS row lists only what differs
 	paint = null,          # F1 body colour; null keeps the model's own
+	style = "SPORT",       # one of STYLES: where the garage puts it
 	wheel_f = 0.33,        # modelled tyre radius per axle, m
 	wheel_r = 0.37,
 	mass = 1300.0,         # kg
@@ -77,7 +78,7 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	eye = Vector2(0.95, -0.3), # m: height of the bonnet camera, and how far ahead of the middle
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
-const F1 := {model = "res://assets/f1_car.glb", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
+const F1 := {model = "res://assets/f1_car.glb", style = "F1", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
@@ -93,23 +94,54 @@ const CARS := [
 		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 46.0},
 	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
 		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 69.0},
-	{name = "SHAHEEN V12", model = "res://assets/shaheen.glb", wheel_f = 0.345, wheel_r = 0.36, # wedge hypercar: the sharpest road car in a bend
-		mass = 1500.0, force = 9150.0, top_kmh = 302.0, grip_front = 2.68, grip_rear = 2.85, gravel_grip = 0.5, grass_grip = 0.4, downforce = 7.0, brake = 77.0},
-	{name = "SULTAN W16", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
+	{name = "SHAHEEN V12", style = "HYPERCAR", model = "res://assets/shaheen.glb", wheel_f = 0.345, wheel_r = 0.36, # wedge hypercar: 400 km/h, the fastest of all. The stiff spring holds the downforce of that speed
+		mass = 1500.0, force = 9800.0, top_kmh = 437.0, grip_front = 2.68, grip_rear = 2.82, gravel_grip = 0.5, grass_grip = 0.4, downforce = 5.5, spring = 120.0, brake = 77.0},
+	{name = "SULTAN W16", style = "HYPERCAR", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
 		mass = 1950.0, force = 12600.0, top_kmh = 320.0, grip_front = 2.35, grip_rear = 2.5, gravel_grip = 0.5, grass_grip = 0.4, downforce = 8.0, brake = 96.5},
-	{name = "SEHRA 4X4", model = "res://assets/sehra.glb", wheel_f = 0.43, wheel_r = 0.43, eye = Vector2(1.42, 0.95), # expedition wagon: heavy, slow to turn on asphalt, but sand hardly bothers it (gravel is WRC RALLY's: at least 20 % ahead of all others)
+	{name = "SEHRA 4X4", style = "OFF-ROAD", model = "res://assets/sehra.glb", wheel_f = 0.43, wheel_r = 0.43, eye = Vector2(1.42, 0.95), # expedition wagon: heavy, slow to turn on asphalt, but sand hardly bothers it (gravel is WRC RALLY's: at least 20 % ahead of all others)
 		mass = 2000.0, force = 7600.0, top_kmh = 190.0, ride = 0.03, grip_front = 1.7, grip_rear = 1.85, gravel_grip = 0.85, grass_grip = 0.92, downforce = 2.0, spring = 32.0, rest = 0.25, travel = 0.24, roll = 1.4,
 		awd = true, hull = Vector3(1.05, 0.3, 2.35), cab = Vector4(0.72, 1.95, -2.05, 0.45), brake = 70.0},
-	{name = "BAGOLA BUGGY", model = "res://assets/bagola.glb", wheel_f = 0.39, wheel_r = 0.45, eye = Vector2(1.2, 0.75), # light and nimble: the most grip on sand
+	{name = "BAGOLA BUGGY", style = "OFF-ROAD", model = "res://assets/bagola.glb", wheel_f = 0.39, wheel_r = 0.45, eye = Vector2(1.2, 0.75), # light and nimble: the most grip on sand
 		mass = 950.0, force = 4900.0, top_kmh = 205.0, ride = 0.03, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.78, grass_grip = 0.92, downforce = 2.5, spring = 28.0, rest = 0.28, travel = 0.26, roll = 1.2,
 		hull = Vector3(1.0, 0.33, 2.3), cab = Vector4(0.5, 1.6, -0.6, 0.25), brake = 34.0},
+	# The eight luxury cars (models/luxury_cars.py): SARDAR 205 ... BAAZ R 345 km/h in the garage (drag holds a car under its top_kmh).
+	{name = "SARDAR V8", style = "SUV", model = "res://assets/sardar.glb", wheel_f = 0.42, wheel_r = 0.42, eye = Vector2(1.42, 0.7), # big comfortable 4x4: soft, leans, fine off the road
+		mass = 2500.0, force = 9200.0, top_kmh = 222.0, ride = 0.03, grip_front = 1.75, grip_rear = 1.92, gravel_grip = 0.8, grass_grip = 0.8, downforce = 2.5, spring = 35.0, rest = 0.2, travel = 0.2, roll = 1.3,
+		awd = true, cab = Vector4(0.8, 1.9, -2.1, 0.55), brake = 108.0},
+	{name = "FAULAD 4X4", style = "SUV", model = "res://assets/faulad.glb", wheel_f = 0.42, wheel_r = 0.42, eye = Vector2(1.42, 0.95), # square off-roader: quicker than SARDAR, the best of the two on gravel
+		mass = 2400.0, force = 9700.0, top_kmh = 244.0, ride = 0.03, grip_front = 1.7, grip_rear = 1.86, gravel_grip = 0.84, grass_grip = 0.85, downforce = 2.5, spring = 35.0, rest = 0.2, travel = 0.2, roll = 1.3,
+		awd = true, cab = Vector4(0.8, 1.93, -2.0, 0.75), brake = 104.0},
+	{name = "NAWAB S", style = "LUXURY", model = "res://assets/nawab.glb", wheel_f = 0.385, wheel_r = 0.385, eye = Vector2(1.2, 0.75), # long limousine: calm and smooth
+		mass = 2300.0, force = 10000.0, top_kmh = 272.0, grip_front = 2.15, grip_rear = 2.35, gravel_grip = 0.55, grass_grip = 0.45, downforce = 3.5, spring = 45.0, roll = 1.15, brake = 110.0},
+	{name = "BADSHAH V12", style = "LUXURY", model = "res://assets/badshah.glb", wheel_f = 0.40, wheel_r = 0.40, eye = Vector2(1.28, 0.75), # the heaviest and the softest
+		mass = 2500.0, force = 10600.0, top_kmh = 284.0, grip_front = 2.1, grip_rear = 2.3, gravel_grip = 0.55, grass_grip = 0.45, downforce = 3.5, spring = 45.0, roll = 1.2, brake = 118.0},
+	{name = "SHAHANSHAH GT", style = "GT", model = "res://assets/shahanshah.glb", wheel_f = 0.37, wheel_r = 0.38, eye = Vector2(1.14, 0.35), # long-bonnet grand tourer
+		mass = 1900.0, force = 10400.0, top_kmh = 307.0, grip_front = 2.45, grip_rear = 2.65, gravel_grip = 0.5, grass_grip = 0.42, downforce = 5.0, spring = 60.0, brake = 93.0},
+	{name = "TOOFAN", style = "GT", model = "res://assets/toofan.glb", wheel_f = 0.368, wheel_r = 0.368, eye = Vector2(1.16, 0.7), # sport sedan: all four pull
+		mass = 1800.0, force = 10500.0, top_kmh = 323.0, grip_front = 2.55, grip_rear = 2.72, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 65.0, awd = true, brake = 89.0},
+	{name = "NAFEES GT", style = "GT", model = "res://assets/nafees.glb", wheel_f = 0.365, wheel_r = 0.375, eye = Vector2(1.08, 0.5), # the sharpest of the grand tourers
+		mass = 1650.0, force = 10400.0, top_kmh = 344.0, grip_front = 2.62, grip_rear = 2.8, gravel_grip = 0.5, grass_grip = 0.4, downforce = 6.0, spring = 85.0, brake = 84.0},
+	{name = "BAAZ R", style = "HYPERCAR", model = "res://assets/baaz.glb", wheel_f = 0.352, wheel_r = 0.372, eye = Vector2(0.95, 0.5), # light track car: the quickest off the line
+		mass = 1300.0, force = 8800.0, top_kmh = 371.0, grip_front = 2.66, grip_rear = 2.82, gravel_grip = 0.45, grass_grip = 0.38, downforce = 5.5, spring = 105.0, brake = 68.0},
 ]
+const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR"] # garage order, slowest kind first
 const Tuning := preload("res://scripts/tuning.gd")
 const Settings := preload("res://scripts/settings.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
 var spec := Tuning.tuned(spec_of(pick()), tune)
 static func spec_of(i: int) -> Dictionary:
 	return BASE.merged({} if CARS[i].has("model") else F1, true).merged(CARS[i], true)
+# The garage lists the cars by style, and by speed inside a style. Saves and other phones keep using the CARS index.
+static func garage() -> Array:
+	var ids: Array = range(CARS.size())
+	ids.sort_custom(func(a: int, b: int) -> bool:
+		var x := spec_of(a)
+		var y := spec_of(b)
+		return [STYLES.find(x.style), x.top_kmh, a] < [STYLES.find(y.style), y.top_kmh, b])
+	return ids
+static func next_pick(by: int) -> int: # by: -1 or 1, the garage's arrows
+	var ids := garage()
+	return ids[posmod(ids.find(pick()) + by, ids.size())]
 const CAR_FILE := "user://car.cfg"
 static func pick() -> int:
 	var c := ConfigFile.new()
