@@ -31,6 +31,8 @@ run "menu" --script res://tests/menu_test.gd
 run "screens on every phone shape" --script res://tests/screens_test.gd
 run "upgrades" --script res://tests/tuning_test.gd
 rm -f "$UD/tuning.cfg"
+run "settings" --script res://tests/settings_test.gd
+rm -f "$UD/settings.cfg"
 run "other players' car" --script res://tests/ghost_test.gd
 run "cars that hit each other" --script res://tests/bump_test.gd
 out="$(GODOT="$GODOT" bash tests/net_test.sh)"; grep -q '^PASS' <<<"$out" && echo "PASS  multiplayer room" || { echo "FAIL  multiplayer room"; grep -E "FAIL|SCRIPT" <<<"$out"; fails=$((fails + 1)); }

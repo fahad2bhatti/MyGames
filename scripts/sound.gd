@@ -28,6 +28,8 @@ const ENGINES := {
 	"BAGOLA BUGGY": {file = "bagola", bands = [1610.0, 3314.0, 4530.0, 6300.0], idle = 1100.0, red = 7400.0, db = -1.5, turbo = 0.0, pops = 0.7, soft = 1000.0}, # open pipes
 }
 
+const Settings := preload("res://scripts/settings.gd")
+
 var car: VehicleBody3D
 var rain := 0.0             # set by weather.gd
 var outdoors := false       # valley: breeze and birds
@@ -57,6 +59,7 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	_rng.seed = 5
 	if AudioServer.get_bus_effect_count(0) == 0: # the bus outlives a scene reload
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
+	Settings.apply_volume()
 	if spec.has("bands"):
 		for k in spec.bands.size():
 			for way in ["on", "off"]:
@@ -95,6 +98,9 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	_shots.click.process_mode = PROCESS_MODE_ALWAYS # menus run while the game is paused
 	if outdoors:
 		_shot("bird", _chirp())
+	for players: Dictionary in [_loops, _shots]:
+		for nm: String in players:
+			players[nm].bus = &"ENGINE" if nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff"] else &"EFFECTS"
 	get_tree().node_added.connect(_hook_button)
 	for b in get_tree().root.find_children("*", "BaseButton", true, false):
 		_hook_button(b)

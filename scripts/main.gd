@@ -1,6 +1,7 @@
 extends Node3D
 
 const Gfx := preload("res://scripts/gfx.gd")
+const Settings := preload("res://scripts/settings.gd")
 const Story := preload("res://scripts/story.gd")
 const City := preload("res://scripts/city.gd")
 const Mountain := preload("res://scripts/mountain.gd")
@@ -638,6 +639,9 @@ func _build_touch_ui() -> void:
 		b.button_up.connect(func(): car.set(d[1] + "_override", 0.0))
 		b.process_mode = Node.PROCESS_MODE_ALWAYS # let go on the pause screen: a button that misses it ignores the next press
 		b.visibility_changed.connect(b.notification.bind(Control.NOTIFICATION_FOCUS_EXIT)) # hidden while held it stays half pressed, and ignores the next press too
+		if d[1] == "steer":
+			b.add_to_group(&"steer_button") # settings.gd hides and shows them
+			b.visible = not Settings.tilt()
 		ui.add_child(b)
 
 	# CAM cycles chase -> high chase -> hood -> free orbit (car held still while orbiting).
@@ -1208,6 +1212,7 @@ func _process(delta: float) -> void:
 			_ring_mat.set_shader_parameter("haze", _env.fog_light_color)
 			_ring_mat.set_shader_parameter("sun_dir", _sun.global_transform.basis.z)
 	if fps_label:
+		fps_label.visible = Settings.show_fps()
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if speed_label:
 		var fwd_v := car.linear_velocity.dot(car.global_transform.basis.z)

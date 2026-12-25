@@ -6,6 +6,7 @@ const Story := preload("res://scripts/story.gd")
 const Delivery := preload("res://scripts/delivery.gd")
 const Room := preload("res://scripts/room.gd")
 const NetMenu := preload("res://scripts/net_menu.gd")
+const SettingsMenu := preload("res://scripts/settings_menu.gd")
 
 const Gfx := preload("res://scripts/gfx.gd")
 const Look := preload("res://scripts/look.gd")
@@ -21,6 +22,7 @@ const SHOTS := {
 	start = [Vector3(5.0, 0.85, 6.0), Vector3(0, 0.75, 0), 37.0, Vector2(-1.8, 0.15), 0.0],
 	menu = [Vector3(-4.7, 1.35, 6.4), Vector3(0, 0.6, 0), 35.0, Vector2(-1.3, -0.4), 0.0],
 	mp = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
+	settings = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	free = [Vector3(5.2, 1.5, 5.6), Vector3(0, 0.6, 0), 37.0, Vector2(-1.5, -0.2), 0.0],
 	room = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	engine = [Vector3(-3.3, 2.5, 5.2), Vector3(0, 0.7, 0.4), 36.0, Vector2(-0.2, -0.3), 0.0],
@@ -34,7 +36,7 @@ const SHOTS := {
 const STILL := 1.0 # s after the last change; the reflections need a few frames
 const TABS := {engine = "ENGINE", brakes = "BRAKES", paint = "PAINT", spoiler = "SPOILER", rims = "RIMS", kit = "BODY KIT"}
 
-static var page := "start" # "start", "menu", "free", "garage", "mp", "room" or "" (driving); static so it survives a scene reload
+static var page := "start" # "start", "menu", "free", "garage", "settings", "mp", "room" or "" (driving); static so it survives a scene reload
 static var mode := "story" # what DRIVE started: "story", "delivery", "net" or "" (free drive)
 
 var main: Node
@@ -58,6 +60,7 @@ var _north_btn: Button
 var _delivery_btn: Button
 var _garage_btn: Button
 var _net_btn: Button
+var _settings_btn: Button
 var _garage_next: Button
 var _story_title: Label
 var _story_sub: Label
@@ -70,6 +73,7 @@ var _tabs := {}                # part -> its button
 var _options: BoxContainer
 var _effect: Label
 var net_menu := NetMenu.new()
+var settings_menu := SettingsMenu.new()
 
 func setup(m: Node) -> void:
 	main = m
@@ -84,6 +88,8 @@ func setup(m: Node) -> void:
 	_garage = _build_garage()
 	add_child(net_menu)
 	net_menu.setup(self)
+	add_child(settings_menu)
+	settings_menu.setup(self)
 	open(page)
 
 func open(p: String) -> void:
@@ -101,6 +107,7 @@ func open(p: String) -> void:
 	vp.scaling_3d_scale = maxf(Gfx.scale(get_window().size), 0.8) if Gfx.high() else 0.55
 	vp.msaa_3d = Viewport.MSAA_2X if Gfx.high() else Viewport.MSAA_DISABLED
 	net_menu.show_page(p)
+	settings_menu.show_page(p)
 	if p == "":
 		main.roam = mode == "" and main.open_world
 		main._restart()
@@ -160,7 +167,7 @@ func _back() -> void:
 		get_tree().quit()
 	elif page == "menu":
 		open("start")
-	elif page in ["garage", "mp", "free"]:
+	elif page in ["garage", "settings", "mp", "free"]:
 		open("menu")
 	elif page == "room":
 		open("mp")
@@ -420,6 +427,12 @@ func _build_menu() -> Control:
 	right.alignment = BoxContainer.ALIGNMENT_END
 	right.custom_minimum_size.x = _px(205)
 	row.add_child(right)
+	_settings_btn = _button("SETTINGS", 16)
+	_settings_btn.custom_minimum_size = Vector2(_px(120), _px(44))
+	_settings_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_settings_btn.pressed.connect(open.bind("settings"))
+	right.add_child(_settings_btn)
+	right.add_child(_gap())
 	_car_title(right, 26)
 	right.add_child(_picker()[0])
 	return s[0]

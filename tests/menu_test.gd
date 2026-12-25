@@ -54,6 +54,59 @@ func _held_buttons(main: Node) -> void:
 			_check(first == k[2] and stopped and not paused and not stuck and again == k[2] and turn == float(steering) and main.car.get(k[1]) == 0.0,
 				"%s held into a pause%s works again: %s, stuck %s, then %s, steer %s" % [k[0], " while steering" if steering else "", first, stuck, again, turn])
 
+func _gold(title: String) -> Array: # what the SETTINGS page shows as chosen
+	var row: Dictionary = current_scene.menu.settings_menu.rows[title][1]
+	return row.keys().filter(func(v): return row[v].get_theme_stylebox("normal").bg_color == current_scene.menu.AMBER)
+
+# Presses every choice of the SETTINGS page. GRAPHICS builds the scene anew: returns the new main.
+func _settings(menu: Node) -> Node:
+	var Settings: GDScript = menu.SettingsMenu.Settings
+	var Gfx: GDScript = menu.Gfx
+	menu._settings_btn.pressed.emit()
+	await _frames(3)
+	var page: Node = menu.settings_menu
+	_check(menu.page == "settings" and page.page.is_visible_in_tree() and root.gui_get_focus_owner() == page.rows["STEERING"][1][false], "SETTINGS opens its page, steering focused")
+	for title: String in ["STEERING", "SENSITIVITY", "ENGINE VOLUME", "EFFECTS VOLUME", "SHOW FPS"]:
+		var row: Array = page.rows[title]
+		var right := true
+		for v: Variant in row[1].keys() + [row[1].keys()[1]]: # ends on the second choice
+			row[1][v].pressed.emit()
+			Settings.load_file() # as after closing the app
+			right = right and row[0].call() == v and _gold(title) == [v]
+			if title == "ENGINE VOLUME":
+				right = right and page.engine.playing and is_equal_approx(AudioServer.get_bus_volume_linear(AudioServer.get_bus_index(page.engine.bus)), v)
+		_check(right, "%s: each of %s is saved and shown" % [title, row[1].keys()])
+	_check([Settings.tilt(), Settings.sensitivity(), Settings.engine_volume(), Settings.effects_volume(), Settings.show_fps()] == [true, 0.75, 0.25, 0.25, false], "every row has its own setting")
+	menu._back()
+	_check(menu.page == "menu" and not page.page.visible, "back on SETTINGS returns to the menu")
+	Settings.set_sensitivity(1.5)
+	menu.open("settings")
+	_check(_gold("SENSITIVITY") == [1.5] and _gold("STEERING") == [true] and root.gui_get_focus_owner() == page.rows["STEERING"][1][true], "opened anew it shows the values")
+	page.rows["GRAPHICS"][1][true].pressed.emit()
+	await _frames(2)
+	_check(current_scene == menu.main and Gfx.high() and Gfx.chosen(), "HIGH on HIGH only settles the choice")
+	for high: bool in [false, true]:
+		var old: int = current_scene.get_instance_id()
+		page.rows["GRAPHICS"][1][high].pressed.emit()
+		await _frames(8)
+		menu = current_scene.menu
+		page = menu.settings_menu
+		_check(current_scene.get_instance_id() != old and Gfx.high() == high and _gold("GRAPHICS") == [high] and menu.page == "settings" and page.page.is_visible_in_tree() and paused, "GRAPHICS %s builds the scene anew and comes back to SETTINGS" % ("HIGH" if high else "LOW"))
+	var main := current_scene
+	menu.mode = ""
+	menu.open("")
+	for on: bool in [true, false]:
+		Settings.set_show_fps(on)
+		await _frames(2)
+		_check(main.fps_label.is_visible_in_tree() == on, "the FPS counter is %s without a restart" % ("shown" if on else "hidden"))
+	menu.open("menu")
+	DirAccess.remove_absolute(Settings.FILE) # the defaults, for the tests after this one
+	DirAccess.remove_absolute(Gfx.GFX_FILE)
+	Settings.load_file()
+	Settings.apply_volume()
+	get_nodes_in_group(&"steer_button").map(func(b): b.show())
+	return main
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -120,6 +173,8 @@ func _run() -> void:
 	_check(menu.page == "free" and root.gui_get_focus_owner() == menu._city_btn, "FREE DRIVE asks where")
 	menu._back()
 	_check(menu.page == "menu", "back on FREE DRIVE returns to the menu")
+	main = await _settings(menu)
+	menu = main.menu
 	menu.open("free")
 	menu._city_btn.pressed.emit()
 	await _frames(3)

@@ -42,6 +42,8 @@ const DRIFT_LOSS := 0.4      # share of rear grip a drift car gives up at the st
 const TURN_MAX := 78.0       # m/s^2 of cornering the steering may ask for: beyond it the outer side of the body hits the road and the turn breaks
 const STEER_WHEEL := 7.0     # turns of the steering wheel per turn of the wheels
 const STEER_TIME := 0.12     # s from straight to full lock: quick, for the sharp bends (the buttons are on/off)
+const TILT_FULL := 30.0      # deg the phone is turned for full lock
+const TILT_DEAD := 2.0       # deg either side of level that count as straight
 var _wheel_grip := {}       # wheel -> surface share under that wheel, eased
 var _grip := 1.0            # average of the four
 var _wheelbase := 3.0
@@ -103,6 +105,7 @@ const CARS := [
 		hull = Vector3(1.0, 0.33, 2.3), cab = Vector4(0.5, 1.6, -0.6, 0.25), brake = 34.0},
 ]
 const Tuning := preload("res://scripts/tuning.gd")
+const Settings := preload("res://scripts/settings.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
 var spec := Tuning.tuned(spec_of(pick()), tune)
 static func spec_of(i: int) -> Dictionary:
@@ -390,6 +393,11 @@ func _physics_process(delta: float) -> void:
 		return
 	# Each tyre grips by what it stands on, eased so crossing the asphalt edge never changes its force in one step.
 	var s := steer_override if steer_override != 0.0 else Input.get_axis(&"ui_right", &"ui_left")
+	var quick := Settings.sensitivity()
+	if s == 0.0 and Settings.tilt():
+		var g := Input.get_gravity()
+		s = tilt_steer(g if g != Vector3.ZERO else Input.get_accelerometer(), quick) # shortcut: phones without a gravity sensor get the raw, shakier one; smooth it if a player complains
+		quick = 1.0 # sensitivity is in the angle already
 	# Weak rear tyres alone just spin the car: give the grip back as the slide nears spec.drift, so it holds there.
 	var slide := rad_to_deg(global_transform.basis.z.angle_to(linear_velocity)) if fv > 8.0 else INF
 	_held = 0.0 if absf(s) < 0.8 else (_held + s * delta if s * _held > 0.0 else s * delta)
@@ -416,10 +424,16 @@ func _physics_process(delta: float) -> void:
 	# Full lock asks for slightly more than the tyres can give at this speed: more only scrubs, less feels numb.
 	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
 	steer_lock = minf(spec.steer, _wheelbase * minf(1.15 * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass), TURN_MAX) / spd2)
-	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * (1.0 if s != 0.0 else 1.6))
+	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * quick * (1.0 if s != 0.0 else 1.6))
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
 	if _tipped_time > 1.5:
 		_reset_upright()
+
+# Gravity in the screen's own axes (x right, y up; Android's turned to the display by Godot) -> steering, + = left.
+# Measured against the horizon, not against the screen's own "down": that is lost when the phone is held nearly flat.
+static func tilt_steer(g: Vector3, sensitivity: float) -> float:
+	var deg := rad_to_deg(asin(clampf(-g.normalized().x, -1.0, 1.0)))
+	return signf(deg) * clampf((absf(deg) - TILT_DEAD) / (TILT_FULL / sensitivity - TILT_DEAD), 0.0, 1.0)
 
 # The maps name their ground meshes by surface; the heightfield has no named parent.
 func _surface(body: Node) -> float:

@@ -6,6 +6,10 @@ config/name="My Game"
 config/features=PackedStringArray("4.8", "Mobile")
 run/main_scene="res://scenes/main.tscn"
 
+[input_devices]
+sensors/enable_gravity=true
+sensors/enable_accelerometer=true
+
 [rendering]
 renderer/rendering_method="mobile"
 lights_and_shadows/directional_shadow/size=2048
