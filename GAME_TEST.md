@@ -10,7 +10,7 @@ Likha: 2026-12-26, naye darakhton ke baad (sab ilaqon ke purane pine/gol/acacia 
 1. Naye darakht har ilaqe mein (commit `b13746a`; tafseel neeche).
 2. Doosri session ki 8 nayi gaariyan, SARDAR V8 se BAAZ R (merge `6ef7d6c`; memory `new-luxury-cars`).
 
-Dono mila kar abhi koi test nahi chala. Us session ke mutabiq phone par jo APK hai us mein gaariyan hain, naye darakht nahi.
+Dono mila kar laptop ke tests abhi nahi chale. Phone par 2026-12-26 02:13 se dono wala APK hai (`junoon_trees_cars.apk`, saves mehfooz); sirf START screen tak dekha gaya, wahan koi error nahi.
 
 **Agla kaam, is tarteeb se:** 1) `my-game-all` mein import (`flock /tmp/godot.lock godot --headless --path . --import`: nayi gaariyon ke models), phir laptop tests, 2) jo FAIL ho theek karo (test dheela mat karo), 3) APK banao aur phone par lagao, 4) user dekhe, 5) un ke OK par commit; push sirf jab wo kahein.
 
@@ -50,7 +50,6 @@ Pehle ye chalao, darakhton ka asar in par sab se zyada hai aur kinare ke darakht
 
 ## Phone par (TRAFFIC OFF)
 - [ ] 8 nayi gaariyan: garage mein aur chala kar
-- [ ] naya APK banao aur lagao (`adb install -r`, saves pehle backup)
 - [ ] FPS: valley ka jangal, shehar, barf wala pahar, SEHRABAD
 - [ ] darakht kaise lagte hain: valley, highway, FALCON PASS, northern road, shehar, desert
 - [ ] darakht paas aate hue achanak badalte to nahi dikhte
