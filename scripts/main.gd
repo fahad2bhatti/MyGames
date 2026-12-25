@@ -4,6 +4,7 @@ const Gfx := preload("res://scripts/gfx.gd")
 const Story := preload("res://scripts/story.gd")
 const City := preload("res://scripts/city.gd")
 const Mountain := preload("res://scripts/mountain.gd")
+const Valley := preload("res://scripts/valley.gd")
 const Desert := preload("res://scripts/desert.gd")
 const North := preload("res://scripts/north.gd")
 const Look := preload("res://scripts/look.gd")
@@ -47,8 +48,6 @@ const OFF_TIME := 3.0
 const GUARD_OFF := 8.0     # valley road: guardrail face, just inside the roadside poles
 const GUARD_BRIDGE := 6.0  # ...narrowing to the bridge's own railing
 const GUARD_BACK := 0.6
-const GRID := Vector2i(151, 301)          # valley map: ground heights every 20 m; the Blender map is the southern 151 x 151
-const GRID_AT := Vector2(-1500, -4500)    # its north-west corner
 const FALL_DEPTH := 5.0    # this far below the road = fell off: put straight back on it
 var _cp_next := 1
 var _cp_t := 60.0
@@ -71,6 +70,7 @@ var _guard_face := PackedFloat32Array() # rail offset per road sample (valley ro
 var _off_label: Label
 var city: Node3D            # valley map only
 var mountain: Node3D # the road over FALCON PASS
+var valley: Node3D   # the ground of that map, and what stands beside the ring road
 var own: Node3D      # the desert or the northern road, whichever is loaded
 var north: Node3D
 var desert: Node3D   # its own map: open, but without the city, the mountain, gates and traffic
@@ -890,92 +890,6 @@ func _set_paused(on: bool) -> void:
 	if on: # pedals held into the pause are off until pressed again
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
 
-# Solid heightfield instead of a trimesh: a fast chassis can't get wedged into steep banks (trimesh left it ~0.7 m inside).
-func _terrain_collider(tm: MeshInstance3D) -> void:
-	for c in tm.find_children("*", "StaticBody3D", true, false):
-		c.free() # the imported trimesh is the raw, unlowered ground: an invisible second floor
-	const N := GRID.x
-	var hd := PackedFloat32Array()
-	hd.resize(N * GRID.y)
-	for v: Vector3 in tm.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-		hd[roundi((v.z - GRID_AT.y) / 20.0) * N + roundi((v.x + 1500.0) / 20.0)] = v.y
-	# The 20 m cells are coarser than the road cuttings and the bridge gorge, so the heightfield bulged up to 4 m
-	# above the asphalt (invisible bumps at the bridge exit). Keep every cell near the road below the road surface;
-	# the Road/Shoulder/Skirt trimeshes carry the car there.
-	var lowered := PackedByteArray()
-	lowered.resize(N * GRID.y)
-	for i in _trk.size():
-		var cx := roundi((_trk[i].x + 1500.0) / 20.0)
-		var cz := roundi((_trk[i].y - GRID_AT.y) / 20.0)
-		for dz in range(-1, 2):
-			for dx in range(-1, 2):
-				var gx := cx + dx
-				var gz := cz + dz
-				if gx < 0 or gz < 0 or gx >= N or gz >= GRID.y:
-					continue
-				var cell := Vector2(gx, gz) * 20.0 + GRID_AT
-				if cell.distance_to(_trk[i]) < 18.0:
-					var k := gz * N + gx
-					var cap := _trk_y[i] - 0.3
-					if lowered[k] == 0 or hd[k] > cap:
-						hd[k] = minf(hd[k], cap)
-						lowered[k] = 1
-	# A cell whose far corner is still high can poke through a shoulder: lower just those cells by the overshoot.
-	for i in _trk.size():
-		var side := Vector2(_tangent(i).y, -_tangent(i).x)
-		for along in [0.0, 3.0]:
-			for off in [-9.0, -7.0, 7.0, 9.0]:
-				var g: Vector2 = (_trk[i] + _tangent(i) * along + side * off - GRID_AT) / 20.0
-				var k := int(g.y) * N + int(g.x)
-				var f := g - g.floor()
-				var near := hd[k] + (hd[k + 1] - hd[k]) * f.x + (hd[k + N] - hd[k]) * f.y # plane of each half cell
-				var far := hd[k + N + 1] + (hd[k + N] - hd[k + N + 1]) * (1.0 - f.x) + (hd[k + 1] - hd[k + N + 1]) * (1.0 - f.y)
-				var over := (near if f.x + f.y < 1.0 else far) - (_trk_y[i] - 0.25)
-				if over > 0.0:
-					for c in [k, k + 1, k + N, k + N + 1]:
-						hd[c] -= over
-						lowered[c] = 1
-	var before := hd.duplicate()
-	city.shape(hd, lowered)
-	mountain.shape(hd, lowered)
-	city.clear_props(tm.get_parent(), before, hd)
-	# Draw the same ground the car collides with, or the grass shows through the road.
-	var arr := tm.mesh.surface_get_arrays(0)
-	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-	for i in vs.size():
-		var c := roundi((vs[i].x + 1500.0) / 20.0)
-		var r := roundi((vs[i].z - GRID_AT.y) / 20.0)
-		if (lowered[r * N + c] == 1 or r == GRID.y - N) and c > 0 and c < N - 1 and r < GRID.y - 1: # the old edge row now has land behind it
-			vs[i].y = hd[r * N + c]
-			ns[i] = Vector3(hd[r * N + c - 1] - hd[r * N + c + 1], 40.0, hd[(r - 1) * N + c] - hd[(r + 1) * N + c]).normalized()
-	arr[Mesh.ARRAY_VERTEX] = vs
-	arr[Mesh.ARRAY_NORMAL] = ns
-	var idx := PackedInt32Array()
-	var old: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
-	for t in range(0, old.size(), 3):
-		if not city.hole((vs[old[t]] + vs[old[t + 1]] + vs[old[t + 2]]) / 3.0):
-			idx.append_array([old[t], old[t + 1], old[t + 2]])
-	arr[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	mesh.surface_set_material(0, tm.mesh.surface_get_material(0))
-	tm.mesh = mesh
-	city.draw_land(tm.get_parent(), mesh.surface_get_material(0))
-	city.open_tunnel(hd)
-	mountain.cut(hd)
-	var hs := HeightMapShape3D.new()
-	hs.map_width = N
-	hs.map_depth = GRID.y
-	hs.map_data = hd
-	var cs := CollisionShape3D.new()
-	cs.shape = hs
-	cs.scale = Vector3(20, 1, 20)
-	cs.position.z = GRID_AT.y + (GRID.y - 1) * 10.0
-	var body := StaticBody3D.new()
-	body.add_child(cs)
-	add_child(body)
-
 func _target() -> int: # road sample of the next gate, or of the delivery
 	return story.drop if story and story.drop >= 0 else (_cp_next * CP_STEP) % _trk.size()
 
@@ -1379,26 +1293,12 @@ func _build_guardrails(world: Node) -> void:
 			var j := (i + 1) % n
 			if city.mouth(i + 0.5, side):
 				continue
-			_rail_piece(body, st, posts, _guard_point(i, face[i] * side), _guard_point(j, face[j] * side), side, not (on_bridge[i] and on_bridge[j]), i % 2 == 0)
+			_rail_piece(body, st, posts, _guard_point(i, face[i] * side), _guard_point(j, face[j] * side), side, not (on_bridge[i] and on_bridge[j]), true)
 	for run: Array in mountain.rails(city.rails()):
 		for i in run[0].size() - 1:
 			_rail_piece(body, st, posts, run[0][i], run[0][i + 1], run[1], run.size() == 2 and not city.in_tunnel(run[0][i]), i % 2 == 0)
 	st.generate_normals()
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color(0.72, 0.75, 0.78)
-	steel.metallic = 0.5
-	steel.roughness = 0.45
-	steel.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var beam := MeshInstance3D.new()
-	beam.name = "Guardrail beam"
-	beam.mesh = st.commit()
-	beam.material_override = steel
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(beam)
-	var post := BoxMesh.new()
-	post.size = Vector3(0.1, 0.9, 0.14)
-	post.material = steel
-	_mm(post, posts, false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	valley.rails(st.commit(), posts)
 
 # One length of guardrail from a to b: the wall behind it, the beam and a post. side: +1 = the drop is to the left.
 func _rail_piece(body: Node, st: SurfaceTool, posts: Array[Transform3D], a: Vector3, b: Vector3, side: float, beam: bool, post: bool) -> void:
@@ -1418,11 +1318,9 @@ func _rail_piece(body: Node, st: SurfaceTool, posts: Array[Transform3D], a: Vect
 	body.add_child(cs)
 	if not beam:
 		return
-	for band: Array in [[0.42, 0.0, 0.6, 0.08], [0.6, 0.08, 0.78, 0.0]]: # two folded faces catch the light like a W-beam
-		_add_mark_quad(st, a + x * band[1] * side + Vector3.UP * band[0], a + x * band[3] * side + Vector3.UP * band[2],
-			b + x * band[3] * side + Vector3.UP * band[2], b + x * band[1] * side + Vector3.UP * band[0])
-	if post:
-		posts.append(Transform3D(Basis(x, zn.cross(x), zn), a + x * 0.16 * side + Vector3.UP * 0.35))
+	_add_mark_quad(st, a + Vector3.UP * 0.4, a + Vector3.UP * 0.75, b + Vector3.UP * 0.75, b + Vector3.UP * 0.4)
+	for t: float in [0.0, 0.5] if post else []:
+		posts.append(Transform3D(Basis(x, zn.cross(x), zn), a.lerp(b, t) + x * 0.09 * side + Vector3.UP * 0.05))
 
 # [left direction, signed offset from the centreline (+ = left), rail offset] at a world position, blended between samples.
 func _guard_at(p: Vector3) -> Array:
@@ -1471,12 +1369,8 @@ func _prop_collider(world: Node, nm: String, surf: int, grp: StringName = &"soli
 	body.add_child(cs)
 	add_child(body)
 
-# Darker asphalt, and windows on the village walls (triplanar, so the blank boxes need no UVs).
+# Windows on the village walls (triplanar, so the blank boxes need no UVs).
 func _style_world(world: Node) -> void:
-	var road := world.find_child("Road", true, false) as MeshInstance3D
-	var rm := road.mesh.surface_get_material(0).duplicate() as BaseMaterial3D
-	rm.albedo_color = rm.albedo_color * 0.62
-	road.set_surface_override_material(0, rm)
 	var town := world.find_child("Town", true, false) as MeshInstance3D
 	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.86, 0.82, 0.74))
@@ -1492,147 +1386,9 @@ func _style_world(world: Node) -> void:
 	wm.uv1_scale = Vector3(0.25, 0.25, 0.25)
 	town.set_surface_override_material(0, wm)
 
-# Chevrons through sharp bends, red/white kerbs on both edges of them, 150/100/50 m braking boards before each.
-func _build_signs() -> void:
-	var n := _trk.size()
-	var yel := StandardMaterial3D.new(); yel.albedo_color = Color(1.0, 0.8, 0.0)
-	var wht := StandardMaterial3D.new(); wht.albedo_color = Color(0.95, 0.95, 0.95)
-	var red := StandardMaterial3D.new(); red.albedo_color = Color(0.8, 0.08, 0.08)
-	var run_start := -1
-	for i in range(0, n + 1):
-		var sharp := false
-		if i < n:
-			var a := _tangent(i); var b := _tangent((i + 8) % n)
-			sharp = absf(atan2(a.x * b.y - a.y * b.x, a.dot(b))) > 0.4
-		if sharp and run_start < 0:
-			run_start = i
-		elif not sharp and run_start >= 0:
-			_bend_signs(run_start, i - 1, yel, wht, red)
-			run_start = -1
-
-func _sign(i: int, off: float, text: String, mat: Material, col: Color, face_back: bool) -> void:
-	if city.mouth(i, off):
-		return
-	var f := _tangent(i)
-	var c: Vector2 = _trk[i] + Vector2(f.y, -f.x) * off
-	var z := Vector3(-f.x, 0, -f.y) # board faces the oncoming driver
-	var node := Node3D.new()
-	node.transform = Transform3D(Basis(Vector3.UP.cross(z), Vector3.UP, z), Vector3(c.x, _trk_y[i] + 1.9, c.y))
-	var post := MeshInstance3D.new(); var pb := BoxMesh.new(); pb.size = Vector3(0.12, 1.9, 0.12)
-	post.mesh = pb; post.position = Vector3(0, -0.95, -0.1); post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(post)
-	var board := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(1.8, 1.2, 0.08)
-	board.mesh = bb; board.material_override = mat; board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(board)
-	var l := Label3D.new()
-	l.text = text; l.pixel_size = 0.012; l.font_size = 110; l.modulate = col; l.outline_size = 0
-	l.shaded = false; l.position = Vector3(0, 0, 0.05)
-	node.add_child(l)
-	add_child(node)
-
-func _bend_signs(s: int, e: int, yel: Material, wht: Material, red: Material) -> void:
-	var n := _trk.size()
-	var a := _tangent(s); var b := _tangent((e + 8) % n)
-	var left := a.x * b.y - a.y * b.x < 0.0
-	var outer := (SH_IN + 3.0) * (-1.0 if left else 1.0)
-	for i in range(s, e + 1, 2):
-		_sign(i % n, outer, "<<" if left else ">>", yel, Color.BLACK, false)
-	for k in [25, 17, 8]:
-		_sign(posmod(s - k, n), -(SH_IN + 3.0), "%d" % (k * 6), wht, Color(0.1, 0.1, 0.1), false)
-	for i in range(s, e + 1):
-		for side in [1.0, -1.0]:
-			var f := _tangent(i % n)
-			var c: Vector2 = _trk[i % n] + Vector2(f.y, -f.x) * (ROAD_HALF + 0.5) * side
-			var k := MeshInstance3D.new(); var kb := BoxMesh.new(); kb.size = Vector3(0.9, 0.12, 6.2)
-			k.mesh = kb; k.material_override = red if i % 2 == 0 else wht
-			k.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			k.transform = Transform3D(Basis.looking_at(Vector3(f.x, 0, f.y)), Vector3(c.x, _trk_y[i % n] + 0.06, c.y))
-			add_child(k)
-
-# Road paint and shoulder reflectors give the long open-world route more readable detail.
-# The paint is one mesh and the posts use MultiMesh so the additions stay cheap on mobile.
 func _add_mark_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
 	st.add_vertex(a); st.add_vertex(c); st.add_vertex(d)
-
-func _build_world_details() -> void:
-	var n := _trk.size()
-	if n < 8:
-		return
-	var paint := StandardMaterial3D.new()
-	paint.albedo_color = Color(0.88, 0.88, 0.78)
-	paint.roughness = 0.82
-	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Fine solid edge lines sit just inside each road edge.
-	for i in n:
-		var j := (i + 1) % n
-		var f0 := _tangent(i)
-		var f1 := _tangent(j)
-		var l0 := Vector2(f0.y, -f0.x)
-		var l1 := Vector2(f1.y, -f1.x)
-		for side in [-1.0, 1.0]:
-			if city.mouth(i + 0.5, side):
-				continue
-			var inner0: Vector2 = _trk[i] + l0 * (ROAD_HALF - 0.34) * side
-			var outer0: Vector2 = _trk[i] + l0 * (ROAD_HALF - 0.16) * side
-			var inner1: Vector2 = _trk[j] + l1 * (ROAD_HALF - 0.34) * side
-			var outer1: Vector2 = _trk[j] + l1 * (ROAD_HALF - 0.16) * side
-			var y0 := _trk_y[i] + 0.035
-			var y1 := _trk_y[j] + 0.035
-			_add_mark_quad(st, Vector3(inner0.x, y0, inner0.y), Vector3(outer0.x, y0, outer0.y), Vector3(outer1.x, y1, outer1.y), Vector3(inner1.x, y1, inner1.y))
-	# Broken centre paint: a short dash every three road samples.
-	for i in range(0, n, 3):
-		var f := _tangent(i)
-		var l := Vector2(f.y, -f.x)
-		var center := _trk[i]
-		var start := center - f * 2.1
-		var finish := center + f * 2.1
-		var half_width := 0.09
-		var y := _trk_y[i] + 0.04
-		_add_mark_quad(st,
-			Vector3(start.x + l.x * half_width, y, start.y + l.y * half_width),
-			Vector3(start.x - l.x * half_width, y, start.y - l.y * half_width),
-			Vector3(finish.x - l.x * half_width, y, finish.y - l.y * half_width),
-			Vector3(finish.x + l.x * half_width, y, finish.y + l.y * half_width))
-	var markings := MeshInstance3D.new()
-	markings.name = "Road paint and lane dashes"
-	markings.mesh = st.commit()
-	markings.material_override = paint
-	markings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(markings)
-
-	# Alternating red and warm-white reflector caps sit just beyond the asphalt shoulder.
-	var stem_mesh := BoxMesh.new()
-	stem_mesh.size = Vector3(0.12, 0.72, 0.12)
-	var stem_mat := StandardMaterial3D.new()
-	stem_mat.albedo_color = Color(0.25, 0.28, 0.27)
-	stem_mat.roughness = 0.9
-	stem_mesh.material = stem_mat
-	var cap_mesh := BoxMesh.new()
-	cap_mesh.size = Vector3(0.16, 0.16, 0.16)
-	var cap_mat := StandardMaterial3D.new()
-	cap_mat.vertex_color_use_as_albedo = true
-	cap_mat.roughness = 0.55
-	cap_mesh.material = cap_mat
-	var stems: Array[Transform3D] = []
-	var caps: Array[Transform3D] = []
-	var colors: Array[Color] = []
-	for i in range(8, n, 14):
-		var f := _tangent(i)
-		var lateral := Vector2(f.y, -f.x)
-		for side in [-1.0, 1.0]:
-			if city.mouth(i, side):
-				continue
-			var p: Vector2 = _trk[i] + lateral * (ROAD_HALF + 1.5) * side
-			var y := _trk_y[i]
-			stems.append(Transform3D(Basis.IDENTITY, Vector3(p.x, y + 0.36, p.y)))
-			caps.append(Transform3D(Basis.IDENTITY, Vector3(p.x, y + 0.78, p.y)))
-			colors.append(Color(0.92, 0.16, 0.09) if side > 0.0 else Color(0.96, 0.9, 0.68))
-	_mm(stem_mesh, stems, false)
-	_mm(cap_mesh, caps, true, colors)
 
 func _build_track() -> void:
 	if own:
@@ -1643,7 +1399,10 @@ func _build_track() -> void:
 		var world := (load("res://assets/open_world.glb") as PackedScene).instantiate()
 		(world.find_child("Road", true, false) as Node3D).position = Vector3.ZERO # shipped shifted 1.65 m sideways, 0.25 m down
 		add_child(world)
-		Gfx.fix_lake(world) # before the collider, so the raised lake bank is solid too
+		Gfx.fix_lake(world)
+		valley = Valley.new()
+		valley.name = "Valley"
+		add_child(valley)
 		city = City.new()
 		city.name = "City"
 		add_child(city)
@@ -1652,23 +1411,18 @@ func _build_track() -> void:
 		mountain.name = "Mountain"
 		add_child(mountain)
 		mountain.plan(self)
-		_terrain_collider(world.find_child("Terrain", true, false) as MeshInstance3D)
-		world.find_child("Posts", true, false).free() # white roadside markers: only obstacles to the player
-		for pr: Array in [["Trees", 0, &"solid"], ["Rocks", 0, &"solid"], ["Town", 0, &"solid"], ["Lamps", 0, &"rail"]]:
-			_prop_collider(world, pr[0], pr[1], pr[2]) # thin poles slide the car (rail) instead of stopping it dead
+		valley.build(self, world)
+		_prop_collider(world, "Town", 0)
 		_style_world(world)
-		Gfx.style(world, true)
+		Gfx.style(world)
 		for mi: MeshInstance3D in world.find_children("*", "MeshInstance3D", true, false):
 			if mi.visibility_range_end == 0.0:
 				mi.visibility_range_end = 2600.0 # from the city the mountains hide the valley; FALCON PEAK looks down on it
 		_ring_mat = Gfx.build_backdrop(self)
-		_build_world_details()
-		_build_signs()
 		_build_guardrails(world)
-		city.build((world.find_child("Road", true, false) as MeshInstance3D).get_active_material(0), (world.find_child("ShoulderL", true, false) as MeshInstance3D).get_active_material(0),
-			(world.find_child("Terrain", true, false) as MeshInstance3D).get_active_material(0))
-		mountain.build((world.find_child("Road", true, false) as MeshInstance3D).get_active_material(0), (world.find_child("ShoulderL", true, false) as MeshInstance3D).get_active_material(0),
-			(world.find_child("Terrain", true, false) as MeshInstance3D).get_active_material(0))
+		city.build(valley.asphalt, valley.gravel, valley.turf)
+		mountain.build(valley.asphalt, valley.gravel, valley.turf)
+		valley.dress()
 		_gate = Node3D.new()
 		var gm := StandardMaterial3D.new()
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1683,7 +1437,7 @@ func _build_track() -> void:
 		return
 	var circuit := (load("res://assets/race_track.glb") as PackedScene).instantiate() # *-col meshes import with trimesh collision
 	add_child(circuit)
-	Gfx.style(circuit, false)
+	Gfx.style(circuit)
 	var body := StaticBody3D.new()
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.05  # slick: the car slides along the barrier instead of snagging

@@ -69,9 +69,6 @@ func _clock() -> void:
 # Looking down on every link and street: the first thing hit is the road, at road height, and the drawn grass is below it.
 func _surface() -> void:
 	var sp: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
-	var land := []
-	for nm: String in ["Terrain", "NorthLand0", "NorthLand1", "NorthLand2"]:
-		land.append((main.find_child(nm, true, false) as MeshInstance3D).mesh.generate_triangle_mesh())
 	var bad := []
 	var n := 0
 	var spots := []
@@ -105,15 +102,14 @@ func _surface() -> void:
 	_check("footpaths", paths.is_empty(), str(paths.slice(0, 3)))
 	for p: Vector3 in spots:
 		n += 1
-		var up := 7.0 if city.in_tunnel(p) or city.hole(p) else 60.0 # under the tunnel's roof
+		var up := 7.0 if city.in_tunnel(p) or city.hole(Vector2(p.x, p.z)) else 60.0 # under the tunnel's roof
 		if p.y == city.Y and city.Plan.deck(p.x - city.MID.x) > 5.0:
 			up = 4.0 # under the flyover
 		var hit := sp.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3(0.013, up, 0.017), p + Vector3(0.013, -5, 0.017), 0xffffffff, [car.get_rid()]))
 		var nm := "nothing" if hit.is_empty() else str(hit.collider.get_parent().name)
-		var g := -INF
-		for t: TriangleMesh in land:
-			var h := t.intersect_ray(p + Vector3(0.013, up, 0.017), Vector3.DOWN)
-			g = maxf(g, h.get("position", Vector3.DOWN * INF).y)
+		var g: float = -INF if city.hole(Vector2(p.x, p.z)) else main.valley.ground(p) # as drawn
+		if g > p.y + up: # the mountain over the tunnel
+			g = -INF
 		if not nm.begins_with("Road") or absf(hit.position.y - p.y) > 0.06 or g > p.y - 0.05:
 			bad.append([nm, p.snappedf(0.1), hit.get("position"), g])
 	# Across the junction the ground has no step for the car to catch on.
@@ -183,9 +179,9 @@ func _lanes() -> void:
 				break
 	var seen := []
 	# Roofs, leaves and the like are not solid, but must not be drawn on the road either.
-	for mi: MeshInstance3D in main.find_child("Terrain", true, false).get_parent().find_children("*", "MeshInstance3D", true, false):
+	for mi: MeshInstance3D in main.find_child("Town", true, false).get_parent().find_children("*", "MeshInstance3D", true, false):
 		var nm := str(mi.name)
-		if ["Road", "Edge", "Shoulder", "Skirt", "Terrain", "NorthLand"].any(func(x: String) -> bool: return nm.begins_with(x)): # the ground itself: _surface() looks at that
+		if ["Road", "Shoulder", "Skirt"].any(func(x: String) -> bool: return nm.begins_with(x)): # the ground itself: _surface() looks at that
 			continue
 		seen.append(nm)
 		for surf in mi.mesh.get_surface_count():

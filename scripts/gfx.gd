@@ -142,9 +142,6 @@ uniform sampler2D rock_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float use_grass = 0.0;
 uniform float use_rock = 0.0;
 uniform vec3 rock_col : source_color = vec3(0.47, 0.44, 0.40);
-uniform vec3 sand_col : source_color = vec3(0.66, 0.60, 0.46);
-uniform vec4 lake = vec4(1e6, 1e6, 1e6, 1e6);
-uniform float water_y = 40.4;
 varying vec3 wp;
 varying vec3 wn;
 
@@ -180,10 +177,6 @@ void fragment() {
 	}
 	float rk = smoothstep(0.24, 0.42, 1.0 - n.y + (mid.b - 0.5) * 0.2);
 	col = mix(col, rock * mix(1.0, 1.25, snowy), rk);
-	// sand and pebbles where the bank meets the lake
-	float in_lake = step(lake.x, wp.x) * step(wp.x, lake.z) * step(lake.y, wp.z) * step(wp.z, lake.w);
-	float beach = in_lake * (1.0 - smoothstep(water_y + 0.5, water_y + 2.8, wp.y)) * (1.0 - rk);
-	col = mix(col, sand_col * mix(0.78, 1.1, mid.g), beach);
 	ALBEDO = col;
 	ROUGHNESS = 0.95;
 	vec2 b = (texture(bump, wp.xz * 0.06).rg - 0.5) * 2.0 * near * mix(0.35, 0.8, rk);
@@ -261,6 +254,15 @@ void fragment() {
 }
 """
 
+# Goes into the shader above, before "ALBEDO = col". UV.x: m from the middle of the road; UV2.x: half width of the asphalt.
+const ROAD_LINES := """	float x = abs(UV.x);
+	float aa = fwidth(UV.x) + 0.01;
+	float line = 1.0 - smoothstep(0.07, 0.07 + aa, abs(x - UV2.x + 0.3));
+	col = mix(col, vec3(0.62), line * mix(0.6, 0.95, d.g));
+	col = mix(col, vec3(0.62, 0.42, 0.04), (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - 0.13))) * mix(0.6, 0.95, d.g));
+	float lane = (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - UV2.x * 0.5))) * step(mod(UV.y, 12.0), 4.0) * smoothstep(7.5, 8.5, UV2.x); // two lanes each way
+	col = mix(col, vec3(0.62), lane * mix(0.6, 0.95, d.g));
+"""
 const WATER_SHADER := """
 shader_type spatial;
 uniform sampler2D bump : filter_linear_mipmap, repeat_enable;
@@ -344,7 +346,7 @@ static func dirt(gravel: Material) -> Material:
 	plain.vertex_color_use_as_albedo = true
 	return plain
 
-static func _terrain_mat(open_world: bool) -> ShaderMaterial:
+static func _terrain_mat() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader("terrain", TERRAIN_SHADER)
 	m.set_shader_parameter("detail", _detail)
@@ -355,10 +357,6 @@ static func _terrain_mat(open_world: bool) -> ShaderMaterial:
 		m.set_shader_parameter("grass_tex", g); m.set_shader_parameter("use_grass", 1.0)
 	if r:
 		m.set_shader_parameter("rock_tex", r); m.set_shader_parameter("use_rock", 1.0)
-	if open_world:
-		var l := LAKE.grow(70.0)
-		m.set_shader_parameter("lake", Vector4(l.position.x, l.position.y, l.end.x, l.end.y))
-		m.set_shader_parameter("water_y", WATER_Y)
 	return m
 
 static func _water_mat() -> ShaderMaterial:
@@ -368,7 +366,7 @@ static func _water_mat() -> ShaderMaterial:
 	return m
 
 # Re-materials every mesh of an imported map by its Blender material name.
-static func style(root: Node, open_world: bool) -> void:
+static func style(root: Node) -> void:
 	if not high():
 		return
 	_textures()
@@ -381,23 +379,21 @@ static func style(root: Node, open_world: bool) -> void:
 				continue
 			var key := src.resource_name
 			if not mats.has(key):
-				mats[key] = _material_for(key, src, open_world, asphalt)
+				mats[key] = _material_for(key, src, asphalt)
 			if mats[key]:
 				mi.set_surface_override_material(s, mats[key])
 
-static func _material_for(key: String, src: BaseMaterial3D, open_world: bool, asphalt: Texture2D) -> Material:
+static func _material_for(key: String, src: BaseMaterial3D, asphalt: Texture2D) -> Material:
 	var c := src.albedo_color
 	match key:
 		"Grass":
-			return _terrain_mat(open_world)
+			return _terrain_mat()
 		"Asphalt":
 			return _surface_mat(c, 0.22, 0.28, 0.14, 0.55, 0.62, 0.92, 0.18, false, asphalt, 0.2)
 		"Gravel":
 			return _surface_mat(c * Color(0.74, 0.72, 0.70), 0.35, 0.35, 0.18, 0.45, 0.85, 1.0, 0.45, false)
 		"Rock", "ShoreRock":
 			return _surface_mat(c * 0.95, 0.18, 0.4, 0.15, 0.2, 0.8, 1.0, 0.6, true)
-		"Embankment": # road-side slopes from the Blender update: earthy grass, no specks
-			return _surface_mat(c, 0.08, 0.3, 0.2, 0.0, 0.9, 1.0, 0.35, false)
 		"Leaf", "Leaves", "Reed":
 			return _surface_mat(c * 0.9, 0.02, 0.32, 0.25, 0.0, 0.8, 0.95, 0.0, false)
 		"Concrete", "Pit":
@@ -411,57 +407,10 @@ static func under_water(p: Vector3) -> bool:
 	var q := Vector2(p.x, p.z)
 	return p.y < WATER_Y - 0.8 and LAKE.grow(LAKE_GROW).has_point(q) and not ROAD_GAP.has_point(q)
 
-# The Blender water sheet sits at y 40.4, but the ground just past its north edge dips to ~23 m, so the
-# sheet's edge floated in the air and threw a shadow: the dark strip by the lake. Raise that bank under the
-# water's edge (falling away at 1:4), grow the sheet a little so its edge lies on the bank, and stop it casting
-# shadows. Runs before the heightfield collider is built, so driving matches what is drawn.
+# The Blender water sheet, a little larger so that its edge lies under the bank that tools/make_valley.gd raised round the lake,
+# and not where the road dips below it.
 static func fix_lake(world: Node) -> void:
 	var water := world.find_child("Water", true, false) as MeshInstance3D
-	var terrain := world.find_child("Terrain", true, false) as MeshInstance3D
-	if water == null or terrain == null:
-		return
-	var arr := terrain.mesh.surface_get_arrays(0)
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var nrm: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-	const N := 151
-	var grid := PackedInt32Array()
-	grid.resize(N * N)
-	grid.fill(-1)
-	for i in v.size():
-		grid[roundi((v[i].z + 1500.0) / 20.0) * N + roundi((v[i].x + 1500.0) / 20.0)] = i
-	var changed := false
-	for i in v.size():
-		var p := v[i]
-		var dx := maxf(maxf(LAKE.position.x - p.x, p.x - LAKE.end.x), 0.0)
-		var dz := maxf(maxf(LAKE.position.y - p.z, p.z - LAKE.end.y), 0.0)
-		var d := Vector2(dx, dz).length()
-		if ROAD_GAP.grow(3.0).has_point(Vector2(p.x, p.z)) and not ROAD_GAP.has_point(Vector2(p.x, p.z)):
-			d = 1.0 # banks either side of the road hold the lake back
-		if d <= 0.0 or d > 110.0:
-			continue
-		var y := WATER_Y + 1.2 - 0.25 * maxf(d - LAKE_GROW - 8.0, 0.0)
-		if y > p.y:
-			v[i].y = y
-			changed = true
-	if changed:
-		for r in range(1, N - 1): # smooth normals from the 20 m grid around the lake
-			for col in range(1, N - 1):
-				var i := grid[r * N + col]
-				if i < 0:
-					continue
-				var x := col * 20.0 - 1500.0
-				var z := r * 20.0 - 1500.0
-				if not LAKE.grow(160.0).has_point(Vector2(x, z)):
-					continue
-				var hl := v[grid[r * N + col - 1]].y; var hr := v[grid[r * N + col + 1]].y
-				var hd := v[grid[(r - 1) * N + col]].y; var hu := v[grid[(r + 1) * N + col]].y
-				nrm[i] = Vector3(hl - hr, 40.0, hd - hu).normalized()
-		arr[Mesh.ARRAY_VERTEX] = v
-		arr[Mesh.ARRAY_NORMAL] = nrm
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		mesh.surface_set_material(0, terrain.mesh.surface_get_material(0))
-		terrain.mesh = mesh
 	var lk := LAKE.grow(LAKE_GROW)
 	var st := SurfaceTool.new()
 	for r: Rect2 in [ # the sheet minus ROAD_GAP
@@ -524,4 +473,4 @@ static func grade(env: Environment) -> void:
 	env.adjustment_contrast = 1.07
 	env.adjustment_saturation = 1.08
 	env.adjustment_brightness = 0.98
-	env.fog_density = 0.0008
+	env.fog_density = 0.0005

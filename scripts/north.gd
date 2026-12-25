@@ -8,14 +8,13 @@ extends Node3D
 
 const Gfx := preload("res://scripts/gfx.gd")
 const Data := preload("res://scripts/north_data.gd")
+const Land := preload("res://scripts/land.gd")
 const Life := preload("res://scripts/north_life.gd")
 const Stops := preload("res://scripts/north_stops.gd")
 const HALF := 5.0      # half width of the asphalt in the mountains; a highway is Data.WIDER wider on each side
 const VERGE := 1.6     # gravel beside it
 const RAIL := 6.4      # m from the middle to the face of the rail, there
-const TILE := 40       # cells along one side of a drawn square
 const PIECE := 60      # points of the road in one mesh
-const NEAR := 420.0    # m: closer than this the land is drawn in full detail
 const ENDS := 12       # points at both ends that nobody drives on: a wall stands there
 const SKY := {} # the look of a clear day is the shared one
 const GATE := 40       # points before the northern end: the gate of the desert
@@ -26,72 +25,16 @@ const WEATHER := [ # along the road: point, weather.gd's look there; between two
 	[4010, "CLEAR"], [4310, "CLOUDY"], [4680, "CLOUDS"], [4980, "CLOUDS"], [5210, "CLOUDY"], # SHEESHA: into the clouds
 	[5610, "CLOUDY"], [5910, "SNOW"], [6910, "SNOW"], [7240, "BLIZZARD"], [7590, "BLIZZARD"], [7910, "SNOW"], [8610, "SNOW"], [8960, "CLOUDY"], # BARFANI
 	[9300, "CLOUDY"], [9800, "CLEAR"], [10700, "CLEAR"], [11500, "HAZE"]] # down to the desert
-const LAND := """
-shader_type spatial;
-render_mode specular_disabled;
-uniform sampler2D heights : filter_nearest, repeat_disable;
-uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
-uniform sampler2D bump : filter_linear_mipmap, repeat_enable;
-uniform vec2 at;
-uniform ivec2 size;
-uniform float cell;
+const UNIFORMS := """
 uniform vec2 zones; // z where the rock begins, z where the snow begins
 uniform vec4 dry; // z where the snow ends, dry grass begins, sand begins; z where the fields by the city end
-varying vec3 wp;
-varying vec3 wn;
-float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-float h(ivec2 p) { return texelFetch(heights, clamp(p, ivec2(0), size - 1), 0).r; }
-void vertex() { // UV.x: how far this point hangs down: the squares' skirts hide the gaps between fine and coarse ones
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	ivec2 p = ivec2(round((wp.xz - at) / cell));
-	float y = h(p);
-	VERTEX.y = y - UV.x;
-	wp.y = y;
-	wn = normalize(vec3(h(p - ivec2(1, 0)) - h(p + ivec2(1, 0)), 2.0 * cell, h(p - ivec2(0, 1)) - h(p + ivec2(0, 1))));
-	NORMAL = wn;
-}
-void fragment() {
-	vec3 n = normalize(wn);
-	float near = 1.0 - smoothstep(120.0, 600.0, length(wp - CAMERA_POSITION_WORLD));
-	vec3 big = texture(detail, wp.xz * 0.0035).rgb;
-	vec3 mid = texture(detail, wp.xz * 0.045).rgb;
-	float wander = (big.r - 0.5) * 260.0;
+"""
+const ZONES := """
 	float rocky = smoothstep(130.0, -130.0, wp.z + wander - zones.x);
 	float snowy = max(smoothstep(130.0, -130.0, wp.z + wander - zones.y) * smoothstep(-260.0, 260.0, wp.z + wander * 1.6 - dry.x), smoothstep(430.0, 510.0, wp.y + (mid.r - 0.5) * 50.0 + (big.g - 0.5) * 60.0));
-	vec3 grass = mix(vec3(0.075, 0.13, 0.035), vec3(0.17, 0.19, 0.055), smoothstep(0.35, 0.75, big.g)) * mix(0.75, 1.2, mix(0.5, mid.g, near));
-	vec3 scree = mix(vec3(0.20, 0.165, 0.125), vec3(0.30, 0.26, 0.21), big.g) * mix(0.75, 1.2, mix(0.5, mid.g, near));
-	vec3 col = mix(grass, scree, rocky);
 	float tilled = smoothstep(-90.0, 90.0, wp.z + wander - dry.w) * smoothstep(0.10, 0.05, 1.0 - n.y);
-	if (tilled > 0.0) { // fields: wheat, mustard in flower, clover, ploughed earth; a grass bank between them
-		vec2 q = mat2(vec2(0.94, 0.34), vec2(-0.34, 0.94)) * wp.xz / vec2(74.0, 46.0);
-		q.x += 0.37 * floor(q.y);
-		float k = rnd(floor(q));
-		vec2 e = min(fract(q), 1.0 - fract(q)) * vec2(74.0, 46.0);
-		vec3 crop = k < 0.34 ? vec3(0.36, 0.27, 0.07) : (k < 0.52 ? vec3(0.44, 0.36, 0.02) : (k < 0.82 ? vec3(0.055, 0.15, 0.025) : vec3(0.17, 0.105, 0.06)));
-		float rows = 0.5 + 0.5 * sin(q.y * 46.0 * 4.2);
-		crop *= mix(0.8, 1.15, mid.g) * mix(1.0, 0.75 + 0.4 * rows, smoothstep(130.0, 30.0, length(wp - CAMERA_POSITION_WORLD)));
-		col = mix(col, crop, tilled * smoothstep(1.0, 2.2, min(e.x, e.y)));
-	}
 	float steppe = smoothstep(420.0, -420.0, wp.z + wander * 2.0 - dry.y);
 	float sand = smoothstep(1300.0, -1300.0, wp.z + wander * 5.0 - dry.z);
-	col = mix(col, mix(vec3(0.20, 0.155, 0.065), vec3(0.31, 0.24, 0.115), big.g) * mix(0.8, 1.2, mix(0.5, mid.g, near)), steppe);
-	col = mix(col, mix(vec3(0.43, 0.275, 0.14), vec3(0.52, 0.35, 0.19), big.r) * mix(0.92, 1.08, mid.g), sand);
-	// steep ground is bare rock, looked at from three sides so that walls are not stretched
-	vec3 w = pow(abs(n), vec3(4.0));
-	w /= w.x + w.y + w.z;
-	vec3 r = texture(detail, wp.zy * 0.04).rgb * w.x + mid * w.y + texture(detail, wp.xy * 0.04).rgb * w.z;
-	r = mix(texture(detail, wp.zy * 0.0041).rgb * w.x + big * w.y + texture(detail, wp.xy * 0.0041).rgb * w.z, r, 0.15 + 0.85 * near); // far off the small pattern repeats visibly
-	vec3 stone = mix(mix(vec3(0.23, 0.22, 0.20), vec3(0.27, 0.21, 0.16), rocky), vec3(0.36, 0.22, 0.13), sand) * mix(0.5, 1.4, r.r) * mix(1.0, smoothstep(0.02, 0.16, r.b) * 0.5 + 0.55, near);
-	float steep = smoothstep(0.20, 0.36, 1.0 - n.y + (r.b - 0.5) * 0.18) * (1.0 - 0.85 * sand);
-	col = mix(col, stone, steep);
-	col = mix(col, mix(vec3(0.54, 0.60, 0.70), vec3(0.74, 0.78, 0.84), r.r), snowy * (1.0 - smoothstep(0.34, 0.5, 1.0 - n.y + (r.b - 0.5) * 0.2)));
-	ALBEDO = col;
-	ROUGHNESS = 0.95;
-	vec2 b = (texture(bump, wp.xz * 0.06).rg - 0.5) * 2.0 * near * mix(0.3, 0.9, steep);
-	float wave = cos(dot(wp.xz, vec2(2.1, 1.5)) + 5.0 * mid.r + 9.0 * big.g) * sand * smoothstep(70.0, 15.0, length(wp - CAMERA_POSITION_WORLD)); // ripples
-	b = mix(b, b * 0.4, sand) + vec2(0.81, 0.58) * wave * 0.13;
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x, 0.0, b.y)), 0.0)).xyz);
-}
 """
 
 var life: Node3D
@@ -119,7 +62,6 @@ func build(main: Node) -> void:
 	_hd = FileAccess.get_file_as_bytes("res://assets/north_land.bin").to_float32_array()
 	Gfx._textures()
 	_draw_land()
-	_solid_land()
 	_road()
 	_rivers()
 	life = Life.new()
@@ -135,73 +77,13 @@ func dress() -> void: # after the sky, the car and its dust are there
 	_main._env.fog_density = 0.0005
 
 # ---------------- Land ----------------
-func _square(step: int) -> ArrayMesh: # flat, TILE cells wide, a point every `step` cells, with skirts
-	var n := TILE / step + 1
-	var v := PackedVector3Array()
-	var uv := PackedVector2Array()
-	var idx := PackedInt32Array()
-	for j in range(-1, n + 1):
-		for i in range(-1, n + 1):
-			v.append(Vector3(clampi(i, 0, n - 1), 0, clampi(j, 0, n - 1)) * step * Data.CELL)
-			uv.append(Vector2(0.0 if i >= 0 and j >= 0 and i < n and j < n else 14.0, 0))
-	var w := n + 2
-	for j in w - 1:
-		for i in w - 1:
-			var k := j * w + i
-			idx.append_array([k, k + 1, k + w, k + 1, k + w + 1, k + w])
-	var a := []
-	a.resize(Mesh.ARRAY_MAX)
-	a[Mesh.ARRAY_VERTEX] = v
-	a[Mesh.ARRAY_TEX_UV] = uv
-	a[Mesh.ARRAY_INDEX] = idx
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	return m
-
 func _draw_land() -> void:
-	var m := ShaderMaterial.new()
-	m.shader = Gfx._shader("north", LAND)
-	m.set_shader_parameter("heights", ImageTexture.create_from_image(Image.create_from_data(Data.SIZE.x, Data.SIZE.y, false, Image.FORMAT_RF, _hd.to_byte_array())))
-	m.set_shader_parameter("detail", Gfx._detail)
-	m.set_shader_parameter("bump", Gfx._bump)
-	m.set_shader_parameter("at", Data.AT)
-	m.set_shader_parameter("size", Data.SIZE)
-	m.set_shader_parameter("cell", Data.CELL)
+	var m := Land.material("north", UNIFORMS, ZONES)
 	m.set_shader_parameter("zones", Vector2(_main._trk[Data.FEET[1]].y, _main._trk[Data.FEET[2]].y))
 	m.set_shader_parameter("dry", Vector4(_main._trk[DRY[0]].y, _main._trk[DRY[1]].y, _main._trk[DRY[2]].y, _main._trk[Data.FEET[0]].y + 300.0))
-	var fine := _square(1)
-	var coarse := _square(4)
-	var spans := Data.spans()
-	var side := TILE * Data.CELL
-	var k := 0
-	for j in (Data.SIZE.y - 1) / TILE:
-		for i in (Data.SIZE.x - 1) / TILE:
-			for mesh: ArrayMesh in [fine, coarse]:
-				var mi := MeshInstance3D.new()
-				mi.mesh = mesh
-				mi.material_override = m
-				mi.position = Vector3(Data.AT.x + i * side, 0, Data.AT.y + j * side)
-				mi.custom_aabb = AABB(Vector3(0, spans[k] - 14.0, 0), Vector3(side, spans[k + 1] - spans[k] + 14.0, side))
-				if mesh == fine:
-					mi.visibility_range_end = NEAR
-				else:
-					mi.visibility_range_begin = NEAR
-					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				add_child(mi)
-			k += 2
-
-func _solid_land() -> void:
-	var hs := HeightMapShape3D.new()
-	hs.map_width = Data.SIZE.x
-	hs.map_depth = Data.SIZE.y
-	hs.map_data = _hd
-	var cs := CollisionShape3D.new()
-	cs.shape = hs
-	cs.scale = Vector3(Data.CELL, 1, Data.CELL)
-	var body := StaticBody3D.new()
-	body.position = Vector3(Data.AT.x + (Data.SIZE.x - 1) * Data.CELL * 0.5, 0, Data.AT.y + (Data.SIZE.y - 1) * Data.CELL * 0.5)
-	body.add_child(cs)
-	add_child(body)
+	var land := Land.new(Data.AT, Data.SIZE, Data.CELL, _hd)
+	land.draw(self, m, Data.spans())
+	land.solid(self)
 
 func ground(p: Vector3) -> float: # height of the land under p
 	var u := clampf((p.x - Data.AT.x) / Data.CELL, 0.0, Data.SIZE.x - 1.001)
@@ -279,14 +161,7 @@ func _road() -> void:
 	var dry := code.left(cut)
 	var wetness := code.substr(cut)
 	var asphalt := ShaderMaterial.new() # the valley road's asphalt with this road's lines on it
-	asphalt.shader = Gfx._shader("north road", dry.replace("\tALBEDO = col;", """	float x = abs(UV.x);
-	float aa = fwidth(UV.x) + 0.01;
-	float line = 1.0 - smoothstep(0.07, 0.07 + aa, abs(x - UV2.x + 0.3));
-	col = mix(col, vec3(0.62), line * mix(0.6, 0.95, d.g));
-	col = mix(col, vec3(0.62, 0.42, 0.04), (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - 0.13))) * mix(0.6, 0.95, d.g));
-	float lane = (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - UV2.x * 0.5))) * step(mod(UV.y, 12.0), 4.0) * smoothstep(7.5, 8.5, UV2.x); // two lanes each way
-	col = mix(col, vec3(0.62), lane * mix(0.6, 0.95, d.g));
-	float rim = x - UV2.x + 5.0 + (d.r - 0.5) * 2.2 + (big.g - 0.5) * 3.0;
+	asphalt.shader = Gfx._shader("north road", dry.replace("\tALBEDO = col;", Gfx.ROAD_LINES + """	float rim = x - UV2.x + 5.0 + (d.r - 0.5) * 2.2 + (big.g - 0.5) * 3.0;
 	float drift = smoothstep(900.0, -1500.0, wp.z - sand_z) * smoothstep(3.6, 6.4, rim - 1.2 + 1.6 * smoothstep(0.35, 0.7, texture(detail, wp.xz * 0.021).b));
 	col = mix(col, vec3(0.47, 0.31, 0.165) * mix(0.85, 1.1, d.g), drift);
 	float snow = smoothstep(120.0, -120.0, wp.z + (big.r - 0.5) * 200.0 - snow_z.x) * smoothstep(-200.0, 200.0, wp.z + (big.r - 0.5) * 300.0 - snow_z.y);
