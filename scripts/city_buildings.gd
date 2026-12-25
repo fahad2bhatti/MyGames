@@ -356,8 +356,8 @@ func _mosque(b: Plan.Block) -> void:
 	geo("Water", pool[0]).poly(circle(court.get_center(), 4.6, 8), Plan.KERB + 0.47)
 	for e in range(-5, 6):
 		if e != 0:
-			_tree(Vector2(m.x + e * 11.0, lot.position.y + 8.0), 1.0, "palm")
-			_tree(Vector2(m.x + e * 11.0, lot.end.y - 8.0), 1.0, "palm")
+			_tree(Vector2(m.x + e * 11.0, lot.position.y + 8.0), 1.0, "blossom")
+			_tree(Vector2(m.x + e * 11.0, lot.end.y - 8.0), 1.0, "blossom")
 			_tree(Vector2(lot.end.x - 8.0, m.y + e * 9.0), 0.9)
 
 # ---------------- School ----------------
@@ -613,7 +613,7 @@ func _lake(b: Plan.Block) -> void:
 		if e > 1.0 and absf(q.x - m.x) > 5.0 and absf(q.y - m.y) > 5.0:
 			_tree(q, _rng.randf_range(0.8, 1.2))
 	for k in 16:
-		_tree(m + Vector2.from_angle(TAU * (k + 0.5) / 16) * Vector2(100, 37.5), 0.9, "palm")
+		_tree(m + Vector2.from_angle(TAU * (k + 0.5) / 16) * Vector2(100, 37.5), 0.9, "blossom")
 
 # ---------------- Petrol station and a small park ----------------
 func _fuel(b: Plan.Block) -> void:

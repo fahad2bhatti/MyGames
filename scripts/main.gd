@@ -6,6 +6,7 @@ const Story := preload("res://scripts/story.gd")
 const City := preload("res://scripts/city.gd")
 const Mountain := preload("res://scripts/mountain.gd")
 const Valley := preload("res://scripts/valley.gd")
+const Fantasy := preload("res://scripts/fantasy_trees.gd")
 const Desert := preload("res://scripts/desert.gd")
 const North := preload("res://scripts/north.gd")
 const Look := preload("res://scripts/look.gd")
@@ -1486,6 +1487,21 @@ func _build_track() -> void:
 		_move_gate()
 		return
 	var circuit := (load("res://assets/race_track.glb") as PackedScene).instantiate() # *-col meshes import with trimesh collision
+	var old: MeshInstance3D = circuit.get_node("Trees") # tells where: each of its trunks has 48 points
+	var woods := Fantasy.new()
+	add_child(woods)
+	var at: Array[Transform3D] = []
+	for s in old.mesh.get_surface_count():
+		if old.mesh.surface_get_material(s).resource_name == "Trunk":
+			var v: PackedVector3Array = old.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+			for i in range(0, v.size(), 48):
+				var box := AABB(v[i], Vector3.ZERO)
+				for p in v.slice(i, i + 48):
+					box = box.expand(p)
+				at.append(Transform3D(Basis(Vector3.UP, i).scaled(Vector3(1.8, 1.8, 1.8)), old.transform * Vector3(box.get_center().x, box.position.y, box.get_center().z)))
+	for i in range(0, at.size(), 8):
+		woods.grove(at.slice(i, i + 8), [Color(0.26, 0.46, 0.07), Color(0.14, 0.34, 0.08), Color(0.90, 0.55, 0.06)] as Array[Color], false, 0.0, 1500.0, "Wood")
+	old.free()
 	add_child(circuit)
 	Gfx.style(circuit)
 	var body := StaticBody3D.new()

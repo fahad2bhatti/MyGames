@@ -26,8 +26,8 @@ func build(of: Node) -> void:
 		var f: Vector2 = _city.dir_at(l, s)
 		route.add(_city.point(l, s, 0.0), Vector2(f.y, -f.x), [_city._rail_off(l, s) + _city._bay(l, s, 1.0), _city._rail_off(l, s) + _city._bay(l, s, -1.0)] as Array[float])
 	begin(route, 44, Data.AT, Data.SIZE, Data.CELL)
-	_tree = _broadleaf(_rng)
-	_small = _baked([[_pole(0.14, 0.09, 2.0, 4), _at(0, 0.8, 0), WOOD], [of._ball(1.5, 5, 3), _at(0, 2.7, 0).scaled_local(Vector3(1, 0.85, 1)), Color(0.045, 0.10, 0.022)], [of._ball(1.0, 4, 2), _at(0.5, 3.5, 0.3), Color(0.07, 0.135, 0.03)]])
+	_tree = _tree_kind(Vector2(1.7, 1.6), [GREEN1, GREEN2, GREEN1, GOLD] as Array[Color])
+	_small = _tree_kind(Vector2(0.9, 0.75), [GREEN1, GREEN2] as Array[Color])
 	_mark(l)
 	var from := int(_city.along(l, Vector2(_city.TUNNEL_X, l.bore.y)).x / STEP) # where the tunnel ends
 	var to := route.at.size() - 1
@@ -78,9 +78,10 @@ func _station(i: int) -> void:
 func _plants(from: int, to: int, pines: float) -> void:
 	var fine: float = 1.0 if Gfx.high() else 0.5
 	var green := _greens()
-	var mesh := {pine = _pine(1.0, 1.0, false), pine2 = _pine(1.25, 0.85, false), tree = _tree, rock = _stone(2, Color(0.36, 0.34, 0.31), Color(0.16, 0.22, 0.06)), bush = green.bush, fern = green.fern, flowers = green.flowers[1], flowers2 = green.flowers[0]}
+	var tall := _forest()
+	var mesh := {pine = tall[0], pine2 = tall[1], tree = _tree, rock = _stone(2, Color(0.36, 0.34, 0.31), Color(0.16, 0.22, 0.06)), bush = green.bush, fern = green.fern, flowers = green.flowers[1], flowers2 = green.flowers[0]}
 	# [how many every 200 m, from, to m beyond the rail, sizes, reach, throws a shadow]
-	var how := {pine = [70 * pines, 10.0, 150.0, 0.7, 1.35, 640.0, true], pine2 = [40 * pines, 10.0, 150.0, 0.7, 1.3, 640.0, true], tree = [7 * (1.0 - pines), 16.0, 170.0, 0.7, 1.3, 620.0, true],
+	var how := {pine = [70 * pines, 12.0, 150.0, 0.7, 1.35, 640.0, true], pine2 = [40 * pines, 12.0, 150.0, 0.7, 1.3, 640.0, true], tree = [7 * (1.0 - pines), 16.0, 170.0, 0.7, 1.3, 620.0, true],
 		rock = [7, 9.0, 80.0, 0.4, 1.3, 420.0, false], bush = [24, 7.8, 50.0, 0.7, 1.3, 220.0, false], fern = [16, 7.6, 30.0, 0.7, 1.4, 150.0, false], flowers = [22, 7.6, 34.0, 0.8, 1.5, 150.0, false], flowers2 = [22, 7.6, 34.0, 0.8, 1.5, 150.0, false]}
 	for a in range(from, to, 40):
 		for nm: String in how:
@@ -198,7 +199,7 @@ func _woods() -> void:
 	var nz := FastNoiseLite.new()
 	nz.seed = 3
 	nz.frequency = 0.004
-	var far := _baked([[_pole(2.3, 0.0, 4.6, 5), _at(0, 3.4, 0), Color(0.026, 0.062, 0.026)], [_pole(1.6, 0.0, 4.4, 5), _at(0, 6.4, 0), Color(0.040, 0.084, 0.030)]])
+	var far := _tree_kind(Vector2(1.6, 1.4), LEAVES, 0.0, "Dot")
 	var cells := {}
 	for k in 7000 if Gfx.high() else 3000:
 		var q := Vector2(_rng.randf_range(-1330.0, 1330.0), _rng.randf_range(-4440.0, -1980.0))

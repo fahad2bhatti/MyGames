@@ -61,8 +61,8 @@ func _slopes(fine: float, bare: Array, icy: Array) -> void: # trees and boulders
 	var nz := FastNoiseLite.new()
 	nz.seed = 4
 	nz.frequency = 0.009
-	var pines := [_pine(1.0, 1.0, false), _pine(1.25, 0.85, false), _pine(0.8, 1.2, false)]
-	var white := [_pine(1.0, 1.0, true), _pine(1.25, 0.9, true)]
+	var green := _forest()
+	var white := _forest(0.9)
 	var area: Rect2 = _hill.AREA
 	var hw = main.city.links[0]
 	for cz in ceili(area.size.y / 200.0):
@@ -82,9 +82,9 @@ func _slopes(fine: float, bare: Array, icy: Array) -> void: # trees and boulders
 				var big := _rng.randf_range(0.75, 1.3)
 				var sink := 0.4 + steep
 				if tree:
-					if steep > 1.0 or nz.get_noise_2dv(q) < -0.16 + 0.55 * smoothstep(WOODS - 30.0, WOODS + 60.0, y) + 0.3 * smoothstep(400.0, 470.0, y):
+					if beside < 7.0 or steep > 1.0 or nz.get_noise_2dv(q) < -0.16 + 0.55 * smoothstep(WOODS - 30.0, WOODS + 60.0, y) + 0.3 * smoothstep(400.0, 470.0, y):
 						continue
-					mesh = white[(cx + cz) % 2] if y > WHITE else pines[(cx + cz * 2) % 3]
+					mesh = white[(cx + cz) % 3] if y > WHITE else green[(cx + cz * 2) % 3]
 				else:
 					if y < WOODS - 40.0 and k % 5 == 4 or steep > 1.3:
 						continue
@@ -96,7 +96,7 @@ func _slopes(fine: float, bare: Array, icy: Array) -> void: # trees and boulders
 				lots[mesh][0].append(Transform3D(Basis.from_euler(Vector3(0.0 if tree else _rng.randf_range(-0.35, 0.35), _rng.randf() * TAU, 0)).scaled(Vector3.ONE * big), Vector3(q.x, y - sink, q.y)))
 				lots[mesh][1].append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 			for mesh: Mesh in lots:
-				var tall := mesh.get_aabb().size.y > 4.0
+				var tall := _woods_.has(mesh)
 				_many(mesh, lots[mesh][0], 580.0 if tall else 400.0, lots[mesh][1], tall)
 
 # The rock walls beside the road and the trail get blocks along their crest, and below them lies what fell off.

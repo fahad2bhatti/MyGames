@@ -237,7 +237,7 @@ func hoarding(t: Transform3D, text: String, back: Color) -> void:
 
 # ---------------- By the city: farms ----------------
 func _farms() -> void:
-	var tree: ArrayMesh = life._broadleaf(_rng)
+	var tree: ArrayMesh = life._tree_kind(Vector2(1.7, 1.6), [life.GREEN1, life.GREEN2, life.GREEN1, life.GOLD] as Array[Color])
 	var to: int = Data.HIGHWAYS[0].y
 	for from in range(60, to, 120):
 		var at: Array[Transform3D] = []

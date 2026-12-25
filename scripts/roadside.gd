@@ -16,7 +16,9 @@ const VIOLET := Color(0.42, 0.17, 0.62)
 const GREEN1 := Color(0.26, 0.46, 0.07)
 const GREEN2 := Color(0.14, 0.34, 0.08)
 const DRY := Color(0.50, 0.36, 0.14)
-const SIMPLE := 260.0 # m from the middle of a group of trees: further away a simpler model does
+const LEAVES: Array[Color] = [Color(0.12, 0.30, 0.07), Color(0.18, 0.37, 0.08), Color(0.10, 0.25, 0.08), Color(0.24, 0.42, 0.09)] # of a wood
+const THIN: Array[Color] = [Color(0.24, 0.30, 0.07), Color(0.34, 0.34, 0.09)] # acacias
+const LOT := 120.0 # m: a wood is drawn in squares of this size, so that only the near ones have all their leaves
 const SWAY := """
 shader_type spatial;
 render_mode cull_disabled;
@@ -41,7 +43,7 @@ var paint: StandardMaterial3D # takes the pieces' colours
 var leaf: ShaderMaterial
 var cloth: ShaderMaterial
 var _fantasy: Fantasy
-var _simple := {} # model -> the one for far away
+var _woods_ := {} # what _tree_kind() gave -> how it looks
 var _rng := RandomNumberGenerator.new()
 var grid_at: Vector2     # the land's grid: corner, points, m between them
 var grid_size: Vector2i
@@ -177,18 +179,14 @@ func _one(mesh: Mesh, at: Transform3D, reach: float) -> MeshInstance3D:
 func _many(mesh: Mesh, at: Array[Transform3D], reach: float, tint: Array[Color] = [], shade := true) -> void:
 	if at.is_empty():
 		return
+	if _woods_.has(mesh):
+		_wood(_woods_[mesh], at, reach)
+		return
 	Gfx.rest()
 	var mm: MultiMeshInstance3D = main._mm(mesh, at, not tint.is_empty(), tint)
 	mm.visibility_range_end = reach
 	if not shade:
 		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if _simple.has(mesh) and reach > SIMPLE:
-		var far: MultiMeshInstance3D = main._mm(_simple[mesh], at, not tint.is_empty(), tint)
-		far.custom_aabb = mm.get_aabb() # both change over at the same distance
-		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		far.visibility_range_begin = SIMPLE
-		far.visibility_range_end = reach
-		mm.visibility_range_end = SIMPLE
 
 func _stone(seed_: int, under: Color, over: Color) -> ArrayMesh: # over: what lies on top of it: moss or snow
 	var nz := FastNoiseLite.new()
@@ -237,31 +235,31 @@ func _leaves(blades: Array) -> ArrayMesh: # [foot, tip, half width, colour below
 	return st.commit()
 
 # ---------------- Plants and stones ----------------
-func _pine(tall: float, dark: float, snow: bool) -> ArrayMesh:
-	var parts := [[_pole(0.24, 0.12, 2.4, 5), _at(0, 1.0, 0), WOOD]]
-	for k in 4:
-		var u := k / 3.0
-		var r := lerpf(2.2, 0.7, u)
-		var y := lerpf(2.3, 7.4, u) * tall
-		var lean := Vector3(_rng.randf_range(-0.09, 0.09), _rng.randf() * TAU, _rng.randf_range(-0.09, 0.09))
-		parts.append([_pole(r, 0.0, 2.9 * tall, 6), _at(0, y, 0, lean), Color(0.018, 0.052, 0.024).lerp(Color(0.042, 0.088, 0.030), u) * dark])
-		if snow:
-			parts.append([_pole(r * 0.93, 0.0, 2.75 * tall, 6), _at(0, y + 0.13, 0, lean), Color(0.60, 0.66, 0.75).lerp(Color(0.72, 0.77, 0.85), u)])
-	return _baked(parts)
+# A kind of fantasy tree for _many(), which knows it by this empty mesh. shape: as in _groves().
+func _tree_kind(shape: Vector2, tints: Array[Color], snow := 0.0, model := "Wood") -> ArrayMesh:
+	var name_ := ArrayMesh.new()
+	_woods_[name_] = [shape, tints, snow, model]
+	return name_
 
-func _broadleaf(rng: RandomNumberGenerator) -> ArrayMesh:
-	var crown := [[_pole(0.24, 0.13, 4.2, 6), _at(0, 1.9, 0), Color(0.16, 0.13, 0.10)]]
-	for k in 11: # clumps of leaves, lighter towards the top
-		var a := k * 2.4
-		var up := k / 10.0
-		var out := 1.7 * sqrt(1.0 - up * up * 0.8)
-		crown.append([_main_ball(rng.randf_range(0.75, 1.15)), _at(cos(a) * out, 3.5 + 3.4 * up, sin(a) * out, Vector3(k, k * 2.0, 0)), Color(0.022, 0.058, 0.014).lerp(Color(0.075, 0.135, 0.032), up) * rng.randf_range(0.85, 1.15)])
-	var tree := _baked(crown)
-	crown = [[_pole(0.24, 0.13, 4.2, 4), _at(0, 1.9, 0), Color(0.16, 0.13, 0.10)]]
-	for k in 4:
-		crown.append([main._ball(1.65 - 0.1 * k, 5, 3), _at(cos(k * 2.1) * [1.3, 1.3, 1.2, 0.2][k], [3.9, 4.6, 5.3, 6.5][k], sin(k * 2.1) * [1.3, 1.3, 1.2, 0.2][k]), Color(0.030, 0.072, 0.017).lerp(Color(0.070, 0.128, 0.031), k / 3.0)])
-	_simple[tree] = _baked(crown)
-	return tree
+func _forest(snow := 0.0) -> Array[ArrayMesh]: # three shapes of tall trees
+	return [_tree_kind(Vector2(1.35, 1.9), LEAVES, snow), _tree_kind(Vector2(1.6, 1.7), LEAVES, snow), _tree_kind(Vector2(1.15, 1.5), LEAVES, snow)]
+
+func _wood(how: Array, at: Array[Transform3D], reach: float) -> void:
+	var shape: Vector2 = how[0]
+	var stood := {}
+	var lots := {}
+	for t in at:
+		var q := _flat(t.origin)
+		var place := Vector2i((q / (3.2 * shape.x)).round())
+		if stood.has(place): # their crowns would stand in each other
+			continue
+		stood[place] = true
+		var lot := Vector2i((q / LOT).floor()) if how[3] == "Wood" else Vector2i.ZERO
+		if not lots.has(lot):
+			lots[lot] = [] as Array[Transform3D]
+		lots[lot].append(t * Transform3D(Basis.from_scale(Vector3(shape.x, shape.y, shape.x)), Vector3.ZERO))
+	for lot: Vector2i in lots:
+		_fantasy.grove(lots[lot], how[1], false, how[2], reach, how[3])
 
 func _greens() -> Dictionary: # what grows low: bush, fern, thorn, three flowers; and a fallen log
 	var bush := _baked([[main._ball(0.65, 7, 4), _at(0, 0.35, 0), Color(0.035, 0.070, 0.020)], [main._ball(0.6, 6, 4), _at(0.6, 0.35, 0.2), Color(0.050, 0.088, 0.024)], [main._ball(0.55, 6, 4), _at(-0.4, 0.4, 0.5), Color(0.028, 0.056, 0.018)]])

@@ -4,6 +4,7 @@ extends RefCounted
 
 const Kit := preload("res://scripts/city_kit.gd")
 const Signs := preload("res://scripts/city_signs.gd")
+const Fantasy := preload("res://scripts/fantasy_trees.gd")
 const STEEL := Color(0.52, 0.54, 0.55)
 const DARK := Color(0.13, 0.14, 0.15)
 const WOOD := Color(0.46, 0.31, 0.18)
@@ -26,9 +27,8 @@ static func model(kind: String, signs: Signs) -> ArrayMesh:
 		"keep": _keep(g)
 		"bin": _bin(g)
 		"cone": _cone(g)
-		"tree": _tree(g)
-		"shade": _shade(g)
-		"palm": _palm(g)
+		"tree": _tree(g, "Tiny0" if of else "Wood0", Color(0.20, 0.40, 0.08))
+		"blossom": _tree(g, "Tiny1" if of else "Wood1", Color(0.80, 0.22, 0.42))
 		"pole": _pole(g, of != "")
 		"bike": _bike(g, [Color(0.50, 0.06, 0.05), Color(0.09, 0.09, 0.10), Color(0.10, 0.18, 0.36)][int(of)])
 		"cart": _cart(g, [Color(0.60, 0.16, 0.12), Color(0.12, 0.36, 0.24), Color(0.72, 0.52, 0.18)][int(of)])
@@ -274,43 +274,15 @@ static func _bike(g: Kit.Geo, paint: Color) -> void:
 	g.cube(Vector3(-0.08, 0.80, 0.44), Vector3(0.08, 0.94, 0.56))
 
 # ---------------- Trees ----------------
-static func _tree(g: Kit.Geo) -> void:
-	g.paint(Color(0.33, 0.25, 0.17), 0.7)
-	g.tube(Vector3(0, -0.2, 0), 0.25, Vector3(0.1, 3.2, 0.05), 0.16)
-	g.tube(Vector3(0.1, 3.1, 0.05), 0.15, Vector3(0.9, 5.2, 0.3), 0.08, 5)
-	g.tube(Vector3(0.1, 3.1, 0.05), 0.14, Vector3(-0.8, 5.1, -0.4), 0.08, 5)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	for e: Array in [[Vector3(0, 7.0, 0), 1.9], [Vector3(1.3, 5.9, 0.5), 1.35], [Vector3(-1.2, 5.8, -0.6), 1.45], [Vector3(0.2, 6.0, -1.3), 1.25], [Vector3(-0.3, 5.9, 1.3), 1.3]]:
-		var big: bool = e[1] > 1.5
-		g.blob(e[0], e[1], 0.78, Color(0.10, 0.20, 0.06), Color(0.36, 0.50, 0.17), rng, 7 if big else 6, 4 if big else 3)
-
-static func _shade(g: Kit.Geo) -> void: # what throws the shadow of a tree: simpler, and inside its leaves
-	g.tube(Vector3(0, -0.2, 0), 0.22, Vector3(0.1, 4.8, 0.05), 0.16, 3)
-	var rng := RandomNumberGenerator.new()
-	for e: Array in [[Vector3(0, 6.9, 0), 1.75], [Vector3(1.0, 5.9, 0.7), 1.5], [Vector3(-0.9, 5.8, -0.7), 1.6]]:
-		g.blob(e[0], e[1], 0.75, Color.BLACK, Color.BLACK, rng, 6, 3)
-
-static func _palm(g: Kit.Geo) -> void:
-	g.paint(Color(0.45, 0.37, 0.27), 0.8)
-	var from := Vector3(0, -0.2, 0)
-	for k in 4:
-		var to := Vector3(0.05 * (k + 1) * (k + 1), 1.75 * (k + 1), 0)
-		g.tube(from, 0.21 - k * 0.025, to, 0.185 - k * 0.025)
-		from = to
-	for k in 11:
-		var a := TAU * k / 11.0 + (0.2 if k % 2 else 0.0)
-		var d := Vector3(cos(a), 0, sin(a))
-		var s := Vector3(-d.z, 0, d.x)
-		var rise := 0.9 if k % 2 else 0.35
-		var p := [from, from + d * 1.2 + Vector3(0, rise, 0), from + d * 2.4 + Vector3(0, rise * 0.6 - 0.25, 0), from + d * 3.2 + Vector3(0, rise * 0.2 - 1.3, 0)]
-		for e in 3:
-			var w0: float = [0.10, 0.42, 0.36][e]
-			var w1: float = [0.42, 0.36, 0.04][e]
-			for side: float in [-1.0, 1.0]: # two halves that hang a little: a keel in the middle
-				g.paint(Color(0.24, 0.40, 0.14) if side > 0.0 else Color(0.30, 0.47, 0.17), 0.8)
-				for up: float in [1.0, -1.0]: # seen from below too
-					g.quad(p[e], p[e + 1], p[e + 1] + s * w1 * side - Vector3(0, w1 * 0.45, 0), p[e] + s * w0 * side - Vector3(0, w0 * 0.45, 0), (Vector3.UP + s * side * 0.3) * up)
+static func _tree(g: Kit.Geo, model: String, tint: Color) -> void: # the same as beside the country roads
+	var arr := Fantasy.dyed(model, tint, Vector3(1.4, 2.0, 1.4)) # tall: lorries pass under the leaves
+	for i in arr[Mesh.ARRAY_VERTEX].size():
+		g.v.append(arr[Mesh.ARRAY_VERTEX][i])
+		g.n.append(arr[Mesh.ARRAY_NORMAL][i])
+		g.uv.append(Vector2.ZERO)
+		g.uv2.append(Vector2.ZERO)
+		g.col.append((arr[Mesh.ARRAY_COLOR][i] as Color).linear_to_srgb()) # the paint of the city turns it back
+	g.idx.append_array(arr[Mesh.ARRAY_INDEX])
 
 # ---------------- Wires ----------------
 # From one pole to the next: 1 long (z), hanging 1 deep in the middle; stretched to fit. NORMAL is the way it runs.

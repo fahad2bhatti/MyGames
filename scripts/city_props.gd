@@ -23,7 +23,7 @@ const KINDS := { # r: radius of the foot, h: height, mass: kg, hold: J that brea
 	"crates": {r = 0.40, h = 0.6, mass = 11.0, hold = 40.0, far = 90.0},
 	"cone": {r = 0.17, h = 0.72, mass = 3.0, hold = 15.0, far = 130.0},
 	"tree": {r = 0.25, h = 8.5, mass = 900.0, hold = INF, far = 420.0},
-	"palm": {r = 0.22, h = 9.0, mass = 900.0, hold = INF, far = 420.0},
+	"blossom": {r = 0.22, h = 8.0, mass = 900.0, hold = INF, far = 420.0},
 }
 const LIMITS := {"S": "50", "A": "60", "F": "50", "K": "50", "L": "30"} # on the speed signs, km/h
 const STRUCK := 0.6     # m above the ground: where a bumper meets a post
@@ -118,7 +118,7 @@ func _beside(s: Plan.Street) -> void:
 			_along(s, 32.0, func(u: float, _k: int) -> void: put("lamp2", s.at(u, 0), s.dir, 0.2, false))
 		"A":
 			_along(s, 32.0, func(u: float, _k: int) -> void: put("lamp2", s.at(u, 0), s.dir, 0.2, false))
-			_along(s, 16.0, func(u: float, _k: int) -> void: tree.call("palm", u, 0.0), 8.0)
+			_along(s, 16.0, func(u: float, _k: int) -> void: tree.call("blossom", u, 0.0), 8.0)
 		"K":
 			for v: float in [-7.3, 7.3]:
 				_along(s, 13.0, func(u: float, _k: int) -> void: tree.call("tree", u, v), signf(v) * 2.5)
@@ -235,7 +235,7 @@ func _model(kind: String) -> Mesh:
 func draw(letters: Material) -> void: # once everything stands; letters: what draws the signs
 	var lots := {}
 	for t in things:
-		var key := [t.kind, Vector2i((t.at / CHUNK).floor())]
+		var key := [t.kind, Vector2i((t.at / (150.0 if t.kind in ["tree", "blossom"] else CHUNK)).floor())]
 		if not lots.has(key):
 			lots[key] = [] as Array[Thing]
 		lots[key].append(t)
@@ -250,9 +250,13 @@ func draw(letters: Material) -> void: # once everything stands; letters: what dr
 		if _model(kind).get_surface_count() > 1:
 			_model(kind).surface_set_material(1, letters)
 		var seen := _instances(_model(kind), lot, [Transform3D.IDENTITY], far)
-		if kind == "tree":
+		if kind in ["tree", "blossom"]:
 			seen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_instances(_model("shade"), lot, [Transform3D.IDENTITY], 150.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			seen.visibility_range_end = 150.0
+			var simple := _instances(_model(kind + " far"), lot, [Transform3D.IDENTITY], far)
+			simple.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			simple.visibility_range_begin = 150.0
+			_instances(_model(kind + " far"), lot, [Transform3D.IDENTITY], 50.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		if kind.get_slice(" ", 0) in ["lamp", "lamp2", "mast"]:
 			var h: float = lot[0].spec.h
 			var heads: Array = {"lamp": [Vector3(0, h, 2.1)], "lamp2": [Vector3(2.1, h, 0), Vector3(-2.1, h, 0)]}.get(kind, [Vector3(-2.1, Things.MAST, 0)])

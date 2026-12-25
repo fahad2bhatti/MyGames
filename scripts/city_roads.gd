@@ -336,7 +336,7 @@ func _hedge(s: Plan.Street) -> void:
 	g.paint(HEDGE * 1.15)
 	g.poly(_spindle(s, Plan.NOSE + 1.0, s.length - Plan.NOSE - 1.0, m - 0.32), 0.88)
 
-func _planted(s: Plan.Street) -> void: # hedges round a strip of grass with palms
+func _planted(s: Plan.Street) -> void: # hedges round a strip of grass with trees
 	var m: float = s.spec.mid
 	_island(s, m)
 	var g := geo("Detail", s.at(s.length * 0.5, 0))

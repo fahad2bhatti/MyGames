@@ -3,6 +3,7 @@ extends Node3D
 
 const Gfx := preload("res://scripts/gfx.gd")
 const REACH := 800.0
+const TINY := 300.0 # m: from here the lightest model with a trunk
 const KINDS := 3 # ...with leaves
 const BARE := 2
 const LOOK := """
@@ -41,32 +42,52 @@ func _notification(what: int) -> void:
 		_models.free()
 
 # at: where each tree stands; tints: the colours, dealt out in turn. One call = one group of one kind: its draw range counts
-# from its middle. bare: without leaves. snow: 0 to 1.
-func grove(at: Array[Transform3D], tints: Array[Color], bare := false, snow := 0.0, reach := REACH) -> void:
+# from its middle. bare: without leaves. snow: 0 to 1. model: Tree; Wood: lighter, for many together; Dot: only seen from far.
+func grove(at: Array[Transform3D], tints: Array[Color], bare := false, snow := 0.0, reach := REACH, model := "Tree") -> void:
 	var mid := Vector3.ZERO
 	for t in at:
 		mid += t.origin / at.size()
 		stems.append(t.origin)
 	var k := _turn % (BARE if bare else KINDS)
 	_turn += 1
-	var near := 110.0 if Gfx.high() else 60.0 # m: up to here with single leaves
-	for far: bool in [false, true]:
+	var near := (150.0 if model == "Wood" else 110.0) * (1.0 if Gfx.high() else 0.55) # m: up to here with single leaves; the middle of a wood is further away
+	var steps := [["Bare", near], ["BareFar", reach]] if bare else [["Dot", reach]] if model == "Dot" else [["Wood", near], ["Tiny", reach]] if model == "Wood" else [["Tree", near], ["Far", minf(TINY, reach)], ["Tiny", reach]]
+	var from := 0.0
+	for j in steps.size():
+		if steps[j][1] <= from:
+			break
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
-		mm.mesh = (_models.find_child((("BareFar%d" if far else "Bare%d") if bare else ("Far%d" if far else "Tree%d")) % k, true, false) as MeshInstance3D).mesh
+		mm.mesh = (_models.find_child(steps[j][0] + str(k), true, false) as MeshInstance3D).mesh
 		mm.instance_count = at.size()
-		for j in at.size():
-			mm.set_instance_transform(j, at[j].translated(-mid))
-			mm.set_instance_custom_data(j, Color(tints[(_turn + j / 2) % tints.size()], snow))
+		for i in at.size():
+			mm.set_instance_transform(i, at[i].translated(-mid))
+			mm.set_instance_custom_data(i, Color(tints[(_turn + i / 2) % tints.size()], snow))
 		var mi := _shown(mm, mid)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if far:
-			mi.visibility_range_begin = near
-			mi.visibility_range_end = reach
+		mi.visibility_range_begin = from
+		mi.visibility_range_end = steps[j][1]
+		if j == 1:
 			mi = _shown(mm, mid) # the shadow of the near ones too: a quarter of the triangles
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		mi.visibility_range_end = near
+			mi.visibility_range_end = near
+		from = steps[j][1]
+
+# The triangles of one tree in its own colours, for places that draw trees their own way. UV.y: 1 on leaves.
+static func dyed(model: String, tint: Color, size: Vector3) -> Array:
+	var all := (load("res://assets/fantasy_tree.glb") as PackedScene).instantiate()
+	var arr := (all.find_child(model, true, false) as MeshInstance3D).mesh.surface_get_arrays(0)
+	all.free()
+	Gfx.rest()
+	var uv := PackedVector2Array()
+	for i in arr[Mesh.ARRAY_VERTEX].size():
+		var c: Color = arr[Mesh.ARRAY_COLOR][i]
+		uv.append(Vector2(0, c.a))
+		arr[Mesh.ARRAY_VERTEX][i] *= size
+		arr[Mesh.ARRAY_COLOR][i] = Color(tint.r * c.r, tint.g * c.g, tint.b * c.b) * 1.25 if c.a > 0.5 else Color(c.r, c.g, c.b)
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	return arr
 
 func _shown(mm: MultiMesh, at: Vector3) -> MultiMeshInstance3D:
 	var mi := MultiMeshInstance3D.new()

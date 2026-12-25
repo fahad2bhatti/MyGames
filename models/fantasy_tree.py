@@ -1,9 +1,9 @@
 # The fantasy trees, light enough for a phone.   blender -b --factory-startup -Y models/fantasy_tree.blend -P models/fantasy_tree.py
 # models/fantasy_tree.blend is the "Stylized Fantasy Tree Generator" by Rc12 (CC0, rc12.gumroad.com/l/fantasytree). One tree of
 # it has 263 000 faces. Here its bark and the balls under its leaves are thinned out, and every leaf becomes a folded diamond.
-# Writes assets/fantasy_tree.glb: Tree0.. (near) and Far0.. (from afar); Bare0.. and BareFar0.. have no leaves. Vertex colour: rgb = bark, or grey shade of a leaf;
+# Writes assets/fantasy_tree.glb: Tree0.. (near), Far0.. (from 110 m) and Tiny0.. (from 300 m); Wood0.. is the near one of a dense wood, Dot0.. a crown on a far hill; Bare0.. and BareFar0.. have no leaves. Vertex colour: rgb = bark, or grey shade of a leaf;
 # a = 1 on leaves: the game gives them their colour.
-import bpy, os
+import bmesh, bpy, os
 import numpy as np
 from mathutils import Vector
 
@@ -68,11 +68,11 @@ def islands(co, tri):  # the points of each separate leaf
     return np.split(co[order], np.flatnonzero(np.diff(parent[order])) + 1)
 
 
-def diamonds(co, tri):
+def diamonds(co, tri, every, larger):
     v, f = [], []
-    for p in islands(co, tri)[::3]:  # every third leaf, larger
+    for p in islands(co, tri)[::every]:
         mid = p.mean(0)
-        p = mid + (p - mid) * 1.5
+        p = mid + (p - mid) * larger
         axes = np.linalg.svd(p - mid, full_matrices=False)[2]
         a, b = (p - mid) @ axes[0], (p - mid) @ axes[1]
         k = len(v)
@@ -91,6 +91,41 @@ def tubes(co, tri, roots, branches):  # the bark is 120 tubes through each other
     tri = tri[np.isin(parent[tri[:, 0]], keep)]
     used, tri = np.unique(tri, return_inverse=True)
     return co[used], tri.reshape(-1, 3)
+
+
+def stem(co, crown, sides, boughs):  # a plain trunk where the many tubes stand, and boughs into the crown
+    v, f = [], []
+
+    def tube(path, radii):
+        first = len(v)
+        for p, r in zip(path, radii):
+            v.extend([p[0] + r * np.cos(a), p[1] + r * np.sin(a), p[2]] for a in np.arange(sides) * 2 * np.pi / sides)
+        for ring in range(len(path) - 1):
+            for s in range(sides):
+                a, b = first + ring * sides + s, first + ring * sides + (s + 1) % sides
+                f.extend([[a, b, b + sides], [a, b + sides, a + sides]])
+
+    high = crown[:, 2].min() + 0.5
+    path = [co[np.abs(co[:, 2] - z) < 0.15].mean(0) * [1, 1, 0] + [0, 0, z] for z in (0.0, 0.5, high * 0.6)]
+    top = crown.mean(0)
+    tube([path[0] - [0, 0, 0.12], path[1], path[2], (path[2] + top) / 2], [0.26, 0.14, 0.11, 0.07])
+    for k in range(boughs):
+        way = np.array([np.cos(k * 2 * np.pi / boughs + 0.6), np.sin(k * 2 * np.pi / boughs + 0.6), 0])
+        side = crown[np.argsort((crown - top) @ way)[-len(crown) // 6:]].mean(0)
+        tube([path[2] - [0, 0, 0.2], path[2] * 0.4 + side * 0.6], [0.08, 0.04])
+    return np.array(v), np.array(f)
+
+
+def hull(co, target):  # one round crown
+    me = bpy.data.meshes.new("hull")
+    b = bmesh.new()
+    for p in co[::7]:
+        b.verts.new(p)
+    out = bmesh.ops.convex_hull(b, input=b.verts)
+    bmesh.ops.delete(b, geom=list({g for g in out["geom_interior"] + out["geom_unused"] if isinstance(g, bmesh.types.BMVert)}), context="VERTS")
+    b.to_mesh(me); b.free()
+    me.calc_loop_triangles()
+    return thin(np.array([v.co[:] for v in me.vertices]), np.array([q.vertices[:] for q in me.loop_triangles]), target, 0.3)
 
 
 def build(name, parts, x):  # parts: [points, triangles, is it leaves, brightness]
@@ -130,8 +165,12 @@ put(Input_7=6, Input_10=3, Input_18=False, Input_19=True, Input_20=11.0, Input_2
 for k, kind in enumerate(KINDS):
     put(**kind)
     bark, balls, leaf = grown("Bark"), grown("Leaves"), grown("Leaf")
-    made.append(build(f"Tree{k}", [(*tubes(*bark, 15, 22), False, 1.0), (*thin(*balls, BALLS, 0.07), True, 0.62), (*diamonds(*leaf), True, 1.15)], k * 8.0))
+    made.append(build(f"Tree{k}", [(*tubes(*bark, 15, 22), False, 1.0), (*thin(*balls, BALLS, 0.07), True, 0.62), (*diamonds(*leaf, 3, 1.5), True, 1.15)], k * 8.0))
     made.append(build(f"Far{k}", [(*tubes(*bark, 6, 5), False, 1.0), (*thin(*balls, FAR_BALLS, 0.09), True, 0.95)], k * 8.0))
+    made.append(build(f"Wood{k}", [(*stem(bark[0], balls[0], 5, 3), False, 1.0), (*thin(*balls, 190, 0.09), True, 0.75), (*diamonds(*leaf, 9, 2.4), True, 1.1)], k * 8.0))
+    made.append(build(f"Tiny{k}", [(*stem(bark[0], balls[0], 3, 0), False, 1.0), (*thin(*balls, 100, 0.12), True, 0.95)], k * 8.0))
+    crown, faces = hull(balls[0], 36)
+    made.append(build(f"Dot{k}", [((crown - [0, 0, crown[:, 2].min()]) * [1, 1, 1.3], faces, True, 0.95)], k * 8.0))
 put(Input_17=False, Input_19=False, Input_8=0.6, Input_15=9)
 for k, kind in enumerate(BARE):
     put(**kind)

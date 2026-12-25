@@ -13,7 +13,7 @@ const Data := preload("res://scripts/valley_data.gd")
 const Valley := preload("res://scripts/valley.gd")
 const PIECE := 30 # samples of the road (180 m) per group of plants
 const GREEN := Color(0.04, 0.24, 0.13)
-# per stretch, for every 180 m: [trees, share of them that are pines, how far they stand, rocks, bushes, ferns, flowers, logs]
+# per stretch, for every 180 m: [trees, share of them that are tall, how far they stand, rocks, bushes, ferns, flowers, logs]
 const PLANTS := {
 	Valley.FARM: [16, 0.15, 150.0, 5, 16, 10, 34, 0], Valley.VILLAGE: [34, 0.1, 130.0, 5, 24, 14, 34, 0], Valley.MEADOW: [22, 0.3, 160.0, 16, 26, 26, 70, 1],
 	Valley.PINE: [330, 1.0, 130.0, 20, 14, 70, 14, 8], Valley.FOOT: [70, 0.92, 150.0, 58, 20, 34, 16, 3], Valley.LAKE: [38, 0.6, 120.0, 26, 22, 44, 26, 2]}
@@ -28,7 +28,7 @@ var _lantern: OmniLight3D
 func build(of: Node3D) -> void:
 	begin(of, 21, Data.AT, Data.SIZE, Data.CELL)
 	_n = main._trk.size()
-	_tree = _broadleaf(_rng)
+	_tree = _tree_kind(Vector2(1.7, 1.6), [GREEN1, GREEN2, GREEN1, GOLD] as Array[Color])
 	_green = _greens()
 	_mark()
 	_lake()
@@ -184,7 +184,7 @@ func _boards() -> void:
 # ---------------- Plants ----------------
 func _plants() -> void:
 	var fine: float = 1.0 if Gfx.high() else 0.5
-	var pines := [_pine(1.0, 1.0, false), _pine(1.25, 0.85, false), _pine(0.8, 1.2, false)]
+	var tall := _forest()
 	var moss := [_stone(1, Color(0.33, 0.32, 0.29), Color(0.13, 0.20, 0.05)), _stone(2, Color(0.36, 0.34, 0.31), Color(0.16, 0.22, 0.06))]
 	var bare := [_stone(3, Color(0.36, 0.33, 0.29), Color(0.40, 0.37, 0.32)), _stone(5, Color(0.33, 0.30, 0.27), Color(0.38, 0.34, 0.30))]
 	var kind := 0
@@ -209,7 +209,7 @@ func _plants() -> void:
 				lots[mesh][2].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(sizes.x, sizes.y)), _on(q, -sink - steep * sizes.y * 0.5)))
 				lots[mesh][3].append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 		for k in 3:
-			put.call(pines[k], how[0] * how[1] / 3.0, 10.0, how[2], 1.4, 0.3, Vector2(0.7, 1.35), 640.0, true, 0.95)
+			put.call(tall[k], how[0] * how[1] / 3.0, 10.0, how[2], 1.4, 0.3, Vector2(0.7, 1.35), 640.0, true, 0.95)
 		put.call(_tree, how[0] * (1.0 - how[1]) * 0.4, 12.0, how[2], 1.2, 0.2, Vector2(0.7, 1.3), 620.0, true, 0.6)
 		for k in 2:
 			put.call(bare[k] if kind == Valley.FOOT else moss[k], how[3] / 2.0, 9.0, 90.0, 1.5, 0.05, Vector2(0.4, 2.1 if kind == Valley.FOOT else 1.3), 420.0, true, 0.9)
@@ -229,7 +229,7 @@ func _woods() -> void:
 	var nz := FastNoiseLite.new()
 	nz.seed = 9
 	nz.frequency = 0.0035
-	var far := _baked([[_pole(2.3, 0.0, 4.6, 5), _at(0, 3.4, 0), Color(0.026, 0.062, 0.026)], [_pole(1.6, 0.0, 4.4, 5), _at(0, 6.4, 0), Color(0.040, 0.084, 0.030)]])
+	var far := _tree_kind(Vector2(1.6, 1.4), LEAVES, 0.0, "Dot")
 	var cells := {}
 	for k in 9000 if Gfx.high() else 4000:
 		var q := Vector2(_rng.randf_range(-1330.0, 1330.0), _rng.randf_range(-1040.0, 1330.0))

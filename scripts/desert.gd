@@ -484,6 +484,10 @@ func build(main: Node) -> void:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # flat on the ground
 			if nm.begins_with("Canyon"):
 				mi.get_child(0).add_to_group(&"rail") # reached from outside only: _rail holds the car on the road
+	for far: String in ["", "Far"]:
+		var neem := ArrayMesh.new()
+		neem.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, Roadside.Fantasy.dyed("Tiny2" if far else "Wood2", Color(0.17, 0.30, 0.06), Vector3.ONE * 1.15))
+		_lib["Neem" + far] = neem
 	var before := _hd.duplicate()
 	_way()
 	_ground_collider()
@@ -843,10 +847,10 @@ func _trees() -> void:
 			trees._block(mid + Vector2(walk[3 * i], walk[3 * i + 2]), 8.0)
 	for r: Rect2 in [Data.POND.grow(30.0), SALT, Rect2(WAY.x - 16.0, WAY.y, 32.0, HALF - WAY.y)]:
 		trees._block_box(Rect2(r.position + mid, r.size))
-	trees._groves(6, _main._trk.size() - 6, 42.0, 3, 22.0, 70.0, Vector2(2.4, 1.05), [Color(0.24, 0.30, 0.07), Color(0.34, 0.34, 0.09)] as Array[Color])
+	trees._groves(6, _main._trk.size() - 6, 42.0, 3, 22.0, 70.0, Vector2(2.4, 1.05), Roadside.THIN)
 	trees._groves(6, _main._trk.size() - 6, 75.0, 2, 20.0, 60.0, Vector2(1.5, 1.2), [Color.WHITE] as Array[Color], true)
 	trees.land = way
-	trees._groves(0, way.at.size(), 11.0, 3, 17.0, 27.0, Vector2(2.4, 1.05), [Color(0.24, 0.30, 0.07), Color(0.34, 0.34, 0.09)] as Array[Color])
+	trees._groves(0, way.at.size(), 11.0, 3, 17.0, 27.0, Vector2(2.4, 1.05), Roadside.THIN)
 	trees._groves(0, way.at.size(), 20.0, 2, 17.0, 27.0, Vector2(1.5, 1.2), [Color.WHITE] as Array[Color], true)
 
 func point(i: int, off: float, up := 0.0) -> Vector3: # in the world, off m to the left of the ring road's middle; for roadside.gd

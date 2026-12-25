@@ -123,15 +123,6 @@ func _mark() -> void:
 
 
 # ---------------- Plants and stones ----------------
-func _acacia(tall: float) -> ArrayMesh: # flat-topped, of the dry plain
-	var parts := [[_pole(0.2, 0.13, 2.6 * tall, 5), _at(0, 1.2 * tall, 0, Vector3(0.1, 0, 0.12)), WOOD]]
-	for k in 5:
-		var a := k * TAU / 5.0
-		var out := Vector3(cos(a) * 1.25, 3.0 * tall + 0.25 * (k % 2), sin(a) * 1.25)
-		parts.append([_pole(0.08, 0.05, 1.9, 4), Transform3D(Basis(Quaternion(Vector3.UP, Vector3(out.x, 1.1, out.z).normalized())), Vector3(out.x * 0.5, 2.6 * tall, out.z * 0.5)), WOOD])
-		parts.append([_pole(1.0, 1.25, 0.55, 7), _at(out.x, out.y, out.z, Vector3(0.08 * k - 0.16, k, 0.1)), Color(0.085, 0.092, 0.030) * (0.85 + 0.12 * k)])
-	return _baked(parts)
-
 func _trees() -> void: # fantasy trees, other ones on every mountain
 	var f: Array = Data.FEET
 	var dry: Array = land.DRY
@@ -141,13 +132,13 @@ func _trees() -> void: # fantasy trees, other ones on every mountain
 	_groves(f[2], f[3] - 60, 75.0, 4, 22.0, 55.0, Vector2(1.6, 1.5), [Color.WHITE] as Array[Color], true, 0.95)
 	_groves(f[3], dry[0], 70.0, 6, 24.0, 70.0, Vector2(1.8, 1.8), [GOLD, GOLD, ORANGE] as Array[Color])
 	_groves(dry[0], dry[1], 95.0, 5, 24.0, 70.0, Vector2(1.8, 1.5), [DRY, GOLD, DRY] as Array[Color])
-	_groves(dry[1], main._trk.size() - 60, 150.0, 3, 24.0, 80.0, Vector2(2.4, 1.05), [Color(0.24, 0.30, 0.07), Color(0.34, 0.34, 0.09)] as Array[Color]) # acacias
+	_groves(dry[1], main._trk.size() - 60, 150.0, 3, 24.0, 80.0, Vector2(2.4, 1.05), THIN) # acacias
 	_groves(dry[1], main._trk.size() - 60, 260.0, 2, 24.0, 60.0, Vector2(1.5, 1.2), [Color.WHITE] as Array[Color], true)
 
 func _plants() -> void:
 	var fine: float = 1.0 if Gfx.high() else 0.5
-	var pines := [_pine(1.0, 1.0, false), _pine(1.25, 0.85, false), _pine(0.8, 1.2, false)]
-	var white := [_pine(1.0, 1.0, true), _pine(1.25, 0.9, true)]
+	var tall := _forest()
+	var white := _forest(0.9)
 	var moss := [_stone(1, Color(0.33, 0.32, 0.29), Color(0.13, 0.20, 0.05)), _stone(2, Color(0.36, 0.34, 0.31), Color(0.16, 0.22, 0.06))]
 	var bare := [_stone(3, Color(0.40, 0.33, 0.26), Color(0.44, 0.37, 0.30)), _stone(4, Color(0.33, 0.29, 0.25), Color(0.42, 0.36, 0.29)), _stone(5, Color(0.42, 0.31, 0.22), Color(0.45, 0.35, 0.26))]
 	var icy := [_stone(6, Color(0.30, 0.30, 0.32), Color(0.76, 0.81, 0.88)), _stone(7, Color(0.26, 0.27, 0.29), Color(0.78, 0.83, 0.89))]
@@ -157,7 +148,7 @@ func _plants() -> void:
 	var log_: ArrayMesh = green.log
 	var kinds := { # mesh -> [reach, throws a shadow]
 		"tree": [640.0, true], "rock": [420.0, true], "low": [150.0, false]}
-	var acacia := [_acacia(1.0), _acacia(1.35)]
+	var acacia := [_tree_kind(Vector2(2.2, 0.9), THIN), _tree_kind(Vector2(2.4, 1.2), THIN)]
 	var lots_add := func(lots: Dictionary, mesh: Mesh, kind: String, at: Vector3, size: float) -> void:
 		if not lots.has(mesh):
 			lots[mesh] = [kind, [] as Array[Transform3D], [] as Array[Color]]
@@ -183,6 +174,8 @@ func _plants() -> void:
 				continue
 			var at := _on(q)
 			var steep := _steep(q)
+			if kind == "tree" and off < (12.0 if zone < 3 else 16.0): # its leaves would hang over the road
+				continue
 			if kind == "tree" and at.y < p.y - 2.0 and off < 45.0 and _rng.randf() < 0.75:
 				continue # keep the view down into the valley open
 			var size := _rng.randf_range(0.7, 1.3)
@@ -198,7 +191,7 @@ func _plants() -> void:
 						continue
 					if steep > 0.95 or zone == 1 and _rng.randf() < 0.93 or zone == 2 and _rng.randf() < 0.3 + 0.7 * smoothstep(300.0, 500.0, high):
 						continue
-					mesh = white[k % 2] if zone == 2 else pines[k % 3]
+					mesh = white[k % 3] if zone == 2 else tall[k % 3]
 				"rock":
 					if steep > 0.9: # it would have rolled down
 						continue
