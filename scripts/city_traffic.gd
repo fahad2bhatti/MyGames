@@ -131,10 +131,10 @@ class Fleet: # draws all vehicles of one kind
 	var n := Vector2i.ZERO
 	var lit := 0
 
-	func show(v: Driver, lamps: float, far: bool) -> void:
+	func show(v: Driver, at: Transform3D, lamps: float, far: bool) -> void:
 		var mm := plain if far else full
 		var i := n.y if far else n.x
-		mm.set_instance_transform(i, v.body.transform)
+		mm.set_instance_transform(i, at)
 		mm.set_instance_custom_data(i, Color(v.paint, lamps))
 		n += Vector2i(0, 1) if far else Vector2i(1, 0)
 
@@ -252,9 +252,11 @@ func _process(_delta: float) -> void:
 	for some: Array in [vehicles, _knocked]:
 		for v: Driver in some:
 			var f: Fleet = _fleet[v.kind]
-			f.show(v, (1.0 if v.red > 0.0 else 0.0) + _blinks(v), v.body.position.distance_squared_to(p) > PLAIN * PLAIN)
+			var at := v.body.get_global_transform_interpolated()
+			at.origin -= global_position
+			f.show(v, at, (1.0 if v.red > 0.0 else 0.0) + _blinks(v), v.body.position.distance_squared_to(p) > PLAIN * PLAIN)
 			if night:
-				f.glow.set_instance_transform(f.lit, v.body.transform)
+				f.glow.set_instance_transform(f.lit, at)
 				f.lit += 1
 	for f: Fleet in _fleet.values():
 		f.done()
@@ -778,8 +780,10 @@ func _enter(v: Driver, p: Vector2, near: float, looking: bool) -> void:
 		v.want = v.speed
 		_onto(v, l, s, 0.0, 0.0)
 		_place(v)
+		v.body.reset_physics_interpolation()
 		return
 	v.body.position = Vector3(0, -2, 0) # no room: under the street until its turn comes again
+	v.body.reset_physics_interpolation()
 	v.body.linear_velocity = Vector3.ZERO
 
 func _hidden(q: Vector2) -> bool: # behind houses, seen from the camera
@@ -816,7 +820,7 @@ func _look_round(p: Vector2) -> void: # which of them can be hit and seen from h
 		if d < 40.0 * 40.0:
 			_close.append(v)
 		if d < LOOK * LOOK:
-			(_fleet[v.kind] as Fleet).show(v, 0.0, d > PLAIN * PLAIN)
+			(_fleet[v.kind] as Fleet).show(v, v.body.transform, 0.0, d > PLAIN * PLAIN)
 	for f: Fleet in _fleet.values():
 		f.still = f.n
 	_knocked = _knocked.filter(func(v: Driver) -> bool: return v.hit)
@@ -826,6 +830,7 @@ func _go_home(v: Driver) -> void: # it costs the physics engine nothing there
 	v.broken = false
 	v.body.freeze = true
 	v.body.transform = v.home
+	v.body.reset_physics_interpolation()
 
 # ---------------- Crashes ----------------
 func _run_into(v: Driver, delta: float) -> bool: # by the player or by a wreck

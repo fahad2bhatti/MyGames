@@ -430,6 +430,7 @@ func _fall(t: Thing, way: Vector3, speed: float, tumble: float) -> void:
 
 func _loose(mesh: Mesh, mass: float, parts: Array[AABB]) -> RigidBody3D:
 	var r := RigidBody3D.new()
+	r.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON # see main.gd _set_up
 	r.mass = mass
 	r.collision_layer = 0
 	r.collision_mask = LOOSE

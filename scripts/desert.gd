@@ -457,6 +457,7 @@ func build(main: Node) -> void:
 	add_child(_solid)
 	_hd.resize(N * N)
 	for mi: MeshInstance3D in land.find_children("*", "MeshInstance3D", true, false):
+		Gfx.rest() # the points come back from the graphics chip
 		var nm := str(mi.name)
 		if nm.begins_with("Lib_"):
 			_lib[nm.trim_prefix("Lib_")] = mi.mesh
@@ -517,6 +518,7 @@ func _shaded(code: String, params := {}) -> Material:
 	return _own(code, params)
 
 func _own(code: String, params := {}) -> ShaderMaterial: # also on GFX LOW
+	Gfx.rest()
 	var m := ShaderMaterial.new()
 	m.shader = Gfx._shader("desert" + str(code.hash()), code)
 	for t in ["rock", "sand"]:

@@ -87,6 +87,7 @@ func prepare() -> void: # the slow part; regions.gd has it done on its thread
 
 func _make_body(k: Dictionary, mesh: Mesh) -> RigidBody3D:
 	var b := RigidBody3D.new()
+	b.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON # see main.gd _set_up
 	b.mass = k.mass
 	b.can_sleep = false
 	b.collision_layer = LAYER
@@ -217,6 +218,7 @@ func _respawn(v: Vehicle, rel: float) -> void:
 	v.body.gravity_scale = 0.0
 	v.body.collision_mask = 4
 	_place(v)
+	v.body.reset_physics_interpolation()
 
 # knock: m/s the player's car loses; from the contact signal it is what the physics engine just took away.
 func _on_hit(b: Node, knock := -1.0) -> void:

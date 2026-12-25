@@ -617,5 +617,6 @@ func _reset_upright() -> void:
 	f.y = 0.0
 	f = f.normalized() if f.length() > 0.1 else Vector3.FORWARD
 	global_transform = Transform3D(Basis(Vector3.UP.cross(f).normalized(), Vector3.UP, f), global_position + Vector3.UP * 1.5)
+	reset_physics_interpolation()
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO

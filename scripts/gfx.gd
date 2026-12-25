@@ -57,16 +57,16 @@ static func resolution() -> int:
 
 static func lines() -> int:
 	var r := resolution()
-	return r if r > 0 else (int(_read("auto", HEIGHTS[-1])) if high() else HEIGHTS[0])
+	return r if r > 0 else (int(_read("auto_lines", HEIGHTS[-1])) if high() else HEIGHTS[0])
 
 static func next_resolution(screen: int) -> void: # AUTO, then each size this screen can show
 	var all := [0] + HEIGHTS.filter(func(h: int) -> bool: return h <= maxi(screen, HEIGHTS[0]))
 	_write("res", all[(all.find(resolution()) + 1) % all.size()])
-	_write("auto", HEIGHTS[-1]) # choosing AUTO again starts the search again
+	_write("auto_lines", HEIGHTS[-1]) # choosing AUTO again starts the search again
 
 static func slower() -> void: # AUTO only: one size down
 	if resolution() == 0:
-		_write("auto", HEIGHTS[maxi(HEIGHTS.find(lines()) - 1, 0)])
+		_write("auto_lines", HEIGHTS[maxi(HEIGHTS.find(lines()) - 1, 0)])
 
 static func resolution_name() -> String:
 	return ("AUTO (%dp)" if resolution() == 0 else "%dp") % lines()

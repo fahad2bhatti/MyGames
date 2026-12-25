@@ -87,7 +87,7 @@ var _close_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
-const GOOD_FPS := 45.0 # less than this: AUTO resolution goes one size down
+const GOOD_FPS := 42.0 # less than this: AUTO resolution goes one size down. Not 45: that is all Android gives a game on a 90 Hz screen, and the picture fell to 480 lines
 const SLOW_FPS := 30.0 # less than this over 10 s of driving: the phone gets GFX LOW, unless the player chose
 var _fps_t := 0.0
 var _fps_n := 0
@@ -157,6 +157,9 @@ func _build_map() -> void: # also called by regions.gd, for a region that the ca
 	_build_track()
 
 func _set_up() -> void:
+	# Only what drives is drawn between two physics steps: at 45 FPS (Android's limit on a 90 Hz screen) a frame covers one step or two
+	# by turns, and the picture shook.
+	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
 	if open_world:
 		regions = Regions.new()
 		regions.start(self)
@@ -168,6 +171,7 @@ func _set_up() -> void:
 	Gfx.apply(self)
 
 	car = load("res://scripts/car.gd").new()
+	car.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON
 	add_child(car)
 	if open_world:
 		car.guard = own.guard if own else _guard_at
@@ -358,7 +362,8 @@ func _build_sky() -> void:
 	sun.light_angular_distance = 1.0 # softer penumbra
 	sun.shadow_blur = 1.6
 	sun.directional_shadow_max_distance = 110.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL # single split, cheaper on mobile
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS # one alone has texels of 19 cm: the wing's shadow flickered
+	sun.directional_shadow_split_1 = 0.15 # the car is in the fine one
 	sun.light_cull_mask &= ~2 # layer 2: the inside of the tunnel
 	add_child(sun)
 
@@ -1119,7 +1124,7 @@ func _input(event: InputEvent) -> void:
 		orbit_pitch = clampf(orbit_pitch - rel.y * 0.006, 0.05, 0.9) # never straight down onto the roof
 
 func _watch_fps(delta: float) -> void:
-	if car.linear_velocity.length() < 5.0:
+	if car.linear_velocity.length() < 5.0 or (regions and regions._work): # a region being built slows it down for a while only
 		return
 	_fps_t += delta
 	if _fps_t < 5.0: # new shaders make the first seconds slow on any phone
@@ -1182,29 +1187,30 @@ func _process(delta: float) -> void:
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
 		speed_fx.visible = si > 0.01
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
+	var seen := car.get_global_transform_interpolated() # where it is drawn
 	# keep the contact shadow projecting onto the road under the chassis
 	if contact_shadow:
-		contact_shadow.global_position = car.global_position + Vector3.UP * 0.4
-		contact_shadow.global_rotation = Vector3(0, car.rotation.y, 0)
+		contact_shadow.global_position = seen.origin + Vector3.UP * 0.4
+		contact_shadow.global_rotation = Vector3(0, seen.basis.get_euler().y, 0)
 	_update_fx(delta)
 
 	if free_cam:
 		cam.fov = lerp(cam.fov, 60.0, 1.0 - exp(-6.0 * delta))
 		orbit_dist = clampf(orbit_dist - car.throttle_override * delta * 6.0, 2.5, 25.0)
-		var focus := car.global_position + Vector3.UP * 0.6
+		var focus := seen.origin + Vector3.UP * 0.6
 		var off := Vector3(cos(orbit_pitch) * sin(orbit_yaw), sin(orbit_pitch), cos(orbit_pitch) * cos(orbit_yaw)) * orbit_dist
 		cam.global_position = focus + off
 		cam.look_at(focus)
 		return
 
-	var cb := car.global_transform.basis
+	var cb := seen.basis
 	var flat := Vector3(cb.z.x, 0.0, cb.z.z).normalized() # heading without the car's roll/pitch, so the view stays level
 	var spd := car.linear_velocity.length()
 	var sp := clampf(spd / 62.0, 0.0, 1.0) # 62 m/s = 223 km/h
 	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
-		cam.global_position = car.global_transform * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
+		cam.global_position = seen * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
 		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
@@ -1213,12 +1219,12 @@ func _process(delta: float) -> void:
 	# which is what shrank it to a speck; now the distance is fixed with a <=12 % pullback at top speed.
 	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-10.0 * delta)).normalized()
 	var dist := (9.5 if high else 7.0) * (1.0 + 0.12 * sp)
-	var target := car.global_position - _cam_dir * dist + Vector3.UP * (4.4 if high else 2.6)
+	var target := seen.origin - _cam_dir * dist + Vector3.UP * (4.4 if high else 2.6)
 	if not _cam_ready:
 		cam.global_position = target
 		_cam_ready = true
 	cam.global_position = Vector3(target.x, lerpf(cam.global_position.y, target.y, 1.0 - exp(-10.0 * delta)), target.z)
-	cam.look_at(car.global_position + _cam_dir * (6.0 if high else 2.0) + Vector3.UP * 0.9)
+	cam.look_at(seen.origin + _cam_dir * (6.0 if high else 2.0) + Vector3.UP * 0.9)
 
 # ---------------- Headless self-check (godot --headless -- --selftest) ----------------
 # (fractional sample index, signed lateral offset: + = left of travel) of the nearest point on the centreline.
@@ -1281,6 +1287,7 @@ func _set_car(at: Vector3, d2: Vector2, v: float, slope := 0.0) -> void:
 	var d := Vector3(d2.x, slope, d2.y).normalized()
 	var x := Vector3.UP.cross(d).normalized()
 	car.global_transform = Transform3D(Basis(x, d.cross(x), d), at + Vector3.UP * 0.75)
+	car.reset_physics_interpolation()
 	car.linear_velocity = d * v
 	car.angular_velocity = Vector3.ZERO
 	car.steer_override = 0.0

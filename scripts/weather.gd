@@ -275,6 +275,7 @@ func _show(look: Dictionary, wet: float) -> void:
 	_main.sfx.rain = wet
 	_lamp.visible = not look.is_empty() and look.get("lamp", 1.0) > 0.5
 	_lamp.light_energy = 14.0 if mode == "CLIMB" else 50.0 # by day the full beam burns the snow out
+	_lamp.spot_angle_attenuation = 4.0 if mode == "CLIMB" else 1.0 # softer sideways: its edge slid along the snow banks
 	for h in _halos:
 		h.visible = _lamp.visible
 	get_tree().call_group(&"headlights", &"set_headlights", _lamp.visible)
