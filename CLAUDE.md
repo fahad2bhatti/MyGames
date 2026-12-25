@@ -2,6 +2,8 @@
 
 Mobile car driving game. Godot 4.8, GDScript, Mobile renderer, landscape, Android. User Roman Urdu mein baat karta hai: jawab Roman Urdu mein do, code aur comments English mein.
 
+Abhi ka haal, baqi tests aur agla kaam: `GAME_TEST.md` (nayi session pehle ye parhe; test PASS ho to us ki line hata do).
+
 Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 
 ## Files
