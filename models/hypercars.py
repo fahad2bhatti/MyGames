@@ -306,10 +306,13 @@ def plate(bm, pts, axis, thick, mi=0):
     loft(bm, [[Vector(p) - a for p in pts], [Vector(p) + a for p in pts]], mi)
 
 
+SOLVER = "EXACT"  # luxury_cars.py swaps it when a cut comes out broken
+
+
 def cut(o, bm, dark):  # take a closed shape out of the body; its walls stay dark
     c = obj("cut", bm, dark)
     m = o.modifiers.new("cut", "BOOLEAN")
-    m.operation, m.object, m.solver, m.material_mode = "DIFFERENCE", c, "EXACT", "TRANSFER"
+    m.operation, m.object, m.solver, m.material_mode = "DIFFERENCE", c, SOLVER, "TRANSFER"
     bpy.context.view_layer.objects.active = o
     bpy.ops.object.modifier_apply(modifier="cut")
     bpy.data.objects.remove(c)
@@ -333,6 +336,11 @@ def pocket(o, dark, pts, d, near, far, shrink=0.8):
 
 
 # ---------------- wheels ----------------
+# spokes, half the angle between the two of a pair (0: single), width at hub and rim, twist
+SPOKES = dict(six=(6, 0, .072, .100, 0), pairs6=(6, .14, .040, .036, 0), slots=(12, 0, .075, .125, 0), mesh=(20, 0, .016, .024, .12),
+              wire=(28, 0, .008, .011, 0), twin5=(5, .16, .048, .030, .10), star7=(7, .06, .050, .020, 0), blades=(9, 0, .040, .085, .45))
+
+
 def wheel(name, side, y, r, width, half_w, kind, M):
     bm = bmesh.new()
     h, rim = width / 2, r * 0.735
@@ -378,6 +386,11 @@ def wheel(name, side, y, r, width, half_w, kind, M):
                 spoke(a + s * .13, r * .10, rim * .56, .036, .034, s * .05, face, face + .004, 1, .035)
                 spoke(a + s * .18, rim * .54, rim * .95, .034, .024, s * .22, face + .004, h * .86, 1, .035)
                 spoke(a + s * .18, rim * .54, rim * .95, .030, .020, -s * .10, face + .002, h * .85, 1, .03)
+    elif kind in SPOKES:
+        n, gap, w0, w1, twist = SPOKES[kind]
+        for k in range(n):
+            for s in ((-1, 1) if gap else (0,)):
+                spoke(2 * PI * k / n + PI / 2 + s * gap, r * .10, rim * .95, w0, w1, twist * side, face, h * .86, 1, .035)
     else:  # a fan of twelve, every blade with a polished edge
         for k in range(12):
             a = 2 * PI * k / 12
@@ -402,18 +415,15 @@ def wheel(name, side, y, r, width, half_w, kind, M):
 
 
 # ---------------- build ----------------
-def build(name):
-    C = CARS[name]
-    wedge = name == "shaheen"
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    M = dict(paint=mat("Mat_Paint", C["paint"], .25, .4), dark=mat("Mat_ArchLiner", (.006, .006, .007), .9), carbon=mat("Mat_ExposedCarbon", (.016, .017, .02), .32, .3),
+def materials(name, paint, rim, caliper):
+    M = dict(paint=mat("Mat_Paint", paint, .25, .4), dark=mat("Mat_ArchLiner", (.006, .006, .007), .9), carbon=mat("Mat_ExposedCarbon", (.016, .017, .02), .32, .3),
              glass=mat("Mat_CanopyGlass", (.012, .018, .03), .05, .3), trim=mat("Mat_TrimDark", (.01, .01, .011), .5), chrome=mat("Mat_Chrome", (.62, .63, .66), .16, 1.0),
              lens=mat("Mat_HeadlightLens", (.02, .022, .028), .06, .4), drl=mat("Mat_HeadlightDRL", (.9, .95, 1.0), .2), tail=mat("Mat_TaillightLED", (.6, .005, .005), .25),
              amber=mat("Mat_Indicator", (.8, .28, .01), .3), rubber=mat("Mat_RubberTire", (.012, .012, .013), .85), disc=mat("Mat_CarbonCeramicRotor", (.10, .10, .11), .45, .4),
-             rim=mat("Mat_Rim", (.03, .031, .035) if wedge else (.30, .31, .34), .28, .85), caliper=mat("Mat_Caliper", (.85, .55, .01) if wedge else (.01, .12, .5), .35),
+             rim=mat("Mat_Rim", rim, .28, .85), caliper=mat("Mat_Caliper", caliper, .35),
              metal=mat("Mat_EngineMetal", (.42, .43, .46), .3, .9), titan=mat("Mat_TitaniumBlued", (.30, .27, .42), .28, .9), second=mat("Mat_SecondTone", (.012, .018, .035), .22, .5),
              tread=mat("Mat_TyreTread", (.012, .012, .013), .9), letters=mat("Mat_TyreLetters", (.75, .75, .72), .7), faint=mat("Mat_TyreSmall", (.05, .05, .052), .8),
-             window=mat("Mat_WindowTint", (.012, .016, .022), .04, .2), inside=mat("Mat_InteriorDark", (.05, .05, .056), .75), stitch=mat("Mat_InteriorAccent", C["paint"], .6),
+             window=mat("Mat_WindowTint", (.012, .016, .022), .04, .2), inside=mat("Mat_InteriorDark", (.05, .05, .056), .75), stitch=mat("Mat_InteriorAccent", paint, .6),
              screen=mat("Mat_Screen", (.02, .25, .45), .3), plate=mat("Mat_PlateWhite", (.75, .75, .72), .5), red=mat("Mat_Badge", (.45, .01, .012), .3))
     texture(M["tread"], name + "_tread", *tread(), bump=1.6)
     texture(M["carbon"], name + "_carbon", weave())
@@ -425,6 +435,14 @@ def build(name):
     b = next(n for n in M["drl"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")  # the light strips glow
     b.inputs["Emission Color"].default_value = (.85, .93, 1, 1)
     b.inputs["Emission Strength"].default_value = 3.0
+    return M
+
+
+def build(name):
+    C = CARS[name]
+    wedge = name == "shaheen"
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    M = materials(name, C["paint"], (.03, .031, .035) if wedge else (.30, .31, .34), (.85, .55, .01) if wedge else (.01, .12, .5))
 
     # ---- body and cabin ----
     T = C["body"]
@@ -857,7 +875,7 @@ def finish(name, long=(4.4, 5.0), high=1.3):
     bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "..", "assets", name + ".glb"), export_format="GLB", use_selection=True)
 
 
-def pictures(name, out, zoom=1.0):
+def pictures(name, out, zoom=1.0, views=range(6)):
     sc = bpy.context.scene
     for m in bpy.data.materials:  # as the game shows paint
         if m.name == "Mat_Paint":
@@ -885,6 +903,8 @@ def pictures(name, out, zoom=1.0):
     sc.view_settings.view_transform = "AgX"
     for k, (pos, at, lens) in enumerate((((-4.2, -5.4, 1.9), (0, 0, .52), 58), ((-3.4, -2.9, .75), (-1.0, -1.38, .42), 70), ((3.4, 5.2, 1.9), (0, .3, .52), 62),
                                          ((-2.6, -2.6, 1.9), (-.1, -.1, .85), 62), ((-.7, 5.0, 1.2), (0, 2.0, .58), 70), ((3.6, 2.4, 2.2), (.4, .9, .8), 60))):
+        if k not in views:
+            continue
         co.location, cam.lens = pos, lens * zoom
         co.rotation_euler = (Vector(at) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = os.path.join(out, "%s_%d.png" % (name, k))
