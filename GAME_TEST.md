@@ -1,19 +1,23 @@
 # Game test: jo abhi baqi hai
 
-Jo test PASS ho jaye us ki line yahan se hata do. FAIL ho to line rehne do aur sath likh do kya hua. File khali = sab ho gaya.
+Jo kaam ho jaye us ki line yahan se hata do. FAIL ho to line rehne do aur sath likh do kya hua.
 
 Likha: 2026-12-26, naye darakhton ke baad (sab ilaqon ke purane pine/gol/acacia darakht ab `fantasy_tree` wale hain).
 
 ## Nayi session: pehle ye parho
 
-**Haal (2026-12-26 raat):** sab ilaqe ek duniya mein jure hain. Is ke baad har ilaqe ke darakht badle gaye (commit `b13746a`, `main` aur `all-maps` dono par, push ho chuka). User ne kaha tha: test subah, abhi commit + push + merge. Is liye ye darakht poore test aur phone ke baghair `main` mein hain. Phone par abhi purana APK hai (`junoon_world3.apk`, commit `3d4f82c`, purane darakht).
+**Haal (2026-12-26 raat):** `main` mein do kaam poore test ke baghair mile hain, kyunke user ne kaha tha: abhi commit + push + merge, test subah.
+1. Naye darakht har ilaqe mein (commit `b13746a`; tafseel neeche).
+2. Doosri session ki 8 nayi gaariyan, SARDAR V8 se BAAZ R (merge `6ef7d6c`; memory `new-luxury-cars`).
 
-**Agla kaam, is tarteeb se:** 1) neeche ke laptop tests, 2) jo FAIL ho theek karo (test dheela mat karo), 3) APK banao aur phone par lagao, 4) user dekhe, 5) un ke OK par commit; push sirf jab wo kahein.
+Dono mila kar abhi koi test nahi chala. Us session ke mutabiq phone par jo APK hai us mein gaariyan hain, naye darakht nahi.
+
+**Agla kaam, is tarteeb se:** 1) `my-game-all` mein import (`flock /tmp/godot.lock godot --headless --path . --import`: nayi gaariyon ke models), phir laptop tests, 2) jo FAIL ho theek karo (test dheela mat karo), 3) APK banao aur phone par lagao, 4) user dekhe, 5) un ke OK par commit; push sirf jab wo kahein.
 
 **Kahan kaam karna hai**
 - `/home/fahad/games/my-game-all` (branch `all-maps`): tests, tasveerein aur APK yahin se.
-- `/home/fahad/games/my-game` (branch `main`): yahan user ki nayi gaariyon ka kaam bina commit ke pada hai (`hypercars.py`, `car.gd`, `menu.gd`, `sound.gd`, `assets/baaz.glb` waghera). Wo doosri session ka hai: mat chhero, mat commit karo. Import bhi yahan `.blend` files par ruk jata hai.
-- `main` mein milana: `my-game` mein `git merge --ff-only all-maps`.
+- `/home/fahad/games/my-game` (branch `main`): yahan user ki apni bina commit ki files hain (`.blend`, `renders` waghera): mat chhero. Import yahan `.blend` files par ruk jata hai, is liye test yahan mat chalao.
+- `main` mein milana: `my-game` mein `git merge --ff-only all-maps`. Na mile to doosri session `main` badal chuki hai: pehle `my-game-all` mein `git merge main`.
 
 **Darakhton mein kya hua**
 - `models/fantasy_tree.py` -> `assets/fantasy_tree.glb`: `Tree` (3400 triangles, sarak ke paas), `Far` (750), `Wood` (660, ghane jangal), `Tiny` (118, door), `Dot` (36, door ke pahar).
@@ -38,45 +42,14 @@ Likha: 2026-12-26, naye darakhton ke baad (sab ilaqon ke purane pine/gol/acacia 
 **User se poocha hua, jawab baqi:** video wali list mein se pahar ke peeche se suraj ki kirnein ya khirkiyon ke andar kamre banane hain? GPU crash par kaam karna hai? Baghair haan ke shuru mat karo.
 
 ## Laptop par
-Sab ek saath: `bash tests/run_all.sh` (ek waqt mein ek hi Godot). Ek ek kar ke:
-`godot --headless --fixed-fps 60 --path . --script res://tests/<file>.gd -- <lafz>`
 
-Pehle ye (darakhton ka asar in par hai; kinare ke darakht aakhri dafa peeche karne ke baad nahi chale):
-- [ ] sarak par darakht ya ghaas nahi: `road_clear`
-- [ ] northern road ke kinare: `north_test` life
-- [ ] northern road ke pump: `north_test` stops
-- [ ] shehar ki lanes: `city_test` ground
-- [ ] slow phone ki halki tasveer: `gfx_test`
+List: `docs/PENDING_TESTS.md` (darakht aur gaariyan dono ke liye wahi ek list). PASS hone par line wahan se hatao.
 
-Northern road aur ilaqe:
-- [ ] `north_test` south
-- [ ] `north_test` 0 up, 0 down
-- [ ] `north_test` 1 up, 1 down
-- [ ] `north_test` 2 up, 2 down
-- [ ] `north_test` dry, far
-- [ ] `travel_test` north, desert, home
-
-Shehar, valley, pahar:
-- [ ] `city_test` walls, lap, tour
-- [ ] `city_traffic_test`, `traffic_test`
-- [ ] `highway_test` cars 0 3 4 / 5 6 7 / 8 9 10 / 11 12
-- [ ] `mountain_test` rest, walls, north, south, trail
-- [ ] `barrier_test`, `road_sweep`
-
-Desert:
-- [ ] `desert_test` land, walls, lost, weather
-- [ ] `desert_test` town, streets, folk, things
-- [ ] `desert_test` body 11, body 12, lap, lap 7, lap 11, lap 12
-
-Gaariyan, menu, multiplayer:
-- [ ] `drive_test` har car, circuit aur open (run_all.sh khud chalata hai)
-- [ ] `menu_test`, `screens_test`, `settings_test`, `tuning_test`, `sound_test`
-- [ ] `ghost_test`, `bump_test`, `bash tests/net_test.sh`
-- [ ] `tracks_test` 0, 1, 2, 3
-- [ ] `delivery_test`, `weather_test`
-- [ ] selftest circuit aur open: `godot --headless --fixed-fps 60 --path . -- --selftest`
+Pehle ye chalao, darakhton ka asar in par sab se zyada hai aur kinare ke darakht aakhri dafa peeche karne ke baad ye nahi chale:
+`bash /home/fahad/games/my-game/build/tools/test.sh road_clear "north life" "north stops" "city ground" gfx`
 
 ## Phone par (TRAFFIC OFF)
+- [ ] 8 nayi gaariyan: garage mein aur chala kar
 - [ ] naya APK banao aur lagao (`adb install -r`, saves pehle backup)
 - [ ] FPS: valley ka jangal, shehar, barf wala pahar, SEHRABAD
 - [ ] darakht kaise lagte hain: valley, highway, FALCON PASS, northern road, shehar, desert
