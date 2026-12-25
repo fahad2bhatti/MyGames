@@ -172,6 +172,7 @@ class Geo: # triangles of one material
 		arr[Mesh.ARRAY_COLOR] = col
 		arr[Mesh.ARRAY_INDEX] = idx
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		Gfx.rest()
 		return m
 
 var light: Light
@@ -250,6 +251,7 @@ func hull(b: StaticBody3D, p: PackedVector2Array, y0: float, q: PackedVector2Arr
 	cs.shape = shape
 	cs.position = Vector3(at.x, 0, at.y)
 	b.add_child(cs)
+	Gfx.rest()
 
 static func up(q: Vector2, y := 0.0) -> Vector3:
 	return Vector3(q.x, y, q.y)

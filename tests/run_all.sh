@@ -47,7 +47,7 @@ run "city traffic" --script res://tests/city_traffic_test.gd
 for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
 for p in land walls lost weather town streets folk things "body 11" "body 12" lap "lap 7" "lap 11" "lap 12"; do run "desert $p" --script res://tests/desert_test.gd -- $p; done
 for p in south "0 up" "0 down" "1 up" "1 down" "2 up" "2 down" dry far stops life; do run "north $p" --fixed-fps 60 --script res://tests/north_test.gd -- $p; done
-run "from map to map" --fixed-fps 60 --script res://tests/travel_test.gd
+for p in north desert home; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
 run "guardrails" --script res://tests/barrier_test.gd

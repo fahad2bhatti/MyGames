@@ -1,8 +1,8 @@
 extends Node3D
-# The northern road: a map of its own. One road of 37 km from south to north: out of the tunnel from the city, a highway through
+# The northern road, a region of its own. One road of 37 km from south to north: out of the tunnel from the city, a highway through
 # fields, three mountains, each starting where the last one ends: CHEENAR PASS (green), SHEESHA PASS (rock) and BARFANI TOP
 # (snow), and a long highway on which the land slowly dries out, down to the gate of the desert. tools/make_north.py lays the
-# road and the land. At both ends the car drives on into the next map (main.travel).
+# road and the land. At both ends borders.gd leads on into the next region.
 # The land has 1 800 000 points, too many to build meshes from while a phone waits: the graphics chip reads them from a picture
 # and lifts flat squares into place. The solid ground is made of the same numbers.
 
@@ -16,8 +16,8 @@ const RAIL := 6.4      # m from the middle to the face of the rail, there
 const TILE := 40       # cells along one side of a drawn square
 const PIECE := 60      # points of the road in one mesh
 const NEAR := 420.0    # m: closer than this the land is drawn in full detail
-const ENDS := 12       # points at both ends that nobody drives on: a wall stands there
 const SKY := {} # the look of a clear day is the shared one
+const AIR := {fog_density = 0.0005}
 const GATE := 40       # points before the northern end: the gate of the desert
 const START := 46      # where a drive begins, just outside the tunnel
 const DRY := [9260, 9800, 11100] # road points on the long highway: the snow ends, grass comes back, sand takes over
@@ -131,9 +131,6 @@ func build(main: Node) -> void:
 	add_child(stops)
 	stops.build(self)
 
-func dress() -> void: # after the sky, the car and its dust are there
-	_main._env.fog_density = 0.0005
-
 # ---------------- Land ----------------
 func _square(step: int) -> ArrayMesh: # flat, TILE cells wide, a point every `step` cells, with skirts
 	var n := TILE / step + 1
@@ -174,13 +171,13 @@ func _draw_land() -> void:
 	var spans := Data.spans()
 	var side := TILE * Data.CELL
 	var k := 0
-	for j in (Data.SIZE.y - 1) / TILE:
+	for j in ceili((Data.SIZE.y - 1.0) / TILE):
 		for i in (Data.SIZE.x - 1) / TILE:
 			for mesh: ArrayMesh in [fine, coarse]:
 				var mi := MeshInstance3D.new()
 				mi.mesh = mesh
 				mi.material_override = m
-				mi.position = Vector3(Data.AT.x + i * side, 0, Data.AT.y + j * side)
+				mi.position = Vector3(Data.AT.x + i * side, 0, Data.AT.y + mini(j * TILE, Data.SIZE.y - 1 - TILE) * Data.CELL) # the southernmost row laps over the next
 				mi.custom_aabb = AABB(Vector3(0, spans[k] - 14.0, 0), Vector3(side, spans[k + 1] - spans[k] + 14.0, side))
 				if mesh == fine:
 					mi.visibility_range_end = NEAR
@@ -267,7 +264,7 @@ func _mesh(nm: String, a: int, b: int, bands: Array, mat: Material, solid: Strin
 	mi.visibility_range_end = reach
 	add_child(mi)
 	if solid != &"":
-		mi.create_trimesh_collision()
+		Gfx.solid(mi, v, idx)
 		if solid == &"rail":
 			mi.get_child(0).add_to_group(&"rail")
 	return mi
@@ -336,17 +333,6 @@ func _road() -> void:
 		var mm: MultiMeshInstance3D = _main._mm(post, at, false)
 		mm.visibility_range_end = 250.0 + PIECE * Data.STEP
 		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for i: int in [ENDS, n - 1 - ENDS]:
-		var shape := BoxShape3D.new()
-		shape.size = Vector3(2.0 * (RAIL + Data.WIDER) + 2.0, 6.0, 1.0)
-		var cs := CollisionShape3D.new()
-		cs.shape = shape
-		var body := StaticBody3D.new()
-		body.add_child(cs)
-		body.add_to_group(&"solid")
-		add_child(body)
-		var l := _left(i)
-		body.global_transform = Transform3D(Basis(Vector3(l.x, 0, l.y), Vector3.UP, Vector3(l.x, 0, l.y).cross(Vector3.UP)), point(i, 0.0, 2.0))
 
 func _zone(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("snow_z", Vector2(_main._trk[Data.FEET[2]].y, _main._trk[DRY[0]].y))
@@ -359,6 +345,8 @@ func _zone(m: ShaderMaterial) -> void:
 
 # car.gd: [left, m from the centreline, m to the rail]. Beside a forecourt the rail runs at an angle to the road: measured square to it.
 func guard(p: Vector3) -> Array:
+	if _main.borders.on(p) >= 0:
+		return _main.borders.guard(p)
 	var near: Vector2 = _main._nearest(p)
 	var last: int = _main._trk.size() - 1
 	var i := mini(int(near.x), last)
@@ -381,14 +369,6 @@ func lost(p: Vector3) -> bool: # over the rail and down the mountain
 
 func start() -> Array: # [point, m to the left]: the inner lane, out of the tunnel
 	return [START, -2.3]
-
-func _process(_delta: float) -> void: # on into the next map
-	if _main.roam:
-		var at: float = _main._nearest(_main.car.global_position).x
-		if at < ENDS + 14:
-			_main.travel("open", "LARKHAVEN")
-		elif at > _main._trk.size() - GATE + 6:
-			_main.travel("desert", "THE DESERT")
 
 # ---------------- Rivers ----------------
 func _rivers() -> void:

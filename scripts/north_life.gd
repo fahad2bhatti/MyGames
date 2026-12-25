@@ -250,6 +250,7 @@ func _one(mesh: Mesh, at: Transform3D, reach: float) -> MeshInstance3D:
 	mi.transform = at
 	mi.visibility_range_end = reach
 	add_child(mi)
+	main.Gfx.rest()
 	return mi
 
 func _many(mesh: Mesh, at: Array[Transform3D], reach: float, tint: Array[Color] = [], shade := true) -> void:
@@ -525,9 +526,9 @@ func _waterfall(i: int, side: float, tall: float, ice: bool) -> void:
 	drops.gravity = Vector3(0, -4.0, 0)
 	drops.initial_velocity_min = 2.0
 	drops.initial_velocity_max = 5.0
-	drops.emitting = true
+	drops.tree_entered.connect(drops.set_emitting.bind(true)) # it asks for its place in the scene, see regions.gd
 	drops.visibility_range_end = 220.0
-	drops.reparent(self)
+	drops.reparent(self, false)
 	var roar := AudioStreamPlayer3D.new()
 	roar.bus = &"EFFECTS"
 	roar.name = "Roar%d" % i
@@ -572,9 +573,9 @@ func _houses() -> void:
 			smoke.gravity = Vector3(0.25, 0.1, 0.1)
 			smoke.initial_velocity_min = 0.9
 			smoke.initial_velocity_max = 1.5
-			smoke.emitting = true
+			smoke.tree_entered.connect(smoke.set_emitting.bind(true))
 			smoke.visibility_range_end = 420.0
-			smoke.reparent(self)
+			smoke.reparent(self, false)
 	# a low wall of stones round some of them
 	var stones: Array[Transform3D] = []
 	for t in spots:
@@ -923,17 +924,21 @@ func _loop(secs: float, low: float, high: float) -> AudioStreamWAV:
 func _ready() -> void:
 	_sounds.call_deferred()
 
-func _sounds() -> void: # after main.gd has made its own
+func _sounds() -> void: # after main.gd has made its own; regions.gd has them made on its thread
+	if _bird:
+		return
 	var water := _loop(2.6, 2600.0, 140.0)
 	for p: AudioStreamPlayer3D in find_children("Roar*", "AudioStreamPlayer3D", true, false):
 		p.stream = water
-		p.play(_rng.randf() * 2.0)
+		p.autoplay = true
+		if p.is_inside_tree():
+			p.play(_rng.randf() * 2.0)
 	_wind = AudioStreamPlayer.new()
 	_wind.bus = &"EFFECTS"
 	_wind.stream = _loop(4.0, 520.0, 60.0)
 	_wind.volume_db = -60.0
+	_wind.autoplay = true
 	add_child(_wind)
-	_wind.play()
 	_bird = AudioStreamPlayer.new()
 	_bird.bus = &"EFFECTS"
 	_bird.stream = main.sfx._wav(main.sfx._chirp())

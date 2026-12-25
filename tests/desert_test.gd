@@ -57,6 +57,9 @@ func _point(i: float, off: float) -> Vector3:
 	var c: Vector2 = main._trk[a].lerp(main._trk[b], i - floorf(i)) + Vector2(f.y, -f.x) * off
 	return Vector3(c.x, lerpf(main._trk_y[a], main._trk_y[b], i - floorf(i)), c.y)
 
+func _world(line: PackedVector3Array) -> PackedVector3Array: # the desert's scripts count from its own middle
+	return Transform3D(Basis.IDENTITY, land.AT) * line
+
 func _down(p: Vector3, up: float, low: float) -> Dictionary:
 	return main.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3(0.013, up, 0.017), p + Vector3(0.013, -low, 0.017), 0xffffffff, [car.get_rid()]))
 
@@ -91,7 +94,7 @@ func _land() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	for k in 3000:
-		var p := Vector3(rng.randf_range(-1490, 1490), 0, rng.randf_range(-1490, 1490))
+		var p: Vector3 = Vector3(rng.randf_range(-1490, 1490), 0, rng.randf_range(-1490, 1490)) + land.AT
 		p.y = land.ground(p + Vector3(0.013, 0, 0.017)) # where _down looks
 		var hit := _down(p, 1.0, 1.0)
 		if hit.is_empty() or (hit.position.y < p.y - 0.05):
@@ -145,17 +148,18 @@ func _back_on_road(what: String, at: Vector3, frames: int) -> void:
 	_check(what, off < 8.0 and absf(car.global_position.y - _point(main._nearest(car.global_position).x, 0.0).y) < 2.0, "%.0f m from the road, then %.1f" % [off0, off])
 
 func _lost() -> void:
-	var edge := Vector3(0, 0, 1450)
+	var edge: Vector3 = Vector3(0, 0, 1450) + land.AT
 	edge.y = land.ground(edge) + 0.5
 	await _back_on_road("beyond the edge: back on the road", edge, 260)
 	var r: Rect2 = land.Data.POND
-	var deep := Vector3(r.get_center().x, 0, r.get_center().y)
+	var deep: Vector3 = Vector3(r.get_center().x, 0, r.get_center().y) + land.AT
 	deep.y = land.ground(deep) + 0.5
 	_check("the pond is deep in the middle", deep.y < land.Data.WATER - 1.0, "%.1f m" % (land.Data.WATER - deep.y + 0.5))
 	await _back_on_road("in the pond: back on the road", deep, 260)
-	await _back_on_road("under the ground: back on the road", Vector3(200, land.ground(Vector3(200, 0, 300)) - 9.0, 300), 30)
+	var under: Vector3 = Vector3(200, 0, 300) + land.AT
+	await _back_on_road("under the ground: back on the road", under + Vector3.UP * (land.ground(under) - 9.0), 30)
 	# on the sand it may stay, and the nearest road follows it across the map
-	var free := Vector3(-150, 0, 560)
+	var free: Vector3 = Vector3(-150, 0, 560) + land.AT
 	free.y = land.ground(free) + 0.5
 	main._set_car(free, Vector2(1, 0), 0.0)
 	for k in 300:
@@ -204,20 +208,21 @@ func _town() -> void:
 	q.shape = box
 	q.exclude = [car.get_rid()]
 	var spots := 0
-	for l: PackedVector3Array in land.town._lines:
+	for line: PackedVector3Array in land.town._lines:
+		var l := _world(line)
 		for i in l.size() - 1:
 			var dir := (l[i + 1] - l[i]).normalized()
 			var side := dir.cross(Vector3.UP)
 			for t: float in [0.0, 0.33, 0.66]:
 				var p := l[i].lerp(l[i + 1], t)
-				var wide := 4.2 if land.town._lines.find(l) < 3 else 2.8
+				var wide := 4.2 if land.town._lines.find(line) < 3 else 2.8
 				for o: float in [-wide, 0.0, wide]:
 					var hit := _down(p + side * o, 3.0, 3.0)
 					var nm := "nothing" if hit.is_empty() else str(hit.collider.get_parent().name)
 					spots += 1
 					if not (nm.begins_with("Road") or nm.begins_with("Shoulder")) or land.ground(p + side * o) > hit.position.y - 0.03 or absf(hit.position.y - p.y) > 0.45:
 						bad.append([nm, (p + side * o).snappedf(0.1), hit.get("position", Vector3.ZERO).y - p.y])
-				var c := Vector2(p.x, p.z).distance_to(Vector2(-600, 90)) # the old tree stands in the middle of the square
+				var c := Vector2(p.x - land.AT.x, p.z - land.AT.z).distance_to(Vector2(-600, 90)) # the old tree stands in the middle of the square
 				q.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), p + Vector3.UP * 1.9)
 				for hit in main.get_world_3d().direct_space_state.intersect_shape(q, 4):
 					if c > 9.0:
@@ -225,8 +230,8 @@ func _town() -> void:
 	_check("a floor in every street", bad.is_empty() and spots > 1000, "%d of %d spots wrong %s" % [bad.size(), spots, str(bad.slice(0, 5))])
 	_check("no house, wall or tree in a street", shut.is_empty(), "%d %s" % [shut.size(), str(shut.slice(0, 6))])
 	for v: float in [12.0, 33.0]: # straight at the front of a shop
-		var from: Vector3 = land.town._lines[0][-14]
-		var f: Vector3 = (land.town._lines[0][-13] - from).normalized()
+		var from: Vector3 = land.town._lines[0][-14] + land.AT
+		var f: Vector3 = (land.town._lines[0][-13] + land.AT - from).normalized()
 		main._set_car(from + Vector3.UP * 0.3, Vector2(f.x, f.z).rotated(0.9), v)
 		car.throttle_override = 1.0
 		var far := 0.0
@@ -237,7 +242,7 @@ func _town() -> void:
 			high = maxf(high, car.global_position.y - from.y)
 		car.throttle_override = 0.0
 		_check("a shop stops the car at %d km/h" % roundi(v * 3.6), far < 9.0 and high < 1.5, "%.1f m from the middle of the street, %.1f m up" % [far, high])
-	var yard := Vector3(-650, 0, 215) # behind the houses
+	var yard: Vector3 = Vector3(-650, 0, 215) + land.AT # behind the houses
 	yard.y = land.ground(yard) + 0.6
 	main._set_car(yard, Vector2(1, 0), 0.0)
 	for k in 30:
@@ -256,13 +261,13 @@ func _town() -> void:
 
 # From the ring road through the west gate and the bazaar, round the square, up to the fort; then out by the south road.
 func _streets() -> void:
-	var l: Array = land.town._lines
+	var l: Array = land.town._lines.map(_world)
 	for way: Array in [["ring road to the fort", l[0], l[2]], ["ring road to the square from the south", l[1]], ["lanes", l[3]], ["lanes", l[4]]]:
 		var path := PackedVector3Array()
 		for i in range(1, way.size()):
 			if i == 2: # round the tree
 				for a: float in [0.55, 1.1, 1.65, 2.2, 2.6]:
-					path.append(Vector3(-600 - 15.0 * cos(a), path[-1].y, 90 + 15.0 * sin(a)))
+					path.append(Vector3(-600 - 15.0 * cos(a) + land.AT.x, path[-1].y, 90 + 15.0 * sin(a) + land.AT.z))
 			path.append_array(way[i])
 		var f := path[1] - path[0]
 		main._set_car(path[0] + Vector3.UP * 0.4, Vector2(f.x, f.z).normalized(), 0.0)
@@ -286,7 +291,7 @@ func _streets() -> void:
 			car.brake_override = 0.5 if v > want + 2.0 else 0.0
 			if t > 60:
 				kick = maxf(kick, Vector2(car.linear_velocity.x - was.x, car.linear_velocity.z - was.z).length() * 60.0)
-				if p.distance_to(Vector3(-600, 9, 90)) > 30.0:
+				if p.distance_to(Vector3(-600, 9, 90) + land.AT) > 30.0:
 					worst = maxf(worst, land.town._find(p)[0])
 			was = car.linear_velocity
 		_check(way[0], at >= path.size() - 2 and worst < 3.6 and kick < 40.0, "%.0f s, at most %.1f m from the middle, hardest kick %.0f m/s2, reached %d of %d" % [t / 60.0, worst, kick, at, path.size()])
@@ -301,9 +306,9 @@ func _folk() -> void:
 	var spots := []
 	for p in folk.people:
 		if p.way < 0:
-			spots.append(p.at)
+			spots.append(p.at + land.AT)
 	for w: PackedVector3Array in folk._ways:
-		spots.append_array(Array(w))
+		spots.append_array(Array(_world(w)))
 	var q := PhysicsPointQueryParameters3D.new()
 	q.exclude = [car.get_rid()]
 	for p: Vector3 in spots:
@@ -313,13 +318,13 @@ func _folk() -> void:
 		if not counter and (not main.get_world_3d().direct_space_state.intersect_point(q, 1).is_empty() or hit.is_empty() or absf(hit.position.y - p.y) > 0.25):
 			stuck.append(p.snappedf(0.1))
 	_check("people stand on the ground, not in a wall", stuck.is_empty() and folk.people.size() > 120, "%d of %d wrong %s" % [stuck.size(), spots.size(), str(stuck.slice(0, 8))])
-	var l: PackedVector3Array = land.town._lines[0]
+	var l := _world(land.town._lines[0])
 	var a := l[-12]
 	var f := (l[-4] - a).normalized()
 	for v: float in [6.0, 20.0, 45.0]:
 		for i in 12: # a crowd in the middle of the street
 			var p = folk.people[i]
-			p.at = a + f * (22.0 + 2.5 * i) + f.cross(Vector3.UP) * (0.5 * (i % 5) - 1.0)
+			p.at = a - land.AT + f * (22.0 + 2.5 * i) + f.cross(Vector3.UP) * (0.5 * (i % 5) - 1.0)
 			p.aside = Vector3.ZERO
 		main._set_car(a + Vector3.UP * 0.3, Vector2(f.x, f.z), v)
 		var hits := 0
@@ -330,7 +335,7 @@ func _folk() -> void:
 			car.linear_velocity = Vector3(f.x * v, car.linear_velocity.y, f.z * v)
 			past = (car.global_position - a).dot(f)
 			for p in folk.people:
-				var at: Vector3 = car.global_transform.affine_inverse() * (p.at + p.aside)
+				var at: Vector3 = car.global_transform.affine_inverse() * (p.at + p.aside + land.AT)
 				if absf(at.x) < 1.0 and absf(at.z) < 2.4 and absf(at.y) < 2.0:
 					hits += 1
 			if past > 60.0:
@@ -345,7 +350,7 @@ func _free_way(at: Vector3, t = null) -> Vector2:
 		var from := at - f * 14.0
 		var free := absf(land.ground(from) - at.y) < 1.0 and absf(land.ground(from.lerp(at, 0.5)) - at.y) < 1.0
 		for o in land.props.things:
-			var q: Vector2 = o.at - Vector2(at.x, at.z)
+			var q: Vector2 = o.at + Vector2(land.AT.x - at.x, land.AT.z - at.z)
 			free = free and (o == t or t and t.kind == "Hedge" and o.kind == "Hedge" or absf(q.cross(d)) > 2.8 or q.dot(d) < -20.0 or q.dot(d) > 8.0)
 		for side: float in [-1.2, 0.0, 1.2]:
 			var s := f.cross(Vector3.UP) * side + Vector3.UP * 0.9
@@ -358,12 +363,12 @@ func _free_way(at: Vector3, t = null) -> Vector2:
 
 # Lets the car run into a thing at v m/s and returns the speed left right after.
 func _run_into(t, way: Vector2, v: float) -> float:
-	var from := Vector3(t.at.x - way.x * 14.0, 0, t.at.y - way.y * 14.0)
+	var from: Vector3 = Vector3(t.at.x - way.x * 14.0, 0, t.at.y - way.y * 14.0) + land.AT
 	from.y = land.ground(from) + 0.1
 	main._set_car(from, way, v)
 	for k in 240:
 		await physics_frame
-		if t.loose or Vector2(car.global_position.x, car.global_position.z).distance_to(t.at) > 20.0:
+		if t.loose or Vector2(car.global_position.x - land.AT.x, car.global_position.z - land.AT.z).distance_to(t.at) > 20.0:
 			break
 	for k in 6:
 		await physics_frame
@@ -375,7 +380,7 @@ func _things() -> void:
 	var ways := {}
 	for t in land.props.things:
 		if not first.has(t.kind) and t.xf.basis.get_scale().x > 0.9:
-			ways[t.kind] = _free_way(Vector3(t.at.x, t.xf.origin.y, t.at.y), t)
+			ways[t.kind] = _free_way(Vector3(t.at.x, t.xf.origin.y, t.at.y) + land.AT, t)
 			if ways[t.kind] != Vector2.ZERO:
 				first[t.kind] = t
 	_check("every kind of thing can be run down", first.size() == land.props.BREAK.size(), str(first.keys()))
@@ -391,7 +396,8 @@ func _things() -> void:
 			var low: float = t.loose.global_position.y - land.ground(t.loose.global_position)
 			_check("   and lands on the ground", low > -0.4 and low < 8.0 and t.loose.global_position.is_finite(), "%.1f m over it" % low)
 	var c = first.Cactus
-	main._set_car(Vector3(-600, land.ground(Vector3(-600, 0, 330)) + 0.2, 330), Vector2(0, -1), 0.0) # away from it
+	var away: Vector3 = Vector3(-600, 0, 330) + land.AT
+	main._set_car(away + Vector3.UP * (land.ground(away) + 0.2), Vector2(0, -1), 0.0) # away from it
 	for k in 5:
 		await physics_frame
 	_check("the cactus stands again", c.loose == null, "")
@@ -401,15 +407,16 @@ func _things() -> void:
 	var hits := 0
 	var met := 0
 	for g in land.props._goats:
-		var way := _free_way(g[3].at)
+		var at: Vector3 = g[3].at + land.AT
+		var way := _free_way(at)
 		if way == Vector2.ZERO or met == 8:
 			continue
 		met += 1
-		main._set_car(Vector3(g[3].at.x - way.x * 14.0, g[3].at.y + 0.3, g[3].at.z - way.y * 14.0), way, 12.0)
+		main._set_car(Vector3(at.x - way.x * 14.0, at.y + 0.3, at.z - way.y * 14.0), way, 12.0)
 		for k in 90:
 			await physics_frame
 			car.linear_velocity = Vector3(way.x * 12.0, car.linear_velocity.y, way.y * 12.0)
-			var p: Vector3 = car.global_transform.affine_inverse() * (g[3].at + g[3].aside)
+			var p: Vector3 = car.global_transform.affine_inverse() * (g[3].at + g[3].aside + land.AT)
 			hits += int(absf(p.x) < 1.0 and absf(p.z) < 2.3)
 	_check("goats jump out of the way", hits == 0 and met > 4, "%d goats met, %d touched" % [met, hits])
 
@@ -427,7 +434,8 @@ func _body() -> void:
 	_check("the hull is as long as the car", hull.size.z / 2.0 - box.end.z < 0.4 and hull.end.z >= box.end.z, "hull %.2f m, body ends at %.2f" % [hull.size.z / 2.0, box.end.z])
 	if car._links.is_empty(): # a car without such parts
 		return
-	main._set_car(Vector3(-600, land.ground(Vector3(-600, 0, 420)) + 0.3, 420), Vector2(0.6, 0.8), 15.0)
+	var dune: Vector3 = Vector3(-600, 0, 420) + land.AT
+	main._set_car(dune + Vector3.UP * (land.ground(dune) + 0.3), Vector2(0.6, 0.8), 15.0)
 	var off := 0.0
 	var moved := 0.0
 	for k in 200:

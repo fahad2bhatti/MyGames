@@ -352,7 +352,6 @@ func _walls() -> void:
 				cases.append([city.point(l, 900.0, -5.2 * sd), city.dir_at(l, 900.0).rotated(-a), v * 1.15]) # and in the tunnel
 				cases.append([city.point(l, 445.0, -5.2 * sd), city.dir_at(l, 445.0).rotated(-a * sd), v * 1.15]) # at the tunnel's front
 	var bad := []
-	main._leaving = true # the gates to other maps stay shut for this
 	for c: Array in cases:
 		main._set_car(c[0], c[1], c[2])
 		car.throttle_override = 0.6
@@ -374,7 +373,6 @@ func _walls() -> void:
 				bad.append([c[0].snappedf(1.0), snappedf(c[1].angle(), 0.1), c[2], why, f, p.snappedf(0.1)])
 				break
 	car.throttle_override = 0.0
-	main._leaving = false
 	_check("walls and rails hold", bad.is_empty(), "%d of %d: %s" % [bad.size(), cases.size(), str(bad.slice(0, 5))])
 
 # ---------------- the tour ----------------

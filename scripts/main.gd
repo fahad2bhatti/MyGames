@@ -14,6 +14,8 @@ const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
 const Weather := preload("res://scripts/weather.gd")
 const NetRace := preload("res://scripts/net_race.gd")
+const Regions := preload("res://scripts/regions.gd")
+const Borders := preload("res://scripts/borders.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -70,15 +72,15 @@ var speed_fx: ColorRect
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
-var city: Node3D            # valley map only
+var city: Node3D            # while the car is at home: in the valley, on the mountain, in the city
 var mountain: Node3D # the road over FALCON PASS
-var own: Node3D      # the desert or the northern road, whichever is loaded
+var own: Node3D      # the desert or the northern road, whichever the car is in
 var north: Node3D
-var desert: Node3D   # its own map: open, but without the city, the mountain, gates and traffic
-var map_name := "open"
-static var _from := ""     # the map we have just driven out of, see travel()
-static var _speed := 0.0   # ...and how fast
-var _leaving := false
+var desert: Node3D   # open, but without the city, the mountain, gates and traffic
+var map_name := "open" # the region the car is in, or the circuit
+var _shapes := {}    # see _points()
+var regions: Node    # builds the other ones, see _enter()
+var borders: Node3D  # the ways from one into the next
 var roam := false          # free drive: starts in the city, no gates and no clock (set by menu.gd)
 var score := 0            # close passes of the traffic this run
 var _close_label: Label
@@ -127,6 +129,10 @@ func _ready() -> void:
 	cfg.load(MAP_FILE)
 	map_name = cfg.get_value("map", "name", "open")
 	open_world = map_name != "circuit"
+	_build_map()
+	_set_up()
+
+func _build_map() -> void: # also called by regions.gd, for a region that the car is not in yet
 	if map_name == "desert":
 		desert = Desert.new()
 		desert.name = "Desert"
@@ -149,6 +155,15 @@ func _ready() -> void:
 		for i in pts.size() / 2:
 			_trk.append(Vector2(pts[2 * i], pts[2 * i + 1]))
 	_build_track()
+
+func _set_up() -> void:
+	if open_world:
+		regions = Regions.new()
+		regions.start(self)
+		borders = Borders.new()
+		add_child(borders)
+		borders.build()
+		add_child(regions)
 	_build_sky()
 	Gfx.apply(self)
 
@@ -159,8 +174,10 @@ func _ready() -> void:
 	_place_car_at_road_start()
 	_build_contact_shadow()
 	_build_fx()
-	if own:
-		own.dress()
+	if desert:
+		desert.dress()
+		_day = 2.05 # the drive starts in a low afternoon sun: long shadows and bright rims
+	_dust_colours()
 	sfx = Sound.new()
 	add_child(sfx)
 	sfx.setup(car, open_world)
@@ -231,13 +248,33 @@ func _mm(mesh: Mesh, xforms: Array[Transform3D], tint: bool, colors: Array[Color
 		mm.set_instance_transform(k, xforms[k])
 		if tint:
 			mm.set_instance_color(k, colors[k])
+		if k % 64 == 0:
+			Gfx.rest()
 	var inst := MultiMeshInstance3D.new(); inst.multimesh = mm; add_child(inst)
+	Gfx.rest()
 	return inst
 
 # ---------------- Props: instanced pines, broadleaf trees, bushes, rocks ----------------
 # Bakes several low-poly primitives into one vertex-coloured mesh, so each tree type is one draw call.
+# get_mesh_arrays() reads the points back from the graphics chip, which costs half a frame: once per shape, and all boxes are one.
+func _points(m: PrimitiveMesh) -> Array:
+	if m is BoxMesh:
+		if not _shapes.has("box"):
+			_shapes.box = BoxMesh.new().get_mesh_arrays() # 1 x 1 x 1
+		return _shapes.box
+	var key := m.get_class()
+	for p in m.get_property_list():
+		if p.usage & PROPERTY_USAGE_STORAGE:
+			key += " " + str(m.get(p.name))
+	if not _shapes.has(key):
+		_shapes[key] = m.get_mesh_arrays()
+	return _shapes[key]
+
 func _add_part(st: SurfaceTool, m: PrimitiveMesh, xf: Transform3D, c: Color) -> void:
-	var arr := m.get_mesh_arrays()
+	Gfx.rest()
+	var arr := _points(m)
+	if m is BoxMesh:
+		xf = xf * Transform3D(Basis.from_scale(m.size), Vector3.ZERO) # its normals lie along its own axes: only their length changes
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
@@ -392,7 +429,7 @@ func _build_fx() -> void:
 	var si := MultiMeshInstance3D.new()
 	si.multimesh = skid_mm
 	si.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	si.custom_aabb = AABB(Vector3(-1600, -100, -16500), Vector3(3200, 1200, 20300)) # skip AABB rebuilds as marks are added
+	si.custom_aabb = AABB(Vector3(-1600, -100, -27500), Vector3(3200, 1200, 29100)) # skip AABB rebuilds as marks are added
 	add_child(si)
 
 	for i in 2:
@@ -400,10 +437,8 @@ func _build_fx() -> void:
 		p.color = Color(0.9, 0.9, 0.92)
 		smoke.append(p)
 	dust = _puffs(28, 1.2, 1.2, 3.0, 0.25)
-	dust.color = Color(0.58, 0.47, 0.33)
 	# Guardrail hit: a one-shot dust puff, plus sparks while scraping.
 	impact_dust = _puffs(10, 0.8, 1.0, 3.0, 0.3)
-	impact_dust.color = Color(0.72, 0.68, 0.6)
 	impact_dust.one_shot = true
 	impact_dust.explosiveness = 1.0
 	impact_dust.initial_velocity_min = 1.5
@@ -538,47 +573,36 @@ func _update_fx(delta: float) -> void:
 		sparks.global_position = car.rail_pos
 
 func _on_dirt(w: VehicleWheel3D) -> bool:
-	if desert or _place(w.get_contact_point()): # desert, city, highway or mountain road: by what the wheel stands on
+	if own or _place(w.get_contact_point()) or open_world and borders.on(w.get_contact_point()) >= 0: # city, highway, mountain road and the other regions: by what the wheel stands on
 		return car._surface(w.get_contact_body()) < 1.0
 	return absf(_radial_off(w.get_contact_point())) > SH_IN
 
 # ---------------- Car placement ----------------
 func _place_car_at_road_start() -> void:
 	if roam and city:
-		var at: Array = city.arrive() if _from == "north" else city.start()
+		var at: Array = city.start()
 		_set_car(at[0], at[1], 0.0)
 	elif north:
 		_put_car(north.start()[0], north.start()[1], 0.0, 0.0)
 	else:
 		_put_car(0, -ROAD_HALF * 0.5, 0.0, 0.0)
 
-# Free drive: over the edge of this map into the next one. The scene is built anew behind a dark screen.
-func travel(to: String, sign_: String) -> void:
-	if _leaving:
-		return
-	_leaving = true
-	_from = map_name
-	_speed = car.linear_velocity.length()
-	var cfg := ConfigFile.new()
+# Free drive: over a border into the next region (regions.gd says when). The car, the camera and the sound notice nothing.
+func _enter(to: String) -> void:
+	for v: String in Regions.PER_MAP:
+		set(v, regions.built[to][v])
+	map_name = to
+	_hint = 0
+	car.guard = own.guard if own else _guard_at
+	_dust_colours()
+	weather.enter(regions.built[to].nodes)
+	var cfg := ConfigFile.new() # the next start of the game is here
 	cfg.set_value("map", "name", to)
 	cfg.save(MAP_FILE)
-	var top := CanvasLayer.new()
-	top.layer = 100
-	add_child(top)
-	var dark := ColorRect.new()
-	dark.color = Color(0.02, 0.025, 0.03)
-	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
-	top.add_child(dark)
-	var words := Label.new()
-	words.text = sign_
-	words.set_anchors_preset(Control.PRESET_FULL_RECT)
-	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	words.add_theme_font_size_override("font_size", int(_ui_size.y * 0.09))
-	dark.add_child(words)
-	for i in 3: # until it is really on the screen
-		await get_tree().process_frame
-	get_tree().reload_current_scene()
+
+func _dust_colours() -> void:
+	dust.color = Desert.DUST[0] if desert else Color(0.58, 0.47, 0.33)
+	impact_dust.color = Desert.DUST[1] if desert else Color(0.72, 0.68, 0.6)
 
 # ---------------- UI ----------------
 func _mk_btn(text: String, accent: Color, pos: Vector2, size_frac: Vector2, font_frac: float = 0.055) -> Button:
@@ -764,7 +788,7 @@ func _draw_map() -> void:
 			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
 			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
 				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		for l: PackedVector2Array in city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []:
+		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []):
 			for i in range(0, l.size() - 1, 2):
 				var a := (l[i] - me) * kk
 				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
@@ -863,7 +887,7 @@ func _build_pause_ui() -> void:
 		Gfx.apply(self))
 	resb.pressed.connect(func(): resb.text = "PICTURE: " + Gfx.resolution_name())
 	var skyb: Button = add.call(1, "WEATHER", func(): weather.next())
-	var mapb: Button = add.call(1, "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH"}[map_name], func():
+	var mapb: Button = add.call(1, "MAP", func():
 		var cfg := ConfigFile.new()
 		cfg.set_value("map", "name", "circuit" if map_name == "open" else "open")
 		cfg.save(MAP_FILE)
@@ -877,6 +901,7 @@ func _build_pause_ui() -> void:
 	_pause_ui.visibility_changed.connect(func():
 		skyb.text = "WEATHER: " + weather.mode
 		resb.text = "PICTURE: " + Gfx.resolution_name()
+		mapb.text = "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH"}[map_name]
 		gfxb.text = "GRAPHICS: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
 		t.text = "PAUSED" if race == null else "THE RACE GOES ON"
 		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
@@ -1056,7 +1081,7 @@ func close_pass(points: int) -> void: # called by traffic.gd
 func _respawn() -> void: # back onto the nearest road sample, facing along it
 	sfx.one("respawn", -10.0)
 	_off_t = 0.0
-	var on: Node = _place(car.global_position) if desert == null else desert.town if desert.town.near(car.global_position) else null
+	var on: Node = borders if open_world and borders.on(car.global_position) >= 0 else _place(car.global_position) if desert == null else desert.town if desert.town.near(car.global_position) else null
 	if on:
 		var to: Array = on.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
 		_set_car(to[0], to[1], 0.0, to[2] if to.size() > 2 else 0.0)
@@ -1072,9 +1097,7 @@ func _restart() -> void:
 		_move_gate()
 	_set_paused(false)
 	_place_car_at_road_start()
-	car.linear_velocity = car.global_basis.z * minf(_speed, 14.0 if city else 25.0) # still rolling when it comes from another map
-	_from = ""
-	_speed = 0.0
+	car.linear_velocity = Vector3.ZERO
 	car.angular_velocity = Vector3.ZERO
 	car.gear = 0
 	_lap_prog = 0.0; _lap_prev = _nearest(car.global_position).x / _trk.size()
@@ -1227,9 +1250,10 @@ func _process(delta: float) -> void:
 		else:
 			_lap_update(delta)
 		var on := _place(car.global_position)
-		var o := 0.0 if on else absf(_radial_off(car.global_position))
+		var way: bool = open_world and borders.on(car.global_position) >= 0 # between two regions
+		var o := 0.0 if on or way else absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
-			_off_t = _off_t + delta if (own.lost(car.global_position) if own else o > OFF_ROAD) else 0.0
+			_off_t = _off_t + delta if not way and (own.lost(car.global_position) if own else o > OFF_ROAD) else 0.0
 			if own == null and Gfx.under_water(car.global_position):
 				_off_t = OFF_TIME
 			_off_label.visible = _off_t > 0.0
@@ -1237,7 +1261,7 @@ func _process(delta: float) -> void:
 			if _off_t >= OFF_TIME:
 				_respawn()
 		# Safety net on both maps: whatever threw the car off, it never drops into the void.
-		var road_y: float = own.ground(car.global_position) if own else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
+		var road_y: float = borders.road_y(car.global_position) if way else own.ground(car.global_position) if own and not borders.inside(car.global_position) else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
@@ -1302,6 +1326,8 @@ func _nearest(p: Vector3) -> Vector2:
 	var a := _trk[best]
 	var fw := (_trk[(best + 1) % n] - a)
 	var t := (q - a).dot(fw) / fw.length_squared()
+	if t < 0.0 and best == 0 and north: # this road does not close: in the tunnel before its first point
+		return Vector2(0.0, a.x - q.x)
 	if t < 0.0: # behind the sample: use the previous segment
 		a = _trk[posmod(best - 1, n)]
 		fw = _trk[best] - a
@@ -1354,7 +1380,12 @@ func _build_guardrails(world: Node) -> void:
 	var on_bridge := PackedByteArray(); on_bridge.resize(n)
 	var br := world.find_child("BridgeRail", true, false) as MeshInstance3D
 	if br:
-		var box := (br.global_transform * br.get_aabb()).grow(3.0)
+		var at := br.transform # in the world, which may not be in the scene yet, see regions.gd
+		var up := br.get_parent_node_3d()
+		while up and up != self:
+			at = up.transform * at
+			up = up.get_parent_node_3d()
+		var box := (at * br.get_aabb()).grow(3.0)
 		for i in n:
 			on_bridge[i] = int(box.has_point(Vector3(_trk[i].x, _trk_y[i] + 1.0, _trk[i].y)))
 	# The walls below replace the railing's own collider, whose joints snagged the car.
@@ -1421,6 +1452,7 @@ func _rail_piece(body: Node, st: SurfaceTool, posts: Array[Transform3D], a: Vect
 	hull.points = pts
 	cs.shape = hull
 	body.add_child(cs)
+	Gfx.rest()
 	if not beam:
 		return
 	for band: Array in [[0.42, 0.0, 0.6, 0.08], [0.6, 0.08, 0.78, 0.0]]: # two folded faces catch the light like a W-beam
@@ -1431,6 +1463,8 @@ func _rail_piece(body: Node, st: SurfaceTool, posts: Array[Transform3D], a: Vect
 
 # [left direction, signed offset from the centreline (+ = left), rail offset] at a world position, blended between samples.
 func _guard_at(p: Vector3) -> Array:
+	if borders.on(p) >= 0:
+		return borders.guard(p)
 	var pass_road: Array = mountain.guard(p)
 	if not pass_road.is_empty():
 		return pass_road

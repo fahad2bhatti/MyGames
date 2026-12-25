@@ -110,7 +110,7 @@ func _noise(t: Thing, lost: float) -> void:
 	var hard := clampf(log(t.spec.mass) / 6.0, 0.1, 1.0)
 	_main.sfx.one("thud", lerpf(-20.0, -5.0, hard), _rng.randf_range(0.9, 1.1) * lerpf(1.9, 0.8, hard), 0.05)
 	if t.spec.mass > 10.0:
-		_main.impact_dust.global_position = up(t.at, t.xf.origin.y + 0.5)
+		_main.impact_dust.global_position = global_position + up(t.at, t.xf.origin.y + 0.5)
 		_main.impact_dust.restart()
 
 # ---------------- Goats ----------------
@@ -123,7 +123,7 @@ func herd(lot: Array, folk: Node3D) -> void: # lot: [MultiMesh, instance, its tr
 func hop(folk: Node3D, delta: float) -> void: # away from the car, in leaps
 	for g in _goats:
 		var p = g[3]
-		if p.at.distance_squared_to(_main.car.global_position) > 3600.0:
+		if (p.at + global_position).distance_squared_to(_main.car.global_position) > 3600.0:
 			if p.aside == Vector3.ZERO:
 				continue
 			p.aside = Vector3.ZERO

@@ -26,7 +26,10 @@ const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: dista
 		sun = 0.3, sun_col = Color(0.55, 0.68, 1.0), haze = Color(0.14, 0.19, 0.29), fog = 0.002, dim = 0.2, mist = 0.2},
 }
 const FAIR := {top = Color(0.22, 0.42, 0.76), horizon = Color(0.72, 0.81, 0.90), ground = Color(0.45, 0.49, 0.50), cloud = Color(0.987, 0.991, 1.0), cover = 0.5} # the sky shader's own values
+const AIR := {fog_density = 0.0008, fog_sky_affect = 0.15, ambient_light_sky_contribution = 1.0, ambient_light_energy = 1.0} # a region's own AIR goes before this
+const BLEND := 8.0 # s in which the look of one region becomes that of the next
 const FLAKES := 1100
+const SKY := [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "ground"], ["cloud_col", "cloud"], ["cover", "cover"], ["gleam", "gleam"]] # name in the sky's shader and in LOOK
 const SNOW_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never, skip_vertex_transform;
@@ -90,24 +93,20 @@ var _strength := 1.0  # of that look over the clear day; below 1 only on the way
 var _snow: MultiMeshInstance3D
 var _moved := Vector3.ZERO
 var _at := -99.0      # point of the northern road the look was made for
+var _want := {}       # sky and air of that look
+var _from := {}       # ...and what was seen when the car crossed into this region
+var _t := 1.0         # how far the one has become the other
+var _sky_t := 0.0
 
 func _ready() -> void:
 	_main = get_parent()
 	_sky = _main._env.sky.sky_material
 	var sun: DirectionalLight3D = _main._sun
-	_clear = {turn = sun.rotation_degrees, sun = sun.light_energy, col = sun.light_color, haze = _main._env.fog_light_color,
-		fog = _main._env.fog_density, sky_fog = _main._env.fog_sky_affect}
-	for mi: MeshInstance3D in _main.find_children("Road*", "MeshInstance3D", true, false):
-		for s in mi.mesh.get_surface_count():
-			var m := mi.get_active_material(s)
-			if m is ShaderMaterial:
-				_roads.append([m, m.get_shader_parameter("rough_lo"), m.get_shader_parameter("rough_hi")])
-			elif mi.name == "Road paint and lane dashes":
-				_paint = m # unshaded: would glow at night
-			elif m is BaseMaterial3D:
-				_roads.append([m, m.roughness, 0.0])
+	_clear = {turn = sun.rotation_degrees, sun = sun.light_energy, col = sun.light_color, haze = _main._env.fog_light_color}
+	process_priority = 1 # after the scripts of a region that was built later
+	_region(_main.get_children())
 	_build_rain()
-	if _main.north:
+	if _main.open_world:
 		_build_snow()
 	_build_spray()
 	_lamp = SpotLight3D.new()
@@ -120,10 +119,64 @@ func _ready() -> void:
 	_lamp.spot_attenuation = 0.75
 	_main.car.add_child(_lamp)
 	_build_halos()
+	apply.call_deferred(_saved()) # after the traffic is on the road
+
+func _saved() -> String:
 	var cfg := ConfigFile.new()
 	cfg.load(FILE)
 	var saved: String = cfg.get_value("weather", _key(), names()[0])
-	apply.call_deferred(saved if saved in names() else names()[0]) # after the traffic is on the road
+	return saved if saved in names() else names()[0]
+
+func _region(nodes: Array) -> void: # its roads and its air
+	for n: Node in nodes:
+		for mi: MeshInstance3D in ([n] if n is MeshInstance3D and n.name.begins_with("Road") else []) + n.find_children("Road*", "MeshInstance3D", true, false):
+			for s in mi.mesh.get_surface_count():
+				var m := mi.get_active_material(s)
+				if _roads.any(func(r: Array) -> bool: return r[0] == m): # it may be wet just now
+					continue
+				elif m is ShaderMaterial:
+					_roads.append([m, m.get_shader_parameter("rough_lo"), m.get_shader_parameter("rough_hi")])
+				elif mi.name == "Road paint and lane dashes":
+					_paint = m # unshaded: would glow at night
+				elif m is BaseMaterial3D:
+					_roads.append([m, m.roughness, 0.0])
+	var air: Dictionary = _main.own.AIR if _main.own else {}
+	for k: String in AIR:
+		_clear[k] = air.get(k, AIR[k])
+
+# The car has crossed into another region (by main.gd): its weather comes on slowly, but night stays night and day stays day.
+func enter(nodes: Array) -> void:
+	_from = _seen()
+	_t = 0.0
+	_region(nodes)
+	var to := _saved()
+	apply("NIGHT" if mode == "NIGHT" else to if to != "NIGHT" else names()[0])
+
+func _seen() -> Dictionary:
+	var out := {sun_x = _main._sun.rotation_degrees.x, sun = _main._sun.light_energy, sun_col = _main._sun.light_color, haze = _main._env.fog_light_color}
+	for k: Array in SKY:
+		var v: Variant = _sky.get_shader_parameter(k[0])
+		out[k[0]] = v if v != null else FAIR.get(k[1], 0.0)
+	for k: String in AIR:
+		out[k] = _main._env.get(k)
+	return out
+
+func _blend(delta: float) -> void:
+	_t = minf(_t + delta / BLEND, 1.0)
+	var k := smoothstep(0.0, 1.0, _t)
+	var sun: DirectionalLight3D = _main._sun
+	sun.rotation_degrees.x = lerpf(_from.sun_x, sun.rotation_degrees.x, k)
+	sun.light_energy = lerpf(_from.sun, sun.light_energy, k)
+	sun.light_color = _from.sun_col.lerp(sun.light_color, k)
+	_main._env.fog_light_color = _from.haze.lerp(_main._env.fog_light_color, k)
+	for key: String in AIR:
+		_main._env.set(key, lerpf(_from[key], _want[key], k))
+	_sky_t += delta
+	if _sky_t > 0.2 or _t == 1.0: # every change of the sky is baked into the light once more
+		_sky_t = 0.0
+		for s: Array in SKY:
+			var to: Variant = _want[s[0]]
+			_sky.set_shader_parameter(s[0], to if _t == 1.0 else lerp(_from[s[0]], to if to != null else FAIR.get(s[1], 0.0), k))
 
 func names() -> Array: # what this map can have
 	if _main.north:
@@ -168,7 +221,7 @@ func _climb() -> void:
 		return
 	var look := {}
 	for key: String in ["top", "horizon", "ground", "cloud", "cover", "gleam", "fog", "snow", "lamp"]: # against the clear day
-		var plain: Variant = {gleam = 0.0, fog = _clear.fog, snow = 0.0}.get(key, FAIR.get(key))
+		var plain: Variant = {gleam = 0.0, fog = _clear.fog_density, snow = 0.0}.get(key, FAIR.get(key))
 		look[key] = lerp(_part(a, key, plain), _part(b, key, plain), t)
 	for key: String in ["sun", "sun_col", "haze"]: # _process mixes these with the sun of the hour
 		look[key] = lerp((a if not a.is_empty() else b)[key], (b if not b.is_empty() else a)[key], t)
@@ -181,12 +234,21 @@ func _part(look: Dictionary, key: String, plain: Variant) -> Variant:
 
 func _show(look: Dictionary, wet: float) -> void:
 	_look = look
-	for k: Array in [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "ground" if look.has("ground") else "horizon"], ["cloud_col", "cloud"], ["cover", "cover"], ["gleam", "gleam"]]:
-		_sky.set_shader_parameter(k[0], look.get(k[1], _main.own.SKY.get(k[1]) if _main.own else null)) # null = the shader's own value
+	for k: Array in SKY:
+		var key: String = "horizon" if k[1] == "ground" and not look.has("ground") else k[1]
+		_want[k[0]] = look.get(key, _main.own.SKY.get(key) if _main.own else null) # null = the shader's own value
 	var env: Environment = _main._env
-	env.fog_density = look.get("fog", _clear.fog)
-	env.fog_sky_affect = 1.0 if mode in ["FOG", "STORM"] else _clear.sky_fog
-	if look.is_empty(): # the valley's day cycle takes over from here
+	for k: String in AIR:
+		_want[k] = _clear[k]
+	_want.fog_density = look.get("fog", _clear.fog_density)
+	if mode in ["FOG", "STORM"]:
+		_want.fog_sky_affect = 1.0
+	if _t == 1.0: # else _blend() is on its way there
+		for k: Array in SKY:
+			_sky.set_shader_parameter(k[0], _want[k[0]])
+		for k: String in AIR:
+			env.set(k, _want[k])
+	if look.is_empty() and not _main.open_world: # there the day cycle sets them, every frame
 		_main._sun.rotation_degrees = _clear.turn
 		_main._sun.light_energy = _clear.sun
 		_main._sun.light_color = _clear.col
@@ -218,6 +280,11 @@ func _show(look: Dictionary, wet: float) -> void:
 	get_tree().call_group(&"headlights", &"set_headlights", _lamp.visible)
 
 func _process(delta: float) -> void: # runs after main.gd's, which sets the clear-day sun every frame
+	_weather(delta)
+	if _t < 1.0:
+		_blend(delta)
+
+func _weather(delta: float) -> void:
 	if mode == "CLEAR":
 		return
 	if mode == "CLIMB":
@@ -238,7 +305,7 @@ func _process(delta: float) -> void: # runs after main.gd's, which sets the clea
 		flake.set_shader_parameter("streak", (wind - _main.car.linear_velocity) * 0.012)
 	if _main._ring_mat:
 		_main._ring_mat.set_shader_parameter("haze", look.haze)
-	_rain.visible = _rain.multimesh.visible_instance_count != 0 and (mode == "RAIN" or _main.north != null) and not (_main.city and _main.city.in_tunnel(_main.car.global_position))
+	_rain.visible = _rain.multimesh.visible_instance_count != 0 and (mode == "RAIN" or _main.north != null) and not (_main.city and _main.city.in_tunnel(_main.car.global_position) or _main.borders and _main.borders.inside(_main.car.global_position))
 	var v: Vector3 = _main.car.linear_velocity
 	for i in _spray.size():
 		var w: VehicleWheel3D = _main.car.rear_wheels[i]

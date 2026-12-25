@@ -316,7 +316,7 @@ func _dry() -> void:
 
 # ---------------- The two ends ----------------
 func _tunnel() -> void: # the last metres of the tunnel from the city; its hill is in the land, cut open for the road and closed here
-	var a: int = land.ENDS
+	var a := 0 # borders.gd has the tunnel up to here
 	var b: int = Data.MOUTH
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.40, 0.38, 0.33)
@@ -332,8 +332,6 @@ func _tunnel() -> void: # the last metres of the tunnel from the city; its hill 
 			on.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			bulb.material = on
 			life._one(bulb, life._facing(land.on(i, off, 6.8), land.on(i + 1, off, 6.8)), 400.0)
-	var end: Transform3D = life._facing(land.on(a + 1, 0.0), land.on(a + 4, 0.0))
-	life._one(life._baked([[life._box(24.0, 8.0, 0.2), life._at(0, 3.4, 0), Color(0.004, 0.004, 0.005)]]), end, 0.0)
 	var t: Transform3D = life._facing(land.on(b, 0.0), land.on(b + 3, 0.0))
 	var stone := Color(0.21, 0.20, 0.18)
 	var parts := [[life._box(23.0, 6.2, 1.2), life._at(0, 9.9, 0), stone], [life._box(56.0, 0.6, 1.8), life._at(0, 13.2, 0), stone * 1.3]]

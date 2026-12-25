@@ -459,6 +459,7 @@ func _draw_parked(paint: ShaderMaterial) -> void: # the whole model near by, a f
 			for i in mm.instance_count:
 				mm.set_instance_transform(i, _yards[key][i][0])
 				mm.set_instance_custom_data(i, _yards[key][i][1])
+			Gfx.rest()
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			mi.material_override = paint

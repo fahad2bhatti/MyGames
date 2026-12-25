@@ -51,12 +51,17 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	_main = get_parent()
 	_car = _main.car
-	_n = _main._trk.size()
-	_step = _main._trk[0].distance_to(_main._trk[1])
+	if vehicles.is_empty():
+		prepare()
 	_car.collision_layer |= 4
 	_car.collision_mask |= LAYER
 	_car.body_entered.connect(_on_hit)
 	add_to_group(&"headlights")
+
+func prepare() -> void: # the slow part; regions.gd has it done on its thread
+	_main = get_parent()
+	_n = _main._trk.size()
+	_step = _main._trk[0].distance_to(_main._trk[1])
 	var meshes := {}
 	for i in COUNT:
 		var v := Vehicle.new()
@@ -190,13 +195,13 @@ func _place(v: Vehicle) -> void:
 	var b := _point(v.u + 0.3, v.off)
 	var z := (b - a).normalized() * v.dir
 	var x := Vector3.UP.cross(z).normalized()
-	v.body.global_transform = Transform3D(Basis(x, z.cross(x), z), (a + b) * 0.5)
+	v.body.transform = Transform3D(Basis(x, z.cross(x), z), (a + b) * 0.5) # this node stands at 0, 0, 0
 	v.body.linear_velocity = z * v.speed
 	v.body.angular_velocity = Vector3.ZERO
 
 # Puts v back on the road `rel` m from the player, or the nearest free place towards the player.
 func _respawn(v: Vehicle, rel: float) -> void:
-	var me: float = _main._nearest(_car.global_position).x
+	var me: float = _main._nearest(_car.global_position).x if _car else 0.0 # the car is in another region meanwhile
 	var side := signf(rel)
 	var at := clampf(absf(rel), CLEAR, SPAN - 1.0)
 	while at > CLEAR and vehicles.any(func(o: Vehicle) -> bool:
