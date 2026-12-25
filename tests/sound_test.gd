@@ -31,9 +31,9 @@ func _run(main: Node) -> void:
 				bad += 1
 				print("  FAIL ", nm, " engine loop has a jump at its join")
 		seen[str(sfx.spec)] = true
-	if seen.size() != 11: # three F1 repaints share one
+	if seen.size() != 19: # three F1 repaints share one
 		bad += 1
-		print("  FAIL ", seen.size(), " different engines, expected 11")
+		print("  FAIL ", seen.size(), " different engines, expected 19")
 	sfx.spec = sfx.ENGINES.get(main.car.spec.name, sfx.V10)
 	for i in main.car.CARS.size(): # reading one frame too far killed the game on the phone
 		var other: Node = sfx.get_script().new()
