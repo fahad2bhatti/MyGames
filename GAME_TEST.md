@@ -41,6 +41,34 @@ Dono mila kar abhi koi test nahi chala. Us session ke mutabiq phone par jo APK h
 
 **User se poocha hua, jawab baqi:** video wali list mein se pahar ke peeche se suraj ki kirnein ya khirkiyon ke andar kamre banane hain? GPU crash par kaam karna hai? Baghair haan ke shuru mat karo.
 
+## 8 nayi gaariyan (tafseel)
+
+**User ne kya maanga tha:** Blender se nayi luxury/tez gaariyan (BMW, Mercedes, G-Wagon, Aston Martin, Maybach, Land Cruiser, Pagani, Rolls class), speed ke hisab se; "asli jaisi magar thori mukhtalif", tafseel aur teekhi lakeerein, koi surakh nahi; phir game mein, garage speed aur style ke hisab se, SHAHEEN (user isay "Bugatti" kehte hain) 400 km/h. Asli brand ka naam, logo ya khaas grille nahi.
+
+| # (`CARS`) | Naam | Style | km/h | 0-100 target | Kis class ki |
+|---|---|---|---|---|---|
+| 13 | SARDAR V8 | SUV | 205 | 4.6 s | Land Cruiser |
+| 14 | FAULAD 4X4 | SUV | 225 | 4.2 s | G-Wagon |
+| 15 | NAWAB S | LUXURY | 250 | 3.9 s | Maybach |
+| 16 | BADSHAH V12 | LUXURY | 260 | 4.0 s | Rolls |
+| 17 | SHAHANSHAH GT | GT | 285 | 3.1 s | Mercedes |
+| 18 | TOOFAN | GT | 300 | 2.9 s | BMW |
+| 19 | NAFEES GT | GT | 320 | 2.7 s | Aston |
+| 20 | BAAZ R | HYPERCAR | 345 | 2.4 s | Pagani |
+| 9 | SHAHEEN V12 | HYPERCAR | 400 (pehle 282) | 2.6 s (nahi badla) | |
+
+**Files:** shakal `models/luxury_cars.py` -> `assets/<naam>.glb`; upgrade parts `models/parts.py -- <naam>` -> `assets/parts/`; physics `scripts/car.gd` (`CARS`, `STYLES`, `garage()`); awaaz `scripts/sound.gd` `ENGINES`; `Room.VERSION` 9 (multiplayer mein dono phones par nayi APK). Tasveerein: `build/cars/sheet_front.png`, `sheet_back.png` (dobara: `luxury_cars.py -- preview <folder>`).
+
+**Jaan kar aisa hai**
+- SHAHEEN stock 400; engine STAGE 3 ke sath 427. User se abhi nahi poocha gaya ke 400 hi had ho ya nahi.
+- Nayi gaariyon ki awaaz mojooda recordings se hai (revs badal kar), nayi recording nahi.
+- Garage ka km/h ab `menu.gd` mein drag ke formula se aata hai, 0.935 wale andaze se nahi.
+- SUVs ki `cab` hull alag hai aur `awd` (TOOFAN bhi `awd`).
+
+**Check ho chuka:** menu, screens, upgrades, sounds, ghost, bump PASS; nayi gaariyan (13-20) khuli sarak par PASS; 20 aur 9 circuit PASS. SHAHEEN (9) khuli sarak, 13-19 circuit (numbers badalne ke baad), highway flat out aur baqi sab **abhi nahi chale**. Phone par user ne abhi raaye nahi di (APK `build/junoon_cars.apk`, 02:08 par lagi, bina script error khuli).
+
+**Nahi dekha:** SHAHEEN/SULTAN ke cabin mein windscreen ke konon par wahi surakh ho sakta hai jo nayi gaariyon mein tha (`hypercars.py` ka cabin cut `sweep` ko nazarandaz karta hai; theek karne ka tareeqa `luxury_cars.py` ke `bend` mein hai).
+
 ## Laptop par
 
 List: `docs/PENDING_TESTS.md` (darakht aur gaariyan dono ke liye wahi ek list). PASS hone par line wahan se hatao.
