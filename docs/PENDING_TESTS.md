@@ -4,6 +4,30 @@ Jo test PASS ho jaye, us ki line yahan se hata do. FAIL ho to line rehne do aur 
 Sab ek sath: `VERBOSE=1 GODOT=$(which godot) bash tests/run_all.sh` (laptop par ek waqt mein ek hi Godot).
 Test ki limit dheeli mat karo (CLAUDE.md).
 
+## Har naam kaise chalta hai
+
+`T="flock /tmp/godot.lock godot --headless --fixed-fps 60 --path . --script"`. Har test `PASS` likhta hai; `SCRIPT ERROR` ya `FAIL` wali line fail hai.
+Akela test chalane se pehle alag user folder do, warna asli save badlegi:
+`export XDG_DATA_HOME=$(mktemp -d); U="$XDG_DATA_HOME/godot/app_userdata/My Game"; mkdir -p "$U"`
+
+| List mein naam | Command |
+|---|---|
+| drive car=N map=M | `printf '[car]\n\ni=N\n' > "$U/car.cfg"; $T res://tests/drive_test.gd -- M` |
+| menu / screens... / upgrades / settings | `$T res://tests/{menu,screens,tuning,settings}_test.gd` |
+| other players' car / cars that hit each other | `$T res://tests/{ghost,bump}_test.gd` |
+| multiplayer room | `bash tests/net_test.sh` |
+| race map N | `$T res://tests/tracks_test.gd -- N` |
+| light picture / road sweep / sounds / traffic | `$T res://tests/gfx_test.gd`, `road_sweep.gd`, `sound_test.gd`, `traffic_test.gd` |
+| city X / mountain X / desert X / north X | `$T res://tests/{city,mountain,desert,north}_test.gd -- X` |
+| highway flat out, cars ... | `$T res://tests/highway_test.gd -- 13 14` |
+| city traffic / from region to region: X | `$T res://tests/city_traffic_test.gd`, `travel_test.gd -- X` |
+| delivery / weather / guardrails / ground under road | `$T res://tests/{delivery,weather,barrier,ground}_test.gd` |
+| road clear of grass | `$T res://tests/road_clear.gd` |
+| selftest M | `printf '[map]\n\nname="M"\n' > "$U/map.cfg"; flock /tmp/godot.lock godot --headless --fixed-fps 60 --path . -- --selftest` |
+
+`N` = `CARS` ka number (nayi gaariyan 13-20; naam `GAME_TEST.md` mein). Sirf kuch cars: `CARS="13 14" bash tests/run_all.sh` (baqi tests phir bhi chalte hain).
+"Pehle" ke jo 40 test PASS ho chuke, un ke numbers `build/cars/before_3d4f82c.log` mein hain (git mein nahi); nayi cars ke khuli sarak wale `build/cars/open_new_cars.log` mein. CLAUDE.md: `car.gd` badlane par pehle/baad ke numbers user ko dikhane hain.
+
 ## Baad (nayi cars wala code, main)
 
 - [ ] drive car=0 map=circuit
