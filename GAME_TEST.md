@@ -65,7 +65,7 @@ Dono mila kar laptop ke tests abhi nahi chale. Phone par 2026-12-26 02:13 se don
 - Garage ka km/h ab `menu.gd` mein drag ke formula se aata hai, 0.935 wale andaze se nahi.
 - SUVs ki `cab` hull alag hai aur `awd` (TOOFAN bhi `awd`).
 
-**Check ho chuka:** menu, screens, upgrades, sounds, ghost, bump PASS; nayi gaariyan (13-20) khuli sarak par PASS; 20 aur 9 circuit PASS. SHAHEEN (9) khuli sarak, 13-19 circuit (numbers badalne ke baad), highway flat out aur baqi sab **abhi nahi chale**. Phone par user ne abhi raaye nahi di (APK `build/junoon_cars.apk`, 02:08 par lagi, bina script error khuli).
+**Check ho chuka:** menu, screens, upgrades, sounds, ghost, bump PASS; nayi gaariyan (13-20) khuli sarak par PASS; 20 aur 9 circuit PASS. SHAHEEN (9) khuli sarak, 13-19 circuit (numbers badalne ke baad), highway flat out aur baqi sab **abhi nahi chale**. Phone par user ne abhi raaye nahi di (phone par ab `build/junoon_trees_cars.apk` hai: gaariyan aur naye darakht dono).
 
 **Nahi dekha:** SHAHEEN/SULTAN ke cabin mein windscreen ke konon par wahi surakh ho sakta hai jo nayi gaariyon mein tha (`hypercars.py` ka cabin cut `sweep` ko nazarandaz karta hai; theek karne ka tareeqa `luxury_cars.py` ke `bend` mein hai).
 
