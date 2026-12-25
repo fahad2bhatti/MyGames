@@ -545,6 +545,7 @@ func _surface(a: Array, mat: Material, nm: String) -> MeshInstance3D:
 	mi.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	mi.mesh.surface_set_material(0, mat)
 	add_child(mi)
+	Gfx.rest()
 	return mi
 
 # ---------------- Road ----------------
@@ -745,7 +746,7 @@ func _build_road(line: int, top: Material, gravel: Material, rock: Material) -> 
 				_extras(a, from, to)
 			m.append(_surface(a, [top, gravel, rock, _paint][j], names[j] % k))
 			if j < 2:
-				m[j].create_trimesh_collision()
+				Gfx.solid(m[j], a[0], a[3])
 			if j != 2:
 				m[j].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var a := _arrays()
@@ -936,7 +937,7 @@ func _signs() -> void:
 	var up = c.links[1]
 	_sign(c.point(up, 40.0, -10.6), -c.dir_at(up, 40.0), "FALCON PASS\n%.1f km" % ((length - top + up.length) / 1000.0), Vector2(4.2, 1.8), 2.0)
 	var across: Vector3 = _main._guard_point(up.ring, -up.side * 10.4) # over the valley road, for those who come down
-	_sign(across, c.dir_at(up, 0.0), "<< CITY, DESERT\nNORTHERN ROAD >>", Vector2(7.0, 2.2), 1.6)
+	_sign(across, c.dir_at(up, 0.0), "<< LARKHAVEN\nNORTHERN ROAD", Vector2(7.0, 2.2), 1.6)
 	# on the way up: how far to the top, on the right-hand side
 	for d in range(500, int(length - top) - 60, 500):
 		_beside(top + d, -1.0, "TOP\n%.1f km" % (d / 1000.0), Vector2(1.5, 1.1))

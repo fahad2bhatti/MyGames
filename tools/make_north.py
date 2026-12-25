@@ -5,7 +5,8 @@ the edge of the desert, and the land around it all.
     python3 tools/make_north.py [picture.png]        needs numpy (and Pillow for the picture)
 
 Change MOUNTAINS to move things. Writes assets/north_land.bin (ground heights) and scripts/north_data.gd (road, river, places).
-x: across, z: the way north is -z, metres.
+x: across, z: the way north is -z, metres. All of this is worked out round 0, 0 and moved to its place in the world (SHIFT) when it is
+written.
 """
 import math, os, sys
 import numpy as np
@@ -29,6 +30,31 @@ SOUTH = 3600.0             # m of highway from the city to the first valley (it 
 NORTH = 8750.0             # ...and from the last valley to the desert
 SAND = 92.0                # height of the road where the desert begins
 WIDER = 4.0                # m that a highway is wider on each side than the mountain road
+SHIFT = np.array([-105.0, -8000.0])  # x, z: the road then starts straight before the northern gate of the city
+BORDER = -4500.0           # z in the world where this land ends and that of the city begins
+HOME = np.array([          # the city's northern row of ground heights, every 20 m from x = -1500 in the world (_new_land() in scripts/city.gd)
+    279.1, 282.2, 304.3, 300.9, 267.0, 243.6, 241.6, 242.4, 230.5, 208.8, 205.4, 206.9, 197.2, 183.1, 167.6, 165.3, 175.3, 191.1, 227.9, 263.7, 260.7,
+    241.7, 208.3, 172.1, 162.5, 156.2, 145.9, 136.7, 119.1, 108.8, 116.1, 119.6, 131.9, 168.5, 194.9, 210.7, 236.0, 267.6, 299.1, 314.0, 288.8, 257.4,
+    241.7, 224.3, 210.3, 207.4, 222.1, 238.1, 241.4, 220.4, 188.0, 175.1, 185.4, 173.5, 133.6, 97.6, 67.3, 47.3, 55.4, 67.3, 62.6, 57.9, 55.5, 57.7,
+    57.3, 62.0, 82.4, 108.6, 135.9, 166.7, 200.4, 219.4, 243.1, 287.1, 313.6, 326.9, 346.4, 351.3, 348.2, 341.1, 324.3, 312.2, 304.7, 296.3, 273.7,
+    238.9, 222.9, 223.8, 210.5, 210.4, 222.3, 208.3, 171.4, 140.4, 128.2, 121.7, 124.3, 139.9, 161.0, 189.1, 208.7, 206.8, 203.4, 210.7, 225.7, 231.6,
+    231.3, 242.9, 263.9, 271.6, 255.5, 243.0, 244.5, 252.3, 262.5, 255.2, 240.0, 250.9, 261.7, 253.0, 241.4, 234.1, 237.3, 236.8, 217.4, 207.6, 213.6,
+    230.8, 252.4, 268.9, 277.3, 268.5, 291.0, 340.0, 374.8, 377.2, 360.8, 346.2, 338.8, 342.4, 352.0, 357.1, 332.5, 290.6, 263.6, 241.9, 223.8, 219.4,
+    236.6, 265.3, 272.1])
+JOIN = np.array([-85.0, -24982.2])  # x, z in the world: where the way into the desert meets the desert's ring (scripts/desert.gd, AT)...
+JOIN_Y = 14.24             # ...and the height of the ring there
+EDGE = np.array([          # the desert's southern row of ground heights, every 10 m from x = -1210 in the world; it begins where this land ends
+    29.51, 29.35, 29.21, 29.05, 28.86, 28.67, 28.50, 28.43, 28.45, 28.44, 28.41, 28.35, 28.34, 28.35, 28.30, 28.22, 28.15, 28.12, 28.13, 28.14, 28.11,
+    28.00, 27.82, 27.64, 27.54, 27.55, 27.65, 27.70, 27.76, 27.86, 28.03, 28.33, 28.83, 29.62, 30.78, 32.31, 34.13, 36.07, 37.89, 39.34, 40.26, 40.53,
+    40.64, 40.71, 40.76, 40.71, 40.50, 40.14, 39.75, 39.32, 38.80, 38.17, 37.38, 36.39, 35.23, 34.00, 32.79, 31.67, 30.65, 29.76, 29.05, 28.53, 28.17,
+    27.96, 27.79, 27.65, 27.68, 27.85, 28.20, 28.65, 29.22, 29.90, 30.65, 31.38, 32.00, 32.49, 32.95, 33.34, 33.67, 33.96, 34.27, 34.61, 34.90, 35.15,
+    35.39, 35.69, 36.05, 36.39, 36.68, 36.93, 37.15, 37.35, 37.47, 37.53, 37.59, 37.67, 37.78, 37.94, 38.14, 38.34, 38.50, 38.48, 38.19, 37.55, 36.64,
+    35.65, 34.76, 34.03, 33.40, 32.91, 32.74, 32.84, 33.09, 33.36, 33.46, 33.29, 32.73, 31.82, 30.75, 29.74, 28.78, 27.93, 27.28, 26.90, 26.70, 26.55,
+    26.33, 26.10, 25.95, 25.81, 25.68, 25.55, 25.44, 25.40, 25.36, 25.33, 25.31, 25.40, 25.67, 26.12, 26.73, 27.45, 28.32, 29.23, 30.09, 30.90, 31.71,
+    32.46, 33.07, 33.49, 33.83, 34.19, 34.52, 34.72, 34.33, 33.38, 32.13, 30.79, 29.60, 28.63, 27.96, 27.50, 27.29, 27.23, 27.21, 27.14, 27.03, 26.98,
+    27.01, 27.23, 27.49, 27.77, 28.10, 28.53, 29.05, 29.63, 30.21, 30.77, 31.33, 31.82, 32.19, 32.51, 32.85, 33.25, 33.66, 34.06, 34.43, 34.75, 34.95,
+    35.01, 34.91, 34.67, 34.30, 33.86, 33.43, 33.04, 32.72, 32.50, 32.40, 32.36, 32.33, 32.25, 32.19, 32.17, 32.20, 32.25, 32.25, 32.22, 32.19, 32.18,
+    32.20, 32.27, 32.37, 32.46, 32.50, 32.55, 32.68, 32.92, 33.23, 33.58, 33.98, 34.41])
 BAY = 24.0                 # ...and the forecourt of a petrol station, on its side of the road
 STATIONS = [(0, 0.45, -1), (1, 0.16, -1), (1, 0.52, 1), (1, 0.86, -1)]  # highway, share of its length, side (1: left on the way north)
 
@@ -376,9 +402,34 @@ for i, side, tall in FALLS:
     H = H * (1 - m) + want * m
 
 jj, ii = np.mgrid[0:fz, 0:fx]                        # the land falls away to its border, or its edge shows as a sheer wall
-rim = np.clip(np.minimum(np.minimum(ii, fx - 1 - ii), np.minimum(jj, fz - 1 - jj)) * CELL / 280, 0, 1)
+rim = np.clip(np.minimum(np.minimum(ii, fx - 1 - ii), fz - 1 - jj) * CELL / 280, 0, 1)
 H = 16 + (H - 16) * (0.05 + 0.95 * rim * rim * (3 - 2 * rim))
+edge = np.interp(X[0] + SHIFT[0], -1210 + 10 * np.arange(len(EDGE)), EDGE)
+H = edge + (H - edge) * step01(0, 280, Z - Z0)       # in the north down to the desert's
+home = np.interp(X[0] + SHIFT[0], -1500 + 20 * np.arange(len(HOME)), HOME)
+H = home + (H - home) * step01(0, 420, BORDER - SHIFT[1] - Z)       # in the south up to the city's
 H = np.where(d5 < 60, (y[w5] - 0.25) * (1 - t) + H * t, H)
+
+# the way into the desert: from the end of the road over the border to the desert's ring; desert.gd makes its half of the bed the same way
+aim = JOIN - SHIFT
+f = (c[-1] - c[-3]) / np.hypot(*(c[-1] - c[-3]))
+u = np.linspace(0, 1, 400)[:, None]                  # a bend that leaves in the road's direction and runs due north from the border on
+bend = (1 - u) ** 3 * c[-1] + 3 * (1 - u) ** 2 * u * (c[-1] + f * 110) + 3 * (1 - u) * u * u * np.array([aim[0], Z0 + 170]) + u ** 3 * np.array([aim[0], Z0 + 60])
+out, so = resample(np.r_[bend, [aim]], STEP)
+ease = np.cumsum(np.clip(np.minimum(so, so[-1] - so) / 120, 0.02, 1))
+out_y = y[-1] + (JOIN_Y - y[-1]) * (ease - ease[0]) / (ease[-1] - ease[0])
+do, wo = distance(out, X, Z, 130)
+
+
+def bed(h, d, road):                                 # 15 m of it are flat, then it runs out into the land, wider where it stands higher
+    b = np.maximum(20, 2.5 * np.abs(road - h))
+    return h + (road - 0.35 - h) * (1 - step01(15, 15 + b, d))
+
+
+beyond = (Z < c[-1, 1]) & (do < 120)
+H = np.where(beyond, bed(H, do, out_y[wo]), H)
+H[0, 2:-1:2] = (H[0, 1:-2:2] + H[0, 3::2]) / 2       # the desert has a point every 10 m
+print('into the desert: %.0f m, steepest %.1f %%, %.1f m at the border' % (so[-1], np.abs(np.gradient(out_y, STEP)).max() * 100, np.interp(-Z0, -out[:, 1], out_y)))
 
 # ---------------- Check, write ----------------
 grade = np.abs(np.gradient(y, STEP))
@@ -409,8 +460,12 @@ if len(sys.argv) > 1:
 
 print('from the desert end: highway', ways, 'stations', stations)
 assert grade.max() < 0.12 and 1 / curve.max() > 18 and legs > 34, 'too steep, too tight or too close'
-TILE = 40                                            # cells along one side of a drawn square, TILE in north.gd
-spans = [v for j in range(0, fz - 1, TILE) for i in range(0, fx - 1, TILE)
+H = H[:int((BORDER - SHIFT[1] - Z0) / CELL) + 1]      # the city's land begins here
+fz = len(H)
+c, out, LAKE = c + SHIFT, out + SHIFT, (LAKE[0] + SHIFT[0], LAKE[1] + SHIFT[1], *LAKE[2:])
+rivers = [(line + SHIFT, h) for line, h in rivers]
+TILE = 40                                            # cells along one side of a drawn square, TILE in north.gd; the southernmost row laps over the next
+spans = [v for j in [min(j, fz - 1 - TILE) for j in range(0, fz - 1, TILE)] for i in range(0, fx - 1, TILE)
          for v in (H[j:j + TILE + 1, i:i + TILE + 1].min(), H[j:j + TILE + 1, i:i + TILE + 1].max())]
 H.astype('<f4').tofile(os.path.join(HERE, '..', 'assets', 'north_land.bin'))
 
@@ -443,8 +498,11 @@ static func spans() -> PackedFloat32Array:
 # x, z, height of the middle of the road, from south to north
 static func road() -> PackedFloat32Array:
 	return PackedFloat32Array([%s])
+# the same for the way from the end of it to the desert's ring
+static func out() -> PackedFloat32Array:
+	return PackedFloat32Array([%s])
 # the same for each river's water
 static func rivers() -> Array[PackedFloat32Array]:
 	return [%s]
-''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), ', '.join('Vector3(%d, %d, %.1f)' % g for g in FALLS), *LAKE, ', '.join('Vector2i(%d, %d)' % w for w in ways), ', '.join('Vector2i(%d, %d)' % g for g in stations), WIDER, BAY, MOUTH, STEP, -WIDE, Z0, fx, fz, CELL, table(spans),
-       table(np.c_[c, y].ravel()), ',\n\t\t'.join('PackedFloat32Array([%s])' % table(np.c_[l[::4], v[::4]].ravel()) for l, v in rivers)))
+''' % (', '.join('"%s"' % m['name'] for m in MOUNTAINS), ', '.join(map(str, passes)), ', '.join(map(str, feet)), ', '.join('Vector3(%d, %d, %.1f)' % g for g in FALLS), *LAKE, ', '.join('Vector2i(%d, %d)' % w for w in ways), ', '.join('Vector2i(%d, %d)' % g for g in stations), WIDER, BAY, MOUTH, STEP, -WIDE + SHIFT[0], Z0 + SHIFT[1], fx, fz, CELL, table(spans),
+       table(np.c_[c, y].ravel()), table(np.c_[out, out_y].ravel()), ',\n\t\t'.join('PackedFloat32Array([%s])' % table(np.c_[l[::4], v[::4]].ravel()) for l, v in rivers)))

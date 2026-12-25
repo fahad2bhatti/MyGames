@@ -19,13 +19,9 @@ const RECT := Rect2(-300 - 525 - FRONT, -3150 - 750 - FRONT, 1050 + 2 * FRONT, 9
 const TOWN := 9     # where(): in the city (links are 0, 1, ...; -1 = the ring road)
 const LINKS := [    # ring sample, points the highway runs through (heading north), the street end it joins and the way out of town there
 	{ring = 229, via = [Vector2(60, -1000), Vector2(60, -2080)], gate = Vector2(-300 + 75, -3150 + 150 + FRONT), out = Vector2(0, 1), name = "CITY"},
-	# short ones: to the foot of the road over FALCON PASS (its end in tools/make_mountain.py), and two straight ones to the gates of other maps
+	# a short one, to the foot of the road over FALCON PASS (its end in tools/make_mountain.py)
 	{ring = 264, via = [], gate = Vector2(-165, -802), out = Vector2(0.3617, 0.9323), name = "FALCON PASS", half = 5.0, rail = 6.6},
-	{ring = 285, name = "NORTHERN ROAD", map = "north"},
-	{ring = 121, name = "DESERT", map = "desert"},
 ]
-const SPUR := 130.0  # m from the valley road to the end of a road to another map
-const ARCH := 88.0   # ...and to its gate
 const TUNNEL_X := 60.0 # the highway is straight here, on a line of the 20 m terrain grid
 const TUBE := 12.2      # half width of the tunnel
 const LANE := 6.0   # half width where the highway meets the ring, same as the ring
@@ -47,7 +43,6 @@ class Link:
 	var box: Rect2
 	var bore := Vector2(-1e6, -1e6) # z of the tunnel's south and north mouth; the short links have none
 	var name: String
-	var map: String          # the one its gate leads to
 	var half := 0.0          # half width of a short link's asphalt, and its rail; 0: the highway
 	var rail := RAIL
 	var gaps: Array[float] = [] # where the barrier is open for the mountain road's junctions, m along it
@@ -63,7 +58,6 @@ var _rng := RandomNumberGenerator.new()
 var _lamp: OmniLight3D
 var _shutter: MeshInstance3D # of the tunnel to the northern road
 var _shut: CollisionShape3D
-var _bars: Array[Node3D] = [] # across the gates to other maps, away in free drive
 var _map_at := Vector3.INF # where the car was when the streets were last put into map_lines
 var _land: PackedFloat32Array # the ground as drawn (the collider has the tunnel cut out of it)
 
@@ -78,13 +72,10 @@ func plan(m: Node) -> void: # before the terrain is shaped
 		var f: Vector2 = m._tangent(l.ring)
 		var left := Vector2(f.y, -f.x)
 		l.name = d.name
-		l.map = d.get("map", "")
-		l.half = d.get("half", LANE if l.map else 0.0)
+		l.half = d.get("half", 0.0)
 		l.rail = d.get("rail", RAIL)
-		l.side = signf(left.dot(d.gate - p)) if d.has("gate") else -1.0 # north of the valley road
+		l.side = signf(left.dot(d.gate - p))
 		var a := left * l.side
-		if l.map:
-			d = {via = [], gate = p + a * SPUR, out = -a}
 		var c := Curve2D.new()
 		var stops := [[p, a]]
 		for q: Vector2 in d.via:
@@ -254,8 +245,6 @@ func rescue(p: Vector3, facing: Vector2) -> Array:
 		lane = s.spec.lanes[0]
 	else:
 		var s := maxf(w.y, MOUTH)
-		if links[int(w.x)].map:
-			s = minf(s, ARCH - 25.0)
 		c = point(links[int(w.x)], s, 0.0)
 		f = dir_at(links[int(w.x)], s)
 		lane = minf(lane, _wide(links[int(w.x)], s) * 0.5)
@@ -265,9 +254,6 @@ func rescue(p: Vector3, facing: Vector2) -> Array:
 	if f.dot(facing) < 0.0:
 		f = -f
 	return [c + Vector3(-f.y, 0, f.x) * lane, f]
-
-func arrive() -> Array: # out of the tunnel from the northern road, in the right-hand lane
-	return [Vector3(north_mouth().x - 6.5, Y, north_mouth().y + 5.0), Vector2(0, 1)]
 
 func north_mouth() -> Vector2: # middle of the tunnel's mouth, in the row of houses at the northern edge
 	return Vector2(MID.x + Plan.COLS[Plan.NORTH.x], RECT.position.y)
@@ -323,6 +309,8 @@ func shape(hd: PackedFloat32Array, done: PackedByteArray) -> void:
 				var off := maxf(absf(s.y), past)
 				if off < 75.0:
 					h = lerpf(point(l, clampf(s.x, 0.0, l.length), clampf(s.y, -29.0, 29.0)).y - 0.6, h, smoothstep(29.0, 75.0, off))
+		if absf(q.x - north_mouth().x) < 45.0 and q.y < north_mouth().y - 45.0: # over the tunnel to the northern road
+			h = maxf(h, Y + 10.0)
 		if h != hd[k]:
 			hd[k] = minf(h, hd[k]) if done[k] else h
 			done[k] = 1
@@ -331,12 +319,17 @@ func shape(hd: PackedFloat32Array, done: PackedByteArray) -> void:
 # The two cells over each tunnel mouth would hang across the road: they are not drawn, _portal() closes the gap. The city
 # covers its own ground, and its canal lies lower.
 func hole(c: Vector3) -> bool:
-	if RECT.grow(-14.0).has_point(Vector2(c.x, c.z)) or _main.mountain.covers(c): # drawn there
+	if RECT.grow(-14.0).has_point(Vector2(c.x, c.z)) or _main.mountain.covers(c) or _north_gap().has_point(Vector2(c.x, c.z)): # drawn there
 		return true
 	for l in links:
 		if absf(c.x - TUNNEL_X) < 20.0 and ((c.z < l.bore.x and c.z > l.bore.x - 20.0) or (c.z > l.bore.y and c.z < l.bore.y + 20.0)):
 			return true
 	return false
+
+# The two cells where the hill over the tunnel to the northern road begins: from street level they rise through the tube.
+func _north_gap() -> Rect2:
+	var at: Vector2 = _main.GRID_AT
+	return Rect2(((north_mouth() + Vector2(0, -39.0) - at) / 20.0).floor() * 20.0 + at, Vector2(40, 20))
 
 # For the collider only: a trench where the tunnel runs. Nobody can drive on the mountain above it.
 func open_tunnel(hd: PackedFloat32Array) -> void:
@@ -347,6 +340,9 @@ func open_tunnel(hd: PackedFloat32Array) -> void:
 			var g: Vector2 = (Vector2(TUNNEL_X + x, z) - _main.GRID_AT) / 20.0
 			hd[int(g.y) * 151 + int(g.x)] = height(l, along(l, Vector2(TUNNEL_X, z)).x) - 0.6
 		z -= 20.0
+	for r in int((north_mouth().y - 25.0 - _main.GRID_AT.y) / 20.0) + 1: # the one to the northern road goes on to the edge of this land
+		for x: float in [-260.0, -240.0, -220.0, -200.0]:
+			hd[r * 151 + int((x - _main.GRID_AT.x) / 20.0)] = Y - 0.6
 
 # Draws the new land, in three strips so that the ones out of sight cost nothing.
 func draw_land(world: Node, mat: Material) -> void:
@@ -489,10 +485,8 @@ func build(asphalt: Material, gravel: Material, grass: Material) -> void:
 			n.visibility_range_end = 2300.0 # from the valley the mountains hide the city
 	for k in links.size():
 		_link_road(k, asphalt, gravel)
-		if links[k].map:
-			_map_gate(links[k])
 	_tunnel(0, grass)
-	_north_gate()
+	_north_gate(grass)
 	_forest()
 
 func traffic() -> CityTraffic: # only for drives started from the menu, like the traffic of the valley road
@@ -687,62 +681,19 @@ func _link_road(k: int, asphalt: Material, gravel: Material) -> void:
 	_box(pole, Rect2(to.x + 0.1, to.y - 0.1, 0.2, 0.2), Y, Y + 6.5)
 	_mesh(pole, _colour(Color(0.35, 0.37, 0.38)), "Sign post", true)
 
-# Over the highway's last bit before the valley road: which way to which map.
+# Over the highway's last bit before the valley road: which way to go.
 func _directions(l: Link) -> void:
 	var s := 78.0
 	var f := dir_at(l, s)
 	var steel := _colour(Color(0.35, 0.37, 0.38))
-	for b: Array in [[5.6, 8.9, "FALCON PASS >>"], [5.6, 7.1, "NORTHERN ROAD >>"], [-5.6, 8.9, "<< DESERT"], [-5.6, 7.1, "<< VALLEY ROAD"]]: # + is on the right for those who come down
-		_board(point(l, s, b[0]) + Vector3.UP * b[1], f, b[2], Vector2(9.6, 1.6), Color(0.05, 0.28, 0.16) if b[2] != "<< DESERT" else Color(0.45, 0.24, 0.05), Color(1, 0.95, 0.8))
+	for b: Array in [[5.6, "FALCON PASS >>"], [-5.6, "<< VALLEY ROAD"]]: # + is on the right for those who come down
+		_board(point(l, s, b[0]) + Vector3.UP * 8.9, f, b[1], Vector2(9.6, 1.6), Color(0.05, 0.28, 0.16), Color(1, 0.95, 0.8))
 	var posts := _st()
 	for o: float in [-12.0, 12.0]:
 		var p := point(l, s, o)
 		_box(posts, Rect2(p.x - 0.2, p.z - 0.2, 0.4, 0.4), p.y - 1.5, p.y + 9.9)
 	_mesh(posts, steel, "Sign posts", true)
 	_board(point(l, s - 0.3, 0.0) + Vector3.UP * 8.0, f, "", Vector2(24.2, 0.35), Color(0.35, 0.37, 0.38), Color.WHITE)
-
-# The gate to another map: free drive goes on there a few metres behind it, in the other modes it is barred.
-func _map_gate(l: Link) -> void:
-	var sand := l.map == "desert"
-	var f := dir_at(l, ARCH)
-	var basis_ := Basis(Vector3(f.y, 0, -f.x), Vector3.UP, Vector3(-f.x, 0, -f.y)) # z towards the valley
-	var at := Transform3D(basis_, point(l, ARCH, 0.0))
-	var stone := _colour(Color(0.72, 0.50, 0.28) if sand else Color(0.46, 0.45, 0.43))
-	for b: Array in [[Vector3(-9.6, 3.6, 0), Vector3(2.6, 10.4, 2.6)], [Vector3(9.6, 3.6, 0), Vector3(2.6, 10.4, 2.6)], [Vector3(0, 7.9, 0), Vector3(16.6, 2.6, 1.6)],
-			[Vector3(-9.6, 9.1, 0), Vector3(3.2, 0.6, 3.2)], [Vector3(9.6, 9.1, 0), Vector3(3.2, 0.6, 3.2)], [Vector3(0, 9.4, 0), Vector3(16.0, 0.4, 2.0)]]:
-		_part(at * Transform3D(Basis.IDENTITY, b[0]), b[1], stone)
-	_board(at * Vector3(0, 7.9, 0.95), Vector2(-f.x, -f.y), l.name, Vector2(13.0, 1.9), Color(0.45, 0.24, 0.05) if sand else Color(0.05, 0.28, 0.16), Color(1, 0.95, 0.8))
-	var bar := Node3D.new()
-	add_child(bar)
-	for k in 8:
-		for h: float in [0.6, 1.1]:
-			var red := k % 2 == int(h > 0.8)
-			bar.add_child(_part(at * Transform3D(Basis.IDENTITY, Vector3(-7.0 + k * 2.0, h, 0)), Vector3(2.0, 0.3, 0.12), _colour(Color(0.72, 0.06, 0.04) if red else Color(0.85, 0.85, 0.82)), false))
-	_bars.append(bar)
-	bar.add_child(_wall(at, 1.0))
-	add_child(_wall(Transform3D(basis_, point(l, l.length - 2.0, 0.0)), 1.0)) # where the road ends
-
-func _part(at: Transform3D, size: Vector3, mat: Material, own := true) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = BoxMesh.new()
-	mi.mesh.size = size
-	mi.material_override = mat
-	mi.transform = at
-	mi.visibility_range_end = 900.0
-	if own:
-		add_child(mi)
-	return mi
-
-func _wall(at: Transform3D, thick: float) -> StaticBody3D:
-	var body := StaticBody3D.new()
-	body.name = "solid"
-	body.add_to_group(&"solid")
-	var cs := CollisionShape3D.new()
-	cs.shape = BoxShape3D.new()
-	cs.shape.size = Vector3(17.0, 7.0, thick)
-	body.add_child(cs)
-	body.transform = at * Transform3D(Basis.IDENTITY, Vector3(0, 3.0, 0))
-	return body
 
 # ---------------- Tunnel ----------------
 func _tunnel(k: int, grass: Material) -> void:
@@ -789,11 +740,11 @@ func _tunnel(k: int, grass: Material) -> void:
 	_portal(l, l.bore.y, b, -1.0, grass)
 
 # One real light goes along with the car in the tunnel and swells at every lamp: a light for each would be too much for a phone.
-# The way out to the northern road: a tunnel mouth between two houses. Free drive goes on into the other map a few metres
-# inside; for everything else (story, deliveries, races) its shutter is down.
-func _north_gate() -> void:
+# The way out to the northern road: a tunnel mouth between two houses; borders.gd has the tunnel behind it. Only free drive
+# goes that way: for everything else (story, deliveries, races) its shutter is down.
+func _north_gate(grass: Material) -> void:
 	var m := north_mouth()
-	var deep := 26.0
+	var deep := 27.1 # to where borders.gd's tube begins, its point 9; less leaves a ring of sky
 	var tube := _st()
 	var face := _st()
 	var lamps := _st()
@@ -806,12 +757,27 @@ func _north_gate() -> void:
 			_quad(lamps, at.call(o * 5.5 - 0.3, 6.3, z), at.call(o * 5.5 + 0.3, 6.3, z), at.call(o * 5.5 + 0.3, 6.3, z + 4.0), at.call(o * 5.5 - 0.3, 6.3, z + 4.0), Vector3.DOWN)
 	tube.set_color(Color(0.30, 0.30, 0.31))
 	_quad(tube, at.call(-11.0, 6.4, 0), at.call(11.0, 6.4, 0), at.call(11.0, 6.4, deep), at.call(-11.0, 6.4, deep), Vector3.DOWN)
-	tube.set_color(Color(0.012, 0.013, 0.015)) # the road goes on into the dark
-	_quad(tube, at.call(-11.0, 0, deep), at.call(11.0, 0, deep), at.call(11.0, 6.4, deep), at.call(-11.0, 6.4, deep), Vector3(0, 0, 1))
 	tube.set_color(Color(0.09, 0.09, 0.095))
 	_quad(tube, at.call(-11.0, 0, 0), at.call(11.0, 0, 0), at.call(11.0, 0, deep), at.call(-11.0, 0, deep), Vector3.UP)
 	_box(face, Rect2(m.x - 11.6, m.y - 1.0, 23.2, 1.3), Y + 6.0, Y + 11.5)
 	_box(face, Rect2(m.x - 12.0, m.y - 1.2, 24.0, 1.7), Y + 11.5, Y + 12.2)
+	# over hole()'s gap: a lid from the hill down to just above the tube, and concrete under it where the tube is not
+	var gap := _north_gap()
+	var near := gap.end.y
+	var eave := Y + 7.4
+	var far_w := Vector3(gap.position.x, _ground(_land, gap.position), gap.position.y)
+	var far_e := Vector3(gap.end.x, _ground(_land, Vector2(gap.end.x, gap.position.y)), gap.position.y)
+	var slope := (far_e - far_w).cross(Vector3(0, eave - far_w.y, gap.size.y)).normalized()
+	var hill := _st()
+	hill.set_color(Color(0.26, 0.41, 0.19))
+	_quad(hill, far_w, far_e, Vector3(gap.end.x, eave, near), Vector3(gap.position.x, eave, near), slope * signf(slope.y))
+	_flat(hill, Vector2(m.x - 12.0, near), Vector2(m.x + 12.0, m.y - 1.0), eave)
+	_quad(face, Vector3(gap.position.x, Y + 6.9, near), Vector3(gap.end.x, Y + 6.9, near), Vector3(gap.end.x, eave, near), Vector3(gap.position.x, eave, near), Vector3(0, 0, 1))
+	for far: Vector3 in [far_w, far_e]:
+		var o := signf(far.x - m.x)
+		_quad(face, Vector3(m.x + o * 11.2, Y - 0.6, near), Vector3(far.x, Y - 0.6, near), Vector3(far.x, Y + 6.9, near), Vector3(m.x + o * 11.2, Y + 6.9, near), Vector3(0, 0, 1))
+		_quad(hill, Vector3(far.x, Y - 0.6, near), Vector3(far.x, eave, near), far, far, Vector3(o, 0, 0))
+	_mesh(hill, grass, "North portal slope")
 	var tm := _colour(Color.WHITE, 0.8)
 	tm.vertex_color_use_as_albedo = true
 	tm.emission_enabled = true
@@ -844,15 +810,6 @@ func _process(_delta: float) -> void:
 	if _shutter.visible == _main.roam:
 		_shutter.visible = not _main.roam
 		_shut.set_deferred("disabled", _main.roam)
-	for bar in _bars:
-		if bar.visible == _main.roam:
-			bar.visible = not _main.roam
-			(bar.get_child(-1).get_child(0) as CollisionShape3D).set_deferred("disabled", _main.roam)
-	var w := where(p)
-	if _main.roam and w.x > 0.0 and w.x < TOWN and links[int(w.x)].map and w.y > ARCH + 6.0:
-		_main.travel(links[int(w.x)].map, links[int(w.x)].name)
-	if _main.roam and p.z < north_mouth().y - 5.0 and absf(p.x - north_mouth().x) < 12.0 and p.z > north_mouth().y - 30.0:
-		_main.travel("north", "NORTHERN ROAD")
 	if _map_at.distance_to(p) > 10.0:
 		_map_at = p
 		_map_streets(Vector2(p.x, p.z) - MID)

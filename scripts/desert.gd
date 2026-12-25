@@ -1,7 +1,8 @@
 extends Node3D
-# The desert: a map of its own (FREE DRIVE > DESERT). One closed road of 7 km past a race camp, dunes, a red canyon, a dry
+# The desert, the last region of the world. One closed road of 7 km past a race camp, dunes, a red canyon, a dry
 # salt lake and an oasis; the sand beside it can be driven on. models/desert.py makes the land, the models and the list of
-# what stands where; this file gives them materials, colliders and light.
+# what stands where; this file gives them materials, colliders and light. All of that is laid out round 0, 0: this node
+# stands at AT, so what is inside it (and in its scripts) has the numbers of models/desert.py, and main.gd's road the world's.
 # The phone's renderer has no glow, occlusion, subsurface light or volumetric fog that it could afford, so: occlusion is
 # baked into the vertex colours, dust is worked out in the rock's shader, the flag uses BACKLIGHT, hot metal gets a glow
 # quad, and the oasis mirrors a flattened copy of its palms and rocks. GFX LOW shows the vertex colours alone.
@@ -11,6 +12,12 @@ const Data := preload("res://scripts/desert_data.gd")
 const Town := preload("res://scripts/desert_town.gd")
 const Folk := preload("res://scripts/desert_folk.gd")
 const Props := preload("res://scripts/desert_props.gd")
+const AT := Vector3(-30, 0, -25860) # its middle in the world; its ground points then meet those of the northern road
+const Out := preload("res://scripts/north_data.gd")
+const WAY := Vector2(-55, 884) # the road from the north runs along this x, from the edge of the land to this z at the ring
+const AIR := {fog_density = 0.00055, fog_sky_affect = 0.05, ambient_light_energy = 1.1,
+	ambient_light_sky_contribution = 0.55} # the rest comes back from the sand, in the haze's colour (light())
+const DUST := [Color(0.70, 0.36, 0.16), Color(0.70, 0.38, 0.19)] # behind the car, off a rail
 const HALF := 1500.0   # half width of the land
 const EDGE := 1420.0   # beyond this the car is lost
 const CELL := 10.0
@@ -374,7 +381,7 @@ void fragment() {
 }
 """
 # Banks of dust along the canyon's foot: soft sheets that turn to the camera and thin out before it reaches them.
-const DUST := HEAD + "render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never;" + COMMON + """
+const DUST_BANK := HEAD + "render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never;" + COMMON + """
 varying float seen;
 void vertex() {
 	vec3 mid = MODEL_MATRIX[3].xyz;
@@ -398,7 +405,9 @@ const HORIZON := HEAD + "render_mode unshaded, fog_disabled, cull_disabled;" + C
 uniform vec3 haze : source_color = vec3(0.8, 0.62, 0.45);
 uniform float dim = 1.0;
 uniform float mist = 0.0;
+uniform float cut = 1e9; // z in the world: the northern road's own land stands behind it
 void fragment() {
+	if (wp.z > cut) discard;
 	vec3 n = normalize(wn);
 	float lit = 0.45 + 0.75 * max(dot(n, normalize(sun_dir)), 0.0);
 	float band = texture(mask, vec2(wp.y * 0.012, 0.61)).g;
@@ -429,9 +438,10 @@ void fragment() {
 # ---------------- Building ----------------
 func build(main: Node) -> void:
 	_main = main
+	position = AT
 	var l := Data.line()
 	for i in l.size() / 4:
-		main._trk.append(Vector2(l[4 * i], l[4 * i + 1]))
+		main._trk.append(Vector2(l[4 * i] + AT.x, l[4 * i + 1] + AT.z))
 		main._trk_y.append(l[4 * i + 2])
 		_rail.append(l[4 * i + 3])
 	land = (load("res://assets/desert.glb") as PackedScene).instantiate()
@@ -470,11 +480,13 @@ func build(main: Node) -> void:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # flat on the ground
 			if nm.begins_with("Canyon"):
 				mi.get_child(0).add_to_group(&"rail") # reached from outside only: _rail holds the car on the road
+	var before := _hd.duplicate()
+	_way()
 	_ground_collider()
 	props = Props.new()
 	add_child(props)
 	props.start(main)
-	_place_all()
+	_place_all(before)
 	_oasis()
 	_dust_banks()
 	town = Town.new()
@@ -507,8 +519,8 @@ func _own(code: String, params := {}) -> ShaderMaterial: # also on GFX LOW
 		m.set_shader_parameter(t + "_tex", load("res://assets/desert_%s.png" % t))
 	m.set_shader_parameter("mask", load("res://assets/desert_mask.png"))
 	m.set_shader_parameter("water_y", Data.WATER)
-	m.set_shader_parameter("pond", Vector4(Data.POND.position.x, Data.POND.position.y, Data.POND.end.x, Data.POND.end.y))
-	m.set_shader_parameter("canyon", CANYON)
+	m.set_shader_parameter("pond", Vector4(Data.POND.position.x + AT.x, Data.POND.position.y + AT.z, Data.POND.end.x + AT.x, Data.POND.end.y + AT.z))
+	m.set_shader_parameter("canyon", CANYON + Vector3(AT.x, AT.z, 0))
 	m.set_shader_parameter("cliffs", Data.CLIFFS)
 	for k in params:
 		m.set_shader_parameter(k, params[k])
@@ -540,14 +552,57 @@ func _ground_collider() -> void:
 	body.add_child(cs)
 	add_child(body)
 
-func _place_all() -> void:
+# The bed of the road from the north: the same sums as in tools/make_north.py, bed().
+func _way() -> void:
+	var o := Out.out()
+	var n := o.size() / 3
+	var on_way := func(z: float) -> float: # the road's height there
+		var k := clampf((o[3 * n - 2] - AT.z - z) / -3.0, 0.0, n - 1.001)
+		return lerpf(o[3 * (n - 1 - int(k)) + 2], o[3 * (n - 2 - int(k)) + 2], fposmod(k, 1.0))
+	for r in range(ceili((WAY.y + HALF) / CELL), N):
+		var road: float = on_way.call(r * CELL - HALF) - 0.35 - 0.4 * smoothstep(50.0, 10.0, r * CELL - HALF - WAY.y)
+		for c in range(int((WAY.x - 130.0 + HALF) / CELL), int((WAY.x + 130.0 + HALF) / CELL) + 1):
+			var h := _hd[r * N + c]
+			_hd[r * N + c] = lerpf(road, h, smoothstep(15.0, 15.0 + maxf(20.0, 2.5 * absf(road + 0.35 - h)), absf(c * CELL - HALF - WAY.x)))
+	var area := AABB(Vector3(WAY.x - 140.0, -100, WAY.y - 10.0), Vector3(280, 500, 700))
+	for mi: MeshInstance3D in land.find_children("Ground*", "MeshInstance3D", true, false):
+		if not area.intersects(mi.transform * mi.mesh.get_aabb()):
+			continue
+		var arr := mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var nrm: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		for i in v.size():
+			var c := roundi((v[i].x + HALF) / CELL)
+			var r := roundi((v[i].z + HALF) / CELL)
+			if area.has_point(v[i]) and c > 0 and c < N - 1:
+				v[i].y = _hd[r * N + c]
+				var up := maxi(r - 1, 0)
+				var down := mini(r + 1, N - 1)
+				nrm[i] = Vector3(_hd[r * N + c - 1] - _hd[r * N + c + 1], 2.0 * CELL, (_hd[up * N + c] - _hd[down * N + c]) * 2.0 / (down - up)).normalized()
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nrm
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(0, mi.mesh.surface_get_material(0))
+		mi.mesh = mesh
+
+func _place_all(before: PackedFloat32Array) -> void: # before: the ground without the road from the north
 	var places := Data.props()
+	var after := _hd
 	var spots := {}
 	for kind: String in places:
 		var at: Array[Transform3D] = []
 		var a: PackedFloat32Array = places[kind]
 		for i in a.size() / 5:
-			at.append(Transform3D(Basis(Vector3.UP, a[5 * i + 3]).scaled(Vector3.ONE * a[5 * i + 4]), Vector3(a[5 * i], a[5 * i + 1], a[5 * i + 2])))
+			var p := Vector3(a[5 * i], a[5 * i + 1], a[5 * i + 2])
+			if p.z > WAY.y - 10.0 and absf(p.x - WAY.x) < 130.0:
+				if absf(p.x - WAY.x) < 14.0: # it would stand on the road
+					continue
+				p.y += ground(p + AT)
+				_hd = before
+				p.y -= ground(p + AT)
+				_hd = after
+			at.append(Transform3D(Basis(Vector3.UP, a[5 * i + 3]).scaled(Vector3.ONE * a[5 * i + 4]), p))
 		spots[kind] = at
 		if kind.begins_with("Wreck"):
 			_wrecks(int(kind.right(1)), at)
@@ -609,6 +664,7 @@ func _block(shape: Shape3D, at: Transform3D) -> void:
 	cs.shape = shape
 	cs.transform = at
 	_solid.add_child(cs)
+	Gfx.rest()
 
 # One MultiMesh per square of the map, so that what is behind the camera or far away costs nothing.
 func _spread(mesh: Mesh, mat: Material, at: Array[Transform3D], from: float, to: float, square: float, lot: Array[Props.Thing] = []) -> void:
@@ -623,7 +679,7 @@ func _spread(mesh: Mesh, mat: Material, at: Array[Transform3D], from: float, to:
 		cells[c].append(t)
 		who[c].append(i)
 	for c in cells:
-		var mm: MultiMeshInstance3D = _main._mm(mesh, cells[c], false)
+		var mm := _mm(mesh, cells[c])
 		mm.material_override = mat
 		for i in who[c].size():
 			var draw := [mm.multimesh, i, cells[c][i]]
@@ -635,6 +691,11 @@ func _spread(mesh: Mesh, mat: Material, at: Array[Transform3D], from: float, to:
 		mm.visibility_range_end = to
 		if mesh.get_aabb().size.y < 1.0 or from > 0.0:
 			mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _mm(mesh: Mesh, at: Array[Transform3D]) -> MultiMeshInstance3D: # main's, but at home in this node
+	var mm: MultiMeshInstance3D = _main._mm(mesh, at, false)
+	mm.reparent(self, false)
+	return mm
 
 func _gate(t: Transform3D) -> void:
 	for x in [-9.6, 9.6]:
@@ -741,7 +802,7 @@ func _oasis() -> void:
 				near.append(Transform3D(Basis(Vector3.UP, a[5 * i + 3]).scaled(Vector3.ONE * a[5 * i + 4]), Vector3(a[5 * i], a[5 * i + 1], a[5 * i + 2])))
 		if near.is_empty():
 			continue
-		var mm: MultiMeshInstance3D = _main._mm(_lib[kind], near, false)
+		var mm := _mm(_lib[kind], near)
 		mm.material_override = mirror
 		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mm.custom_aabb = AABB(Vector3(r.position.x, Data.WATER - 1.0, r.position.y), Vector3(r.size.x, 2.0, r.size.y))
@@ -756,26 +817,20 @@ func _dust_banks() -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(46, 15)
 	q.center_offset = Vector3(0, 6.0, 0)
-	var mm: MultiMeshInstance3D = _main._mm(q, at, false)
-	mm.material_override = _own(DUST)
+	var mm := _mm(q, at)
+	mm.material_override = _own(DUST_BANK)
 	mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mm.visible = Gfx.high()
 
 func _main_point(i: int, off: float) -> Vector3:
 	var f: Vector2 = _main._tangent(i)
-	return Vector3(_main._trk[i].x + f.y * off, _main._trk_y[i], _main._trk[i].y - f.x * off)
+	return Vector3(_main._trk[i].x + f.y * off, _main._trk_y[i], _main._trk[i].y - f.x * off) - AT
 
 # ---------------- Light ----------------
 func dress() -> void: # after the sky, the car and its dust are there
-	_main._day = 2.05 # the drive starts in a low afternoon sun: long shadows and bright rims
-	_main._env.fog_density = 0.00055
-	_main._env.fog_sky_affect = 0.05
-	_main._env.ambient_light_sky_contribution = 0.55 # the rest comes back from the sand, in the haze's colour (_process)
-	_main._env.ambient_light_energy = 1.1
-	_main.dust.color = Color(0.70, 0.36, 0.16)
-	_main.impact_dust.color = Color(0.70, 0.38, 0.19)
 	for w in _main.car.rear_wheels:
 		var p: CPUParticles3D = _main._puffs(32, 0.7, 0.75, 3.4, 0.2)
+		p.reparent(self, false)
 		p.color = Color(0.58, 0.27, 0.11)
 		p.spread = 13.0
 		p.emission_sphere_radius = 0.14
@@ -789,7 +844,7 @@ func dress() -> void: # after the sky, the car and its dust are there
 	var at: Array[Transform3D] = []
 	for i in 500:
 		at.append(Transform3D(Basis.IDENTITY, Vector3(rng.randf() * 30.0, rng.randf() * 9.0, rng.randf() * 30.0)))
-	var mm: MultiMeshInstance3D = _main._mm(q, at, false)
+	var mm := _mm(q, at)
 	mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mm.custom_aabb = AABB(Vector3.ONE * -5000.0, Vector3.ONE * 10000.0) # the shader moves it to the camera
 	mm.visible = false
@@ -800,19 +855,23 @@ func _process(delta: float) -> void: # after main.gd's day cycle, before weather
 		return
 	_throw_sand()
 	var env: Environment = _main._env
-	var light: DirectionalLight3D = _main._sun
-	var clear: bool = _main.weather.mode == "CLEAR"
-	if clear:
+	if _main.weather.mode == "CLEAR":
 		var k := 0.5 - 0.5 * cos(_main._day)
 		env.fog_light_color = (HAZE[0] as Color).lerp(HAZE[1], k * k)
+	light(delta)
+	for p: CPUParticles3D in _plumes + [_main.dust, _main.impact_dust]: # unshaded: would glow at night
+		p.mesh.material.albedo_color = Color.WHITE.darkened(0.85 * _night * _night)
+	env.ambient_light_color = env.fog_light_color
+
+func light(delta: float) -> void: # of the hour and the weather; regions.gd asks for it while the car looks in from the northern road
+	var env: Environment = _main._env
+	var light: DirectionalLight3D = _main._sun
+	var clear: bool = _main.weather._look.is_empty()
 	var storm := 1.0 if _main.weather.mode == "STORM" else 0.0
 	_storm = move_toward(_storm, storm, delta)
 	_night = move_toward(_night, {NIGHT = 1.0, STORM = 0.45}.get(_main.weather.mode, 0.0), delta * 2.0)
-	for p: CPUParticles3D in _plumes + [_main.dust, _main.impact_dust]: # unshaded: would glow at night
-		p.mesh.material.albedo_color = Color.WHITE.darkened(0.85 * _night * _night)
 	var grains: MultiMeshInstance3D = get_meta(&"grains")
 	grains.visible = storm > 0.0
-	env.ambient_light_color = env.fog_light_color
 	var haze := env.fog_light_color.srgb_to_linear()
 	var glow := light.light_color.srgb_to_linear() * light.light_energy
 	for m in _lit:
@@ -847,7 +906,7 @@ func _physics_process(delta: float) -> void:
 	if _main.car:
 		props.hop(folk, delta)
 	_scan = (_scan + 1) % 12
-	if _scan or _main.car == null:
+	if _scan or _main.car == null or _main.own != self:
 		return
 	var q := Vector2(_main.car.global_position.x, _main.car.global_position.z)
 	var best := INF
@@ -858,7 +917,8 @@ func _physics_process(delta: float) -> void:
 			_main._hint = i
 
 # ---------------- Questions main.gd asks ----------------
-func ground(p: Vector3) -> float: # height of the land under p
+func ground(p: Vector3) -> float: # height of the land under p, a place in the world like in all of these
+	p -= AT
 	var u := clampf((p.x + HALF) / CELL, 0.0, N - 1.001)
 	var v := clampf((p.z + HALF) / CELL, 0.0, N - 1.001)
 	var k := int(v) * N + int(u)
@@ -869,6 +929,7 @@ func ground(p: Vector3) -> float: # height of the land under p
 	return _hd[k + N + 1] + (_hd[k + N] - _hd[k + N + 1]) * (1.0 - f) + (_hd[k + 1] - _hd[k + N + 1]) * (1.0 - g)
 
 func lost(p: Vector3) -> bool: # out of the map, or in deep water
+	p -= AT
 	return maxf(absf(p.x), absf(p.z)) > EDGE or (p.y < Data.WATER - 0.9 and Data.POND.has_point(Vector2(p.x, p.z)))
 
 func guard(p: Vector3) -> Array: # car.gd: [left, m from the centreline, m to the rail]. Only the canyon has one.

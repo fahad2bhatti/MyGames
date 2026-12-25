@@ -21,6 +21,9 @@ const ROAD_GAP := Rect2(-777, 268, 59, 71.1)          # no water here: past the 
 static var _detail: ImageTexture
 static var _bump: ImageTexture
 static var _shaders := {}
+static var _rested := 0 # ms
+static var ending: Semaphore # the game quits: the thread stops at its next rest(), see regions.gd
+static var stopped := false
 
 static func _read(key: String, default: Variant) -> Variant:
 	var c := ConfigFile.new()
@@ -82,6 +85,38 @@ static func apply(main: Node) -> void:
 		Engine.max_fps = 30
 	elif Engine.max_fps == 30:
 		Engine.max_fps = 0
+
+# For what makes models and shapes. A region that regions.gd builds during the drive is made on a thread, but the graphics chip and
+# the physics take everything from the main thread, and that goes on until nothing more comes: after a few ms of work the thread
+# waits for the next frame.
+static func rest(work := 5) -> void:
+	if OS.get_thread_caller_id() == OS.get_main_thread_id():
+		return
+	if ending:
+		stopped = true
+		ending.wait() # for good
+	if Time.get_ticks_msec() - _rested < work:
+		return
+	var frame := Engine.get_process_frames()
+	for ms in 100:
+		if Engine.get_process_frames() != frame:
+			break
+		OS.delay_msec(1)
+	_rested = Time.get_ticks_msec()
+
+# create_trimesh_collision() for a mesh whose points are still at hand: that one asks the graphics chip for them, and the frame waits.
+static func solid(mi: MeshInstance3D, points: PackedVector3Array, index: PackedInt32Array) -> void:
+	var faces := PackedVector3Array()
+	faces.resize(index.size())
+	for i in index.size():
+		faces[i] = points[index[i]]
+	var cs := CollisionShape3D.new()
+	cs.shape = ConcavePolygonShape3D.new()
+	cs.shape.set_faces(faces)
+	var body := StaticBody3D.new()
+	body.name = mi.name + "_col"
+	body.add_child(cs)
+	mi.add_child(body)
 
 # ---------------- Generated textures ----------------
 # One RGB texture holds three tileable noises: R broad blotches, G fine grain, B cells (pebbles, cracks).

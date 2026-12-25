@@ -18,7 +18,7 @@ func build(desert: Node3D, main: Node) -> void:
 		var flat := PackedVector2Array()
 		for i in a.size() / 3:
 			line.append(Vector3(a[3 * i], a[3 * i + 1], a[3 * i + 2]))
-			flat.append(Vector2(a[3 * i], a[3 * i + 2]))
+			flat.append(Vector2(a[3 * i] + desert.AT.x, a[3 * i + 2] + desert.AT.z))
 		_lines.append(line)
 		map_lines.append(flat)
 	var walls := StaticBody3D.new()
@@ -44,8 +44,9 @@ func build(desert: Node3D, main: Node) -> void:
 		l.visibility_range_end = 160.0 * maxf(s[3], 0.5)
 		l.transform = Transform3D(Basis(Vector3.UP, s[2]), s[1])
 		add_child(l)
+		main.Gfx.rest(0) # its letters are drawn on the main thread
 	_park(desert, main)
-	_glow(main)
+	_glow(desert, main)
 
 func _box(body: StaticBody3D, size: Vector3, at: Transform3D) -> void:
 	var cs := CollisionShape3D.new()
@@ -64,14 +65,14 @@ func _park(desert: Node3D, main: Node) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = maker._model(p[0], p[1])
 		mi.transform = Transform3D(Basis(Vector3.UP, p[4]), Vector3(p[2], 0, p[3]))
-		mi.position.y = desert.ground(mi.position) + 0.07
+		mi.position.y = desert.ground(mi.position + desert.AT) + 0.07
 		mi.visibility_range_end = 320.0
 		add_child(mi)
 		var box := mi.mesh.get_aabb()
 		_box(body, box.size, mi.transform * Transform3D(Basis.IDENTITY, box.get_center()))
 	maker.free()
 
-func _glow(main: Node) -> void: # quads, because full-screen glow crashed the phone's graphics chip (see main.gd)
+func _glow(desert: Node3D, main: Node) -> void: # quads, because full-screen glow crashed the phone's graphics chip (see main.gd)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -87,7 +88,7 @@ func _glow(main: Node) -> void: # quads, because full-screen glow crashed the ph
 	var l := Data.lamps()
 	for i in range(0, l.size(), 3):
 		at.append(Transform3D(Basis.IDENTITY, Vector3(l[i], l[i + 1], l[i + 2])))
-	var mm: MultiMeshInstance3D = main._mm(q, at, false)
+	var mm: MultiMeshInstance3D = desert._mm(q, at)
 	mm.name = "TownGlow"
 	mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mm.visible = false
@@ -100,12 +101,13 @@ func set_headlights(on: bool) -> void: # called by weather.gd
 # ---------------- Questions main.gd asks ----------------
 func _find(p: Vector3) -> Array: # [m to the middle of the nearest street, the point on it, its direction]
 	var best := [INF, Vector3.ZERO, Vector3.FORWARD]
+	p -= get_parent().AT
 	for l in _lines:
 		for i in l.size() - 1:
 			var c := Geometry3D.get_closest_point_to_segment(p, l[i], l[i + 1])
 			var d := Vector2(c.x - p.x, c.z - p.z).length()
 			if d < best[0]:
-				best = [d, c, (l[i + 1] - l[i]).normalized()]
+				best = [d, c + get_parent().AT, (l[i + 1] - l[i]).normalized()]
 	return best
 
 func near(p: Vector3) -> bool: # is a street of the town closer than the ring road?

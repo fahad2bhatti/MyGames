@@ -161,10 +161,15 @@ var _paint: ShaderMaterial
 func _ready() -> void:
 	_main = get_parent()._main
 	_car = _main.car
-	_signals = get_parent()._props.signals
+	if vehicles.is_empty():
+		prepare()
 	_car.collision_layer |= 4
 	_car.collision_mask |= LAYER
 	add_to_group(&"headlights")
+
+func prepare() -> void:
+	_main = get_parent()._main
+	_signals = get_parent()._props.signals
 	_make_lanes()
 	var count := {}
 	for i in MANY if Kit.Gfx.high() else MANY_LOW:

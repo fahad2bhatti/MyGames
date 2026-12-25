@@ -1,0 +1,219 @@
+extends Node
+# The world has three regions: home (the valley, FALCON PASS and the city), the northern road and the desert. A drive starts
+# with one of them; in free drive the neighbours are built while the car is on the road, so that it drives on into them without
+# a stop. The scripts of a region know nothing of this: they fill in a second main.gd that never enters the scene, on a thread
+# of its own, and then its nodes move over to the real one, a few in every frame. main.gd's _enter() does the crossing; here is
+# when it happens, and which region is seen and which one lives.
+
+const Gfx := preload("res://scripts/gfx.gd")
+const Borders := preload("res://scripts/borders.gd")
+const NEXT := {open = ["north"], north = ["open", "desert"], desert = ["north"]}
+const PER_MAP := ["_trk", "_trk_y", "_guard_face", "_gate", "_ring_mat", "city", "mountain", "north", "desert", "own"] # what main.gd knows of one
+const SIGHT := {open = 700.0, north = 3200.0, desert = 3200.0} # m from its border: closer than this it can be seen from the next one
+const OVER := 10.0      # m past a border: no going to and fro on it
+const SLICE := 3000     # microseconds of a frame for moving nodes over
+const LOT := 40         # nodes: a branch with more than this moves over bit by bit
+
+var built := {}         # name -> what PER_MAP lists, and `nodes`
+var slowest := 0.0      # ms the longest slice took, for the tests
+var _main: Node
+var _early: Resource
+var _work: Build        # what is being built
+var _shown := {}        # name -> bool
+static var _left := []  # Builds of scenes that have gone
+
+# One region in the making. An object of its own: a reload of the scene frees the node below, and the thread goes on. It knows
+# nothing of the running game, which may be freed at any moment.
+class Build extends RefCounted:
+	const Gfx := preload("res://scripts/gfx.gd")
+	var name := ""
+	var thread := Thread.new()
+	var other: Node     # the second main.gd
+	var nodes := []     # what the region consists of
+	var moves := []     # [node, its parent to be; null: main.gd]
+	var points := []    # [node, its variable that has to point to the real main.gd]
+
+	func run(traffic: bool) -> void: # on the thread; nothing here may touch a node that is in the scene
+		Thread.set_thread_safety_checks_enabled(false)
+		other._build_map()
+		if other.north:
+			other.north.life._sounds()
+		if traffic:
+			other._traffic(true)
+			other.get_node("ValleyTraffic").prepare()
+			other.city.get_node("Traffic").prepare()
+		for n: Node in other.find_children("*", "", true, false):
+			n.owner = null # whom a model file has given: it would complain when the branches are taken apart
+			for v: String in ["_main", "main"]:
+				if v in n and n.get(v) == other:
+					points.append([n, v])
+		nodes = other.get_children().filter(func(n: Node) -> bool: return n != other.sfx)
+		for n: Node in nodes:
+			steady(n)
+			switch(n, "process_mode", false, Node.PROCESS_MODE_DISABLED)
+			if n is Node3D:
+				switch(n, "visible", false, false)
+			other.remove_child(n)
+			_unfold(n, null)
+
+	func _unfold(n: Node, to: Node) -> void:
+		moves.append([n, to])
+		if n is CollisionObject3D or n.find_children("*", "", true, false).size() < LOT:
+			return
+		for c in n.get_children():
+			n.remove_child(c)
+			_unfold(c, n)
+
+	func drop() -> void: # the second main.gd, and what has not moved out of it
+		for m: Array in moves:
+			m[0].free()
+		other.cam.free()
+		other.free()
+
+	# A region whose scripts sleep keeps its ground: only what drives or lies about loose leaves the physics.
+	static func steady(n: Node) -> void:
+		for b: Node in [n] + n.find_children("*", "StaticBody3D", true, false):
+			if b is StaticBody3D:
+				b.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE
+
+	static func switch(n: Node, what: String, on: bool, off_value: Variant) -> void: # off, or back to what it was
+		if on:
+			n.set(what, n.get_meta(what, n.get(what)))
+			n.remove_meta(what)
+		elif not n.has_meta(what):
+			n.set_meta(what, n.get(what))
+			n.set(what, off_value)
+
+func _ready() -> void:
+	if not get_tree().root.tree_exiting.is_connected(_end):
+		get_tree().root.tree_exiting.connect(_end)
+
+func start(main: Node) -> void: # with the region that main.gd has just built itself
+	_main = main
+	_keep(main.map_name, main, main.get_children())
+	for n in built[main.map_name].nodes:
+		Build.steady(n)
+	if main.map_name != "open":
+		_early = load("res://assets/open_world.glb") # its large collision shapes would hold up a frame of the drive
+
+func _keep(nm: String, from: Node, nodes: Array) -> void:
+	built[nm] = {nodes = nodes}
+	for v: String in PER_MAP:
+		built[nm][v] = from.get(v)
+	_shown[nm] = true
+
+# ---------------- Crossing ----------------
+func _physics_process(_delta: float) -> void:
+	var p: Vector3 = _main.car.global_position
+	_main.borders.light(p)
+	var to := _at(p)
+	if to != _main.map_name and built.has(to):
+		var was: String = _main.map_name
+		_main._enter(to)
+		_live(was, false)
+		_live(to, true)
+	for nm: String in built:
+		var here: bool = nm == _main.map_name
+		_show(nm, here or _far(nm, p) < SIGHT[nm])
+		var far: ShaderMaterial = built[nm]._ring_mat
+		if far and not here and _shown[nm]: # weather.gd tends only the mountains of the region the car is in
+			var look: Dictionary = _main.weather._look
+			far.set_shader_parameter("dim", look.get("dim", 1.0))
+			far.set_shader_parameter("mist", look.get("mist", 0.0))
+			far.set_shader_parameter("haze", look.get("haze", _main._env.fog_light_color)) # a clear desert sets its own below
+	if _main.desert == null and _shown.get("desert", false):
+		built.desert.desert.light(_delta)
+
+func _at(p: Vector3) -> String:
+	match _main.map_name:
+		"open":
+			return "north" if p.z < Borders.BORDER[0] - OVER else "open"
+		"north":
+			return "open" if p.z > Borders.BORDER[0] + OVER else "desert" if p.z < Borders.BORDER[1] - OVER else "north"
+	return "north" if p.z > Borders.BORDER[1] + OVER else "desert"
+
+func _far(nm: String, p: Vector3) -> float: # m from p to the region
+	if nm == "desert":
+		return p.z - Borders.BORDER[1]
+	return Borders.BORDER[0] - p.z if nm == "open" else maxf(p.z - Borders.BORDER[0], Borders.BORDER[1] - p.z)
+
+func _nodes(nm: String) -> Array:
+	var all: Array = built[nm].nodes
+	return (all + [_main.get_node_or_null("ValleyTraffic")] if nm == "open" else all).filter(func(n: Variant) -> bool: return is_instance_valid(n))
+
+func _live(nm: String, on: bool) -> void:
+	for n: Node in _nodes(nm):
+		Build.switch(n, "process_mode", on, Node.PROCESS_MODE_DISABLED)
+
+func _show(nm: String, on: bool) -> void:
+	if _shown[nm] == on:
+		return
+	_shown[nm] = on
+	for n: Node in _nodes(nm):
+		if n is Node3D:
+			Build.switch(n, "visible", on, false)
+
+# ---------------- Building ----------------
+func _process(_delta: float) -> void:
+	for w: Build in _left:
+		if not w.thread.is_alive():
+			w.thread.wait_to_finish()
+			w.drop()
+			_left.erase(w)
+			return
+	if _work and _work.thread.is_started():
+		if not _work.thread.is_alive():
+			_work.thread.wait_to_finish()
+			for p: Array in _work.points:
+				p[0].set(p[1], _main)
+	elif _work:
+		_move()
+	elif _main.roam and _left.is_empty():
+		for nm: String in NEXT[_main.map_name]:
+			if not built.has(nm):
+				_work = Build.new()
+				_work.name = nm
+				_work.other = _main.get_script().new()
+				_work.other.map_name = nm
+				_work.other.roam = true # only free drive builds neighbours: no checkpoint gate on their road
+				_work.other.sfx = _main.Sound.new() # some regions make their own sounds with it
+				_work.other.add_child(_work.other.sfx)
+				_work.thread.start(_work.run.bind(nm == "open" and _main.menu != null and Gfx.traffic()), Thread.PRIORITY_LOW)
+				return
+
+func _move() -> void:
+	var from := Time.get_ticks_usec()
+	while not _work.moves.is_empty() and Time.get_ticks_usec() - from < SLICE:
+		var m: Array = _work.moves.pop_front()
+		(m[1] if m[1] else _main).add_child(m[0])
+	slowest = maxf(slowest, (Time.get_ticks_usec() - from) / 1000.0)
+	if _work.moves.is_empty():
+		_ready_now()
+
+func _ready_now() -> void:
+	var nm := _work.name
+	_keep(nm, _work.other, _work.nodes.filter(func(n: Node) -> bool: return n.name != &"ValleyTraffic"))
+	_shown[nm] = false
+	if built[nm].desert:
+		built[nm].desert.dress()
+	_work.drop()
+	_work = null
+	for k in 2:
+		if built.has(["open", "desert"][k]) and built.has("north"):
+			_main.borders.open(k)
+	if built.has("north") and built.has("desert"): # its mesas would stand on the northern road
+		built.desert._ring_mat.set_shader_parameter("cut", Borders.BORDER[1])
+
+func _exit_tree() -> void: # waiting for the thread here would stop the game: it needs the main thread to draw for it
+	if _work and _work.thread.is_started():
+		_left.append(_work)
+	elif _work:
+		_work.drop()
+
+static func _end() -> void: # the game quits, after _exit_tree(): a thread that went on would run into scripts that are gone
+	Gfx.ending = Semaphore.new()
+	for ms in 3000:
+		if Gfx.stopped or not _left.any(func(w: Build) -> bool: return w.thread.is_alive()):
+			return
+		RenderingServer.force_sync() # it may be waiting for an answer
+		OS.delay_msec(1)

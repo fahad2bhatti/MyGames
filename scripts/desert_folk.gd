@@ -117,9 +117,10 @@ func build(desert: Node3D, main: Node) -> void:
 		inst.custom_aabb = AABB(Vector3(-950, -5, -250), Vector3(700, 60, 650)) # they move
 		add_child(inst)
 		_drawn[kind] = mm
-	_birds()
+		main.Gfx.rest()
+	_birds(desert)
 
-func _birds() -> void:
+func _birds(desert: Node3D) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for t: Array in [[Vector3(0, 0, 0.17), Vector3(0, 0, -0.10), Vector3(0.36, 0, -0.06)], [Vector3(0, 0, 0.17), Vector3(-0.36, 0, -0.06), Vector3(0, 0, -0.10)], [Vector3(0, 0.02, 0.22), Vector3(0.07, 0, -0.26), Vector3(-0.07, 0, -0.26)]]:
@@ -129,7 +130,7 @@ func _birds() -> void:
 	var at: Array[Transform3D] = []
 	for i in 34:
 		at.append(Transform3D(Basis.IDENTITY, Vector3(-622, 26, 74))) # between the mosque and the square
-	_pigeons = _main._mm(st.commit(), at, false)
+	_pigeons = desert._mm(st.commit(), at)
 	_pigeons.name = "Pigeons"
 	_pigeons.material_override = ShaderMaterial.new()
 	_pigeons.material_override.shader = Shader.new()
@@ -145,7 +146,7 @@ func set_headlights(on: bool) -> void: # called by weather.gd: they sleep at nig
 func _process(delta: float) -> void:
 	if _main.car == null:
 		return
-	var eye: Vector3 = _main.cam.global_position
+	var eye: Vector3 = _main.cam.global_position - global_position
 	var look: Vector3 = -_main.cam.global_basis.z
 	var n := {}
 	for kind in _drawn:
@@ -191,7 +192,7 @@ func _walk(p: Person, delta: float) -> void:
 
 func _dodge(p: Person) -> Vector3: # how far to be from their place, so that the car passes
 	var car: VehicleBody3D = _main.car
-	var to := p.at - car.global_position
+	var to := p.at + global_position - car.global_position
 	if absf(to.y) > 3.0:
 		return Vector3.ZERO
 	var v := Vector3(car.linear_velocity.x, 0, car.linear_velocity.z)
