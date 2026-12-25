@@ -26,6 +26,15 @@ const ENGINES := {
 	"SULTAN W16": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 850.0, red = 6600.0, db = -2.5, turbo = 0.7, pops = 0.3, soft = 1000.0},
 	"SEHRA 4X4": {file = "sehra", bands = [757.0, 1419.0, 2209.0, 3530.0], idle = 700.0, red = 5200.0, db = -1.5, turbo = 0.3, pops = 0.0, soft = 900.0}, # big slow six
 	"BAGOLA BUGGY": {file = "bagola", bands = [1610.0, 3314.0, 4530.0, 6300.0], idle = 1100.0, red = 7400.0, db = -1.5, turbo = 0.0, pops = 0.7, soft = 1000.0}, # open pipes
+	# The luxury cars share the recordings above, each at its own revs.
+	"SARDAR V8": {file = "sehra", bands = [757.0, 1419.0, 2209.0, 3530.0], idle = 650.0, red = 5800.0, db = -2.0, turbo = 0.3, pops = 0.0, soft = 700.0},
+	"FAULAD 4X4": {file = "retro", bands = [805.0, 1444.0, 2265.0, 6478.0], idle = 640.0, red = 5700.0, db = -1.5, turbo = 0.25, pops = 0.4, soft = 500.0},
+	"NAWAB S": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 700.0, red = 6000.0, db = -5.0, turbo = 0.3, pops = 0.0, soft = 1800.0},
+	"BADSHAH V12": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 650.0, red = 5600.0, db = -6.0, turbo = 0.2, pops = 0.0, soft = 2000.0},
+	"SHAHANSHAH GT": {file = "retro", bands = [805.0, 1444.0, 2265.0, 6478.0], idle = 850.0, red = 7000.0, db = -1.0, turbo = 0.0, pops = 0.6, soft = 0.0},
+	"TOOFAN": {file = "jdm", bands = [757.0, 1419.0, 3530.0, 7037.0], idle = 800.0, red = 7300.0, db = -1.5, turbo = 0.35, pops = 0.6, soft = 1100.0},
+	"NAFEES GT": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1000.0, red = 7100.0, db = -1.5, turbo = 0.0, pops = 0.8, soft = 900.0},
+	"BAAZ R": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1400.0, red = 8600.0, db = -0.5, turbo = 0.4, pops = 0.9, soft = 900.0},
 }
 
 const Settings := preload("res://scripts/settings.gd")

@@ -341,7 +341,7 @@ func _look_at(shot: String) -> void:
 	_move.tween_property(_car_holder, "rotation:y", d[4], 0.7)
 
 func _tab_shot() -> String:
-	return "engine_rear" if _tab == "engine" and Car.spec_of(Car.pick()).model.get_file() in ["car.glb", "retro_gt.glb", "f1_car.glb"] else _tab
+	return "engine_rear" if _tab == "engine" and Car.spec_of(Car.pick()).model.get_file() in ["car.glb", "retro_gt.glb", "f1_car.glb", "baaz.glb"] else _tab
 
 func _show_car(i: int) -> void:
 	_awake = STILL
@@ -503,7 +503,7 @@ func _picker() -> Array:
 		b.custom_minimum_size = Vector2(_px(58), _px(44))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
-			Car.set_pick(posmod(Car.pick() + step, Car.CARS.size()))
+			Car.set_pick(Car.next_pick(step))
 			_refresh()
 			if page == "garage":
 				_look_at(_tab_shot()))
@@ -599,12 +599,13 @@ func _refresh() -> void:
 	for l in _names:
 		l.text = spec.name
 	for l in _counts:
-		l.text = "%02d / %02d" % [i + 1, Car.CARS.size()]
-	# Full bars are the best car with everything fitted. top_kmh is where the drive fades to nothing; air drag settles
-	# every car about 6.5 % below it (drive_test measures it).
-	var share := [spec.top_kmh / 330.0, spec.force / spec.mass / 8.2, spec.brake / spec.mass / 0.056, (spec.grip_front + spec.grip_rear) * 0.5 / 3.15, spec.gravel_grip]
+		l.text = "%s  ·  %02d / %02d" % [spec.style, Car.garage().find(i) + 1, Car.CARS.size()]
+	# Full bars are the best car with everything fitted.
+	# top_kmh is where the drive fades to nothing; the body's damping (0.1 /s) holds the car below that (drive_test measures it).
+	var top: float = spec.top_kmh / (1.0 + 0.01 * spec.top_kmh / 3.6 / (2.0 * spec.force / spec.mass))
+	var share := [top / 425.0, spec.force / spec.mass / 9.1, spec.brake / spec.mass / 0.056, (spec.grip_front + spec.grip_rear) * 0.5 / 3.15, spec.gravel_grip]
 	for k in _stats.size():
-		_stats[k][0].text = "%d km/h" % roundi(spec.top_kmh * 0.935) if k == 0 else "%.1f" % minf(share[k] * 10.0, 10.0)
+		_stats[k][0].text = "%d km/h" % roundi(top) if k == 0 else "%.1f" % minf(share[k] * 10.0, 10.0)
 		_stats[k][1].value = share[k] * 100.0
 	_fill_options()
 	var job := Delivery.next_job()
