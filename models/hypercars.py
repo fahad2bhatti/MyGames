@@ -107,10 +107,10 @@ def weave():  # 2 x 2 twill
     return np.dstack([g, g * 1.02, g * 1.07])
 
 
-def lettering(bm, text, size, place, mi=0):
+def lettering(bm, text, size, place, mi=0, fine=1, fat=.02):
     """Flat letters; place(right, up) puts a point of the text, centred on 0, on the car."""
     cu = bpy.data.curves.new("t", "FONT")
-    cu.body, cu.size, cu.resolution_u, cu.align_x, cu.align_y, cu.offset = text, size, 1, "CENTER", "CENTER", size * .02
+    cu.body, cu.size, cu.resolution_u, cu.align_x, cu.align_y, cu.offset = text, size, fine, "CENTER", "CENTER", size * fat
     o = bpy.data.objects.new("t", cu)
     bpy.context.scene.collection.objects.link(o)
     me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
