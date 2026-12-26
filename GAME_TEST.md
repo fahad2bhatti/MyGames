@@ -23,7 +23,8 @@ Redmi (Mali-G52, 60 Hz), GRAPHICS LOW, valley sample 205 se 12 s, 87 km/h, TRAFF
 | pehle | 48-55 % | nahi naapa | nahi naapa |
 | ab | 4-19 % | 31-43 % | 63 % |
 
-- [ ] **1. Pehle user se poocho** ke Redmi par ab kaisa lagta hai.
+- [ ] **0. Redmi par nayi APK lagao:** `my-game/build/junoon_low.apk` tayyar hai, lagi nahi (phone cable se nikal gaya tha). Pehle saves ka backup. Us par abhi `junoon_fastload.apk` hai, jis mein LOW wala naya kaam nahi.
+- [ ] **1. Phir user se poocho** ke Redmi par ab kaisa lagta hai.
 - [ ] **2. 480 par 5 % se kam.** `TONE_MAPPER_FILMIC` (ACES ki jagah, sirf LOW par) 2 ms bachata hai: khaanon wale fix se pehle is ke sath 3-5 % tha. Rang pheeka hota hai; exposure 1.1, white 2.5, contrast 1.18, saturation 1.15 ACES ke qareeb laga (sirf laptop par dekha). User ko tasveer dikha kar lagao.
 - [ ] **3. Processor ka hissa** (chalte hue har frame, ms): physics 5-9, draw 5, HUD 2-4, scripts 2-3. `Gfx.high()` har dafa file parhta hai: `_process` mein mat bulao.
 - [ ] **4. Phir 540/600 lines** (`Gfx.lines()`). 480 -> 600 ka kharch 5-7 ms hai. FSR Mobile renderer par chalta hi nahi.
@@ -36,7 +37,7 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 
 **Tests aaj:** `gfx`, `road_clear`, `menu`, `intro`, `settings` PASS (LOW wale kaam ke baad); northern road LOW par laptop par dekha, shader error nahi. `net_test.sh` kabhi kabhi FAIL hota hai (3 mein 2 dafa, phir PASS): wajah nahi mili. Poora suite nahi chala.
 
-**Phones:** Redmi USB par `057758c30405`; test ke waqt us par screen on rakho, install 90 s mein na ho to phone par ijazat ka dialog dekho. Pixel 7a `192.168.18.121:5555`. Export ke aage `ANDROID_ADB_SERVER_PORT=5039` lagao, warna adb band ho jata hai. Test APKs `/tmp` mein jama mat karo: wo RAM hai, bhar jaye to APK kharab banti hai.
+**Phones:** Redmi USB par (`adb devices`); test ke waqt us par screen on rakho, install 90 s mein na ho to phone par ijazat ka dialog dekho. Pixel 7a `192.168.18.121:5555`. Export ke aage `ANDROID_ADB_SERVER_PORT=5039` lagao, warna adb band ho jata hai. Test APKs `/tmp` mein jama mat karo: wo RAM hai, bhar jaye to APK kharab banti hai.
 
 **Kahan kaam karna hai**
 - `/home/fahad/games/my-game-all` (branch `all-maps`): tests, tasveerein aur APK yahin se.
