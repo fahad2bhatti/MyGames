@@ -19,7 +19,7 @@ const DRY := Color(0.54, 0.40, 0.18)
 const LEAVES: Array[Color] = [Color(0.15, 0.33, 0.09), Color(0.21, 0.40, 0.10), Color(0.12, 0.27, 0.09), Color(0.27, 0.45, 0.11)] # of a wood
 const THIN: Array[Color] = [Color(0.28, 0.34, 0.10), Color(0.38, 0.37, 0.12)] # acacias
 const BUSH_TINTS: Array[Color] = [Color(0.18, 0.34, 0.09), Color(0.24, 0.39, 0.10), Color(0.32, 0.36, 0.11)]
-const LOT := 80.0 # m: chunks of 50-100 m, matching Fantasy.CHUNK
+const LOT := 160.0 # m: matching Fantasy.CHUNK
 const SWAY := """
 shader_type spatial;
 render_mode cull_disabled;
