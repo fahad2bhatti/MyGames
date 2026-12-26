@@ -16,6 +16,10 @@ func _drive(main: Node, fps: float) -> void:
 		main._watch_fps(1.0 / fps)
 
 func _run() -> void:
+	for chip in ["Mali-G52", "Mali-G52 MC2", "Mali-G57", "Adreno (TM) 610", "PowerVR Rogue GE8320"]:
+		_check(Gfx.weak(chip), chip + " starts on LOW")
+	for chip in ["Mali-G710", "Mali-G78", "Mali-G715", "Mali-G510", "Adreno (TM) 740", "Adreno (TM) 660", "NVIDIA GeForce GTX 1650", ""]:
+		_check(not Gfx.weak(chip), "'%s' starts on HIGH" % chip)
 	root.size = Vector2i(2400, 1080) # a phone; the headless window is tiny
 	DirAccess.remove_absolute(Gfx.GFX_FILE)
 	var main: Node = load("res://scenes/main.tscn").instantiate()
