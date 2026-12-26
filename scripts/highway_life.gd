@@ -81,7 +81,7 @@ func _plants(from: int, to: int, pines: float) -> void:
 	var tall := _forest()
 	var mesh := {pine = tall[0], pine2 = tall[1], tree = _tree, rock = _stone(2, Color(0.36, 0.34, 0.31), Color(0.16, 0.22, 0.06)), bush = green.bush, fern = green.fern, flowers = green.flowers[1], flowers2 = green.flowers[0]}
 	# [how many every 200 m, from, to m beyond the rail, sizes, reach, throws a shadow]
-	var how := {pine = [70 * pines, 12.0, 150.0, 0.7, 1.35, 640.0, true], pine2 = [40 * pines, 12.0, 150.0, 0.7, 1.3, 640.0, true], tree = [7 * (1.0 - pines), 16.0, 170.0, 0.7, 1.3, 620.0, true],
+	var how := {pine = [70 * pines, 12.0, 150.0, 0.8, 1.4, 640.0, true], pine2 = [40 * pines, 12.0, 150.0, 0.8, 1.4, 640.0, true], tree = [7 * (1.0 - pines), 16.0, 170.0, 0.8, 1.4, 620.0, true],
 		rock = [7, 9.0, 80.0, 0.4, 1.3, 420.0, false], bush = [24, 7.8, 50.0, 0.7, 1.3, 220.0, false], fern = [16, 7.6, 30.0, 0.7, 1.4, 150.0, false], flowers = [22, 7.6, 34.0, 0.8, 1.5, 150.0, false], flowers2 = [22, 7.6, 34.0, 0.8, 1.5, 150.0, false]}
 	for a in range(from, to, 40):
 		for nm: String in how:
@@ -93,7 +93,7 @@ func _plants(from: int, to: int, pines: float) -> void:
 				var steep := _steep(q)
 				if not _free(q, 0 if h[6] else 1) or steep > 0.9:
 					continue
-				at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(h[3], h[4])), _on(q, -0.15 - steep * 0.6)))
+				at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(h[3], h[4])), _on(q, -0.20 - steep * 0.5)))
 				tint.append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 			_many(mesh[nm], at, h[5], tint, h[6])
 
@@ -137,7 +137,7 @@ func _edge() -> void:
 		if not blossom.has(c):
 			blossom[c] = [] as Array[Transform3D]
 		if Gfx.high() or _rng.randf() < 0.5:
-			blossom[c].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.0, 1.5)), _on(_flat(p), -0.1)))
+			blossom[c].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.85, 1.35)), _on(_flat(p), -0.20)))
 	var plot := func(q: Vector2, face: Vector2, kind: int) -> void: # 0: house, 1: orchard, 2: farm
 		for x: float in [-9.0, 0.0, 9.0]:
 			for z: float in [-9.0, 0.0, 9.0]:

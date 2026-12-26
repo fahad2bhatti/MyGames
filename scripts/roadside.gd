@@ -8,17 +8,18 @@ const WOOD := Color(0.30, 0.20, 0.12)
 const STONE := Color(0.36, 0.33, 0.29)
 const CLOTH := [Color(0.10, 0.25, 0.62), Color(0.85, 0.85, 0.82), Color(0.72, 0.10, 0.08), Color(0.10, 0.42, 0.16), Color(0.86, 0.62, 0.08)]
 # leaves of the fantasy trees
-const GOLD := Color(0.90, 0.55, 0.06)
-const ORANGE := Color(0.85, 0.24, 0.04)
-const RED := Color(0.62, 0.07, 0.03)
+const GOLD := Color(0.88, 0.60, 0.14)
+const ORANGE := Color(0.780, 0.541, 0.322) # ochre #C78A52
+const RED := Color(0.612, 0.384, 0.290) # rust #9C624A
 const PINK := Color(0.80, 0.22, 0.42)
 const VIOLET := Color(0.42, 0.17, 0.62)
-const GREEN1 := Color(0.26, 0.46, 0.07)
-const GREEN2 := Color(0.14, 0.34, 0.08)
-const DRY := Color(0.50, 0.36, 0.14)
-const LEAVES: Array[Color] = [Color(0.12, 0.30, 0.07), Color(0.18, 0.37, 0.08), Color(0.10, 0.25, 0.08), Color(0.24, 0.42, 0.09)] # of a wood
-const THIN: Array[Color] = [Color(0.24, 0.30, 0.07), Color(0.34, 0.34, 0.09)] # acacias
-const LOT := 120.0 # m: a wood is drawn in squares of this size, so that only the near ones have all their leaves
+const GREEN1 := Color(0.26, 0.46, 0.09)
+const GREEN2 := Color(0.15, 0.35, 0.10)
+const DRY := Color(0.54, 0.40, 0.18)
+const LEAVES: Array[Color] = [Color(0.15, 0.33, 0.09), Color(0.21, 0.40, 0.10), Color(0.12, 0.27, 0.09), Color(0.27, 0.45, 0.11)] # of a wood
+const THIN: Array[Color] = [Color(0.28, 0.34, 0.10), Color(0.38, 0.37, 0.12)] # acacias
+const BUSH_TINTS: Array[Color] = [Color(0.18, 0.34, 0.09), Color(0.24, 0.39, 0.10), Color(0.32, 0.36, 0.11)]
+const LOT := 80.0 # m: chunks of 50-100 m, matching Fantasy.CHUNK
 const SWAY := """
 shader_type spatial;
 render_mode cull_disabled;
@@ -44,6 +45,8 @@ var leaf: ShaderMaterial
 var cloth: ShaderMaterial
 var _fantasy: Fantasy
 var _woods_ := {} # what _tree_kind() gave -> how it looks
+var _base_tuft: ArrayMesh
+var _base_rock: ArrayMesh
 var _rng := RandomNumberGenerator.new()
 var grid_at: Vector2     # the land's grid: corner, points, m between them
 var grid_size: Vector2i
@@ -56,6 +59,13 @@ func begin(of: Node3D, seed_: int, corner: Vector2, points: Vector2i, step: floa
 	_rng.seed = seed_
 	_fantasy = Fantasy.new()
 	add_child(_fantasy)
+	_base_rock = _stone(19, STONE * 0.95, Color(0.22, 0.27, 0.14))
+	var tuft_blades := []
+	for k in 7:
+		var a := k * TAU / 7.0
+		var w := Vector3(cos(a), 0, sin(a))
+		tuft_blades.append([w * 0.08, w * 0.42 + Vector3.UP * (0.34 + 0.12 * (k % 2)), 0.055, Color(0.06, 0.12, 0.03), Color(0.16, 0.26, 0.06)])
+	_base_tuft = _leaves(tuft_blades)
 	grid_at = corner
 	grid_size = points
 	grid_cell = step
@@ -397,12 +407,13 @@ func _flags(a: Vector3, b: Vector3, sag: float) -> void: # a string of coloured 
 	st.set_material(cloth)
 	_one(st.commit(), Transform3D.IDENTITY, 420.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-# Groups of fantasy trees, one about every `gap` points of the road, with free ground between them. near, far: m from the road to
-# their middles; shape: how many times as wide and as high as the model (5.5 m).
+# Groups of hero trees: 1 large, 2 medium, and 3-4 bushes with small grass tufts and stones under the trunks.
+# near, far: m from the road to their middles; shape: how many times as wide and as high as the hero model.
 func _groves(from: int, to: int, gap: float, count: int, near: float, far: float, shape: Vector2, tints: Array[Color], bare := false, snow := 0.0) -> void:
-	if not Gfx.high():
-		count = ceili(count * 0.5)
+	var n_trees := maxi(3, count) if Gfx.high() else maxi(2, ceili(count * 0.5))
 	var where_ := from + gap * _rng.randf()
+	var grass_at: Array[Transform3D] = []
+	var stones_at: Array[Transform3D] = []
 	while where_ < to:
 		var i := int(where_)
 		where_ += gap * _rng.randf_range(0.7, 1.3)
@@ -411,32 +422,60 @@ func _groves(from: int, to: int, gap: float, count: int, near: float, far: float
 			var mid := _flat(land.point(i, side * _rng.randf_range(near, far)))
 			var in_: Vector2 = land._left(i) * -side * maxf(2.6 * shape.x - 4.5, 0.0) # a wide crown must not hang over the road
 			var at: Array[Transform3D] = []
-			for k in count * 4:
+			var shrub_at: Array[Transform3D] = []
+			var tree_count := mini(n_trees, 3 if Gfx.high() else 2) if count <= 3 else n_trees
+			for k in tree_count * 5:
 				var q := mid + Vector2.from_angle(_rng.randf() * TAU) * 8.5 * shape.x * sqrt(_rng.randf())
 				var steep := _steep(q)
-				if at.size() < count and steep < 1.0 and _free(q) and _free(q + in_):
-					at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(shape.x, shape.y, shape.x) * _rng.randf_range(0.8, 1.2)), _on(q, -0.2 - steep * 0.6)))
+				if at.size() < tree_count and steep < 1.0 and _free(q) and _free(q + in_):
+					# Phase 4.13-4.15: 1 large (1.18-1.40), 2 medium (0.85-1.12), sunk 0.15-0.25 m
+					var sc := _rng.randf_range(1.18, 1.40) if at.size() == 0 else (_rng.randf_range(0.85, 1.12) if at.size() < 3 else _rng.randf_range(0.80, 1.35))
+					var sink := _rng.randf_range(0.15, 0.25) + steep * 0.5
+					at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(shape.x, shape.y, shape.x) * sc), _on(q, -sink)))
 					_block(q, 2.6 * shape.x)
+					if Gfx.high():
+						for g_i in 2:
+							var gq := q + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.7, 2.1)
+							if _free(gq, 1):
+								grass_at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.9, 1.45)), _on(gq, -0.08)))
+						if _rng.randf() < 0.75:
+							var rq := q + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.8, 1.9)
+							if _free(rq, 1):
+								stones_at.append(Transform3D(Basis.from_euler(Vector3(_rng.randf_range(-0.2, 0.2), _rng.randf() * TAU, _rng.randf_range(-0.2, 0.2))).scaled(Vector3.ONE * _rng.randf_range(0.32, 0.72)), _on(rq, -0.08)))
 			if not at.is_empty():
 				_fantasy.grove(at, tints, bare, snow)
+				if not bare:
+					var n_shrubs := _rng.randi_range(3, 4) if Gfx.high() else 2
+					for s_i in n_shrubs:
+						var host := at[s_i % at.size()].origin
+						var sq := _flat(host) + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(1.6, 3.6) * shape.x * 0.65
+						if _free(sq, 1) and _steep(sq) < 0.9:
+							var bs := _rng.randf_range(0.80, 1.25)
+							shrub_at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * bs), _on(sq, -0.10)))
+					if not shrub_at.is_empty():
+						var b_tints: Array[Color] = BUSH_TINTS if tints != THIN else THIN
+						_fantasy.bushes(shrub_at, b_tints, snow)
 				break
 			side = -side
+	if not grass_at.is_empty():
+		_many(_base_tuft, grass_at, 140.0, [] as Array[Color], false)
+	if not stones_at.is_empty():
+		_many(_base_rock, stones_at, 180.0, [] as Array[Color], false)
 
-func _avenue(from: int, to: int, step: int, shape: Vector2, tints: Array[Color]) -> void: # fantasy trees along both sides
-	for a in range(from, to, step * 7 - 1):
-		var at: Array[Transform3D] = []
-		for i in range(a, mini(a + step * 7 - 1, to), step):
-			for side: float in [-1.0, 1.0]:
-				if _rng.randf() > 0.75:
-					continue
-				for off: float in [14.0, 18.0]: # further out where the power line runs
-					var q := _flat(land.point(i, side * (off + _rng.randf())))
-					if _free(q, 1):
-						at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(shape.x, shape.y, shape.x) * _rng.randf_range(0.85, 1.15)), _on(q, -0.2)))
-						_block(q, 2.6 * shape.x)
-						break
-		if not at.is_empty():
-			_fantasy.grove(at, tints)
+func _avenue(from: int, to: int, step: int, shape: Vector2, tints: Array[Color]) -> void: # hero trees along both sides
+	var at: Array[Transform3D] = []
+	for i in range(from, to, step):
+		for side: float in [-1.0, 1.0]:
+			if _rng.randf() > 0.75:
+				continue
+			for off: float in [14.0, 18.0]: # further out where the power line runs
+				var q := _flat(land.point(i, side * (off + _rng.randf())))
+				if _free(q, 1):
+					at.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(shape.x, shape.y, shape.x) * _rng.randf_range(0.82, 1.28)), _on(q, -_rng.randf_range(0.15, 0.25))))
+					_block(q, 2.6 * shape.x)
+					break
+	if not at.is_empty():
+		_fantasy.grove(at, tints)
 
 func _tea_house(t: Transform3D, name_: String) -> OmniLight3D: # with benches; returns its lantern
 	var blue := Color(0.07, 0.33, 0.38)

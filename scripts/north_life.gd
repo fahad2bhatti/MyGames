@@ -152,7 +152,7 @@ func _plants() -> void:
 	var lots_add := func(lots: Dictionary, mesh: Mesh, kind: String, at: Vector3, size: float) -> void:
 		if not lots.has(mesh):
 			lots[mesh] = [kind, [] as Array[Transform3D], [] as Array[Color]]
-		lots[mesh][1].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * size), at - Vector3.UP * 0.25))
+		lots[mesh][1].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * size), at - Vector3.UP * 0.20))
 		lots[mesh][2].append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 	var ferns: ArrayMesh = green.fern
 	var thorns: ArrayMesh = green.thorn
@@ -178,7 +178,7 @@ func _plants() -> void:
 				continue
 			if kind == "tree" and at.y < p.y - 2.0 and off < 45.0 and _rng.randf() < 0.75:
 				continue # keep the view down into the valley open
-			var size := _rng.randf_range(0.7, 1.3)
+			var size := _rng.randf_range(0.8, 1.4)
 			var mesh: Mesh
 			match kind:
 				"tree":
@@ -214,7 +214,7 @@ func _plants() -> void:
 			var turn := Basis(Vector3.UP, _rng.randf() * TAU)
 			if kind == "rock" and mesh != log_:
 				turn = Basis.from_euler(Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf() * TAU, 0))
-			lots[mesh][1].append(Transform3D(turn.scaled(Vector3.ONE * size), at - Vector3.UP * (0.3 + steep * 0.8 if kind == "tree" else 0.12 if kind == "low" and mesh != bush else 0.05 + steep * size * 0.5)))
+			lots[mesh][1].append(Transform3D(turn.scaled(Vector3.ONE * size), at - Vector3.UP * (0.22 + steep * 0.6 if kind == "tree" else 0.12 if kind == "low" and mesh != bush else 0.05 + steep * size * 0.5)))
 			lots[mesh][2].append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 		for mesh: Mesh in lots:
 			var how: Array = kinds[lots[mesh][0]]

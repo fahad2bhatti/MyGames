@@ -388,14 +388,15 @@ func _build_sky() -> void:
 	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 1.0
+	env.ambient_light_energy = 1.22
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.95
 	env.tonemap_white = 6.0
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.62, 0.72, 0.84)
-	env.fog_density = 0.0010
+	env.fog_light_color = Color(0.67, 0.74, 0.81)
+	env.fog_density = 0.00085
 	env.fog_sky_affect = 0.15
 	env.fog_aerial_perspective = 0.6 # fog takes the sky colour behind each hill, so distant hills fade into it
 	env.glow_enabled = false  # caused a Vulkan GPU fault + halved FPS on the Pixel 7a; taillights use a glow quad instead
@@ -1151,7 +1152,7 @@ func _process(delta: float) -> void:
 		_sun.rotation_degrees.x = -lerpf(55.0, 7.0, k)
 		_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), k * k)
 		_sun.light_energy = lerpf(1.25, 0.9, k)
-		_env.fog_light_color = Color(0.62, 0.72, 0.84).lerp(Color(0.95, 0.68, 0.5), k * k)
+		_env.fog_light_color = Color(0.67, 0.74, 0.81).lerp(Color(0.95, 0.68, 0.5), k * k)
 		if _ring_mat:
 			_ring_mat.set_shader_parameter("haze", _env.fog_light_color)
 			_ring_mat.set_shader_parameter("sun_dir", _sun.global_transform.basis.z)

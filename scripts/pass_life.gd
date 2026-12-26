@@ -79,8 +79,8 @@ func _slopes(fine: float, bare: Array, icy: Array) -> void: # trees and boulders
 				var steep := Vector2(_hill.ground(q + Vector2(3, 0), beside < 11.0) - y, _hill.ground(q + Vector2(0, 3), beside < 11.0) - y).length() / 3.0
 				var tree := k % 5 < 3
 				var mesh: Mesh
-				var big := _rng.randf_range(0.75, 1.3)
-				var sink := 0.4 + steep
+				var big := _rng.randf_range(0.8, 1.4)
+				var sink := 0.20 + steep * 0.5
 				if tree:
 					if beside < 7.0 or steep > 1.0 or nz.get_noise_2dv(q) < -0.16 + 0.55 * smoothstep(WOODS - 30.0, WOODS + 60.0, y) + 0.3 * smoothstep(400.0, 470.0, y):
 						continue
