@@ -30,7 +30,7 @@ func setup(menu: CanvasLayer) -> void:
 	left.add_child(menu._gap())
 	_row(left, "SENSITIVITY", {"50%": 0.5, "75%": 0.75, "100%": 1.0, "125%": 1.25, "150%": 1.5}, Settings.sensitivity, Settings.set_sensitivity)
 	left.add_child(menu._gap())
-	_row(left, "GRAPHICS", {"HIGH": true, "LOW": false}, Gfx.high, _set_high)
+	_row(left, "GRAPHICS", {"AUTO": null, "HIGH": true, "LOW": false}, Gfx.choice, _set_high)
 	var right := _side(sides)
 	_row(right, "ENGINE VOLUME", PERCENT, Settings.engine_volume, func(v: float):
 		Settings.set_engine_volume(v)
@@ -71,15 +71,16 @@ func _row(to: BoxContainer, title: String, choices: Dictionary, now: Callable, c
 	rows[title] = [now, buttons]
 
 func _paint() -> void:
+	rows["GRAPHICS"][1][null].text = "AUTO: " + ("HIGH" if Gfx.high() else "LOW") if Gfx.choice() == null else "AUTO"
 	for title: String in rows:
 		var now: Variant = rows[title][0].call()
 		for v: Variant in rows[title][1]:
 			_menu.Look.paint(rows[title][1][v], v == now, _menu._k)
 
-func _set_high(on: bool) -> void:
-	var same := on == Gfx.high()
+func _set_high(on: Variant) -> void:
+	var was := Gfx.high()
 	Gfx.set_high(on) # also when it is the same: now it is the player's choice and a slow phone keeps it
-	if not same: # the materials are made with the map; menu.page is static, so this page comes back
+	if Gfx.high() != was: # the materials are made with the map; menu.page is static, so this page comes back
 		get_tree().paused = false
 		get_tree().reload_current_scene()
 

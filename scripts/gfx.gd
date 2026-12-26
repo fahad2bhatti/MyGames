@@ -12,6 +12,7 @@ extends RefCounted
 
 const GFX_FILE := "user://gfx.cfg"
 const HEIGHTS: Array[int] = [480, 720, 1080]
+const SLOW_LOOP := 12.0 # ms; the Redmi (Helio G85 class) needs 8, and its chip is on the list. shortcut: only far slower processors count, lower it with more phones measured
 const TEX_DIR := "res://assets/textures/"
 const WATER_Y := 40.4
 const LAKE := Rect2(-1092.4, 65.7, 645.0, 248.4) # Blender water sheet: x, z, width, depth
@@ -22,13 +23,14 @@ static var _detail: ImageTexture
 static var _bump: ImageTexture
 static var _shaders := {}
 static var _rested := 0 # ms
+static var _loop := -1.0 # ms
 static var ending: Semaphore # the game quits: the thread stops at its next rest(), see regions.gd
 static var stopped := false
 
 static func _read(key: String, default: Variant) -> Variant:
 	var c := ConfigFile.new()
 	c.load(GFX_FILE)
-	return c.get_value("gfx", key, default)
+	return c.get_value("gfx", key) if c.has_section_key("gfx", key) else default
 
 static func _write(key: String, value: Variant) -> void:
 	var c := ConfigFile.new()
@@ -36,26 +38,47 @@ static func _write(key: String, value: Variant) -> void:
 	c.set_value("gfx", key, value)
 	c.save(GFX_FILE)
 
+# GRAPHICS is AUTO until the player chooses. AUTO starts from what the phone is (weak()), then the frame rate of the drive decides
+# (_watch_fps() in main.gd): below 30 FPS HIGH becomes LOW, and the picture gets smaller. What it finds is kept for the next start.
 static func high() -> bool:
-	return _read("high", not weak(RenderingServer.get_video_adapter_name()))
+	return choice() if chosen() else _read("auto_high", not (OS.has_feature("mobile") and weak(RenderingServer.get_video_adapter_name(), _loop_ms())))
 
-# Phones that draw HIGH at 10 FPS (measured on a Mali-G52: 11, on LOW 25). They start on LOW: a map built on HIGH keeps its trees and materials
-# when the picture turns LOW during the drive.
-static func weak(chip: String) -> bool:
-	var r := RegEx.create_from_string("Mali-(T|G3|G5[127]\\b)|Adreno.* ([345]\\d\\d|6[01]\\d)$|PowerVR Rogue")
-	return r.search(chip) != null
+static func choice() -> Variant: # true HIGH, false LOW, null AUTO
+	return _read("high", null)
 
-static func set_high(on: bool) -> void:
+static func chosen() -> bool:
+	return choice() != null
+
+static func set_high(on: Variant) -> void: # null: AUTO, which looks at the phone afresh
 	_write("high", on)
+	_write("auto_high", null)
+
+static func too_slow() -> void: # what AUTO found out
+	_write("auto_high", false)
+
+# A graphics chip that draws HIGH at 10 FPS (measured on a Mali-G52; LOW 27-30), or a slow processor. Better found before the map is built: one built on
+# HIGH keeps its trees and materials when the picture turns LOW during the drive.
+static func weak(chip: String, loop_ms: float) -> bool:
+	var r := RegEx.create_from_string("Mali-(T|G3|G5[127]\\b)|Adreno.* ([345]\\d\\d|6[01]\\d)$|PowerVR Rogue")
+	return loop_ms > SLOW_LOOP or r.search(chip) != null
+
+static func _loop_ms() -> float: # how long the processor takes for the same small sum; the best of three, once per start
+	if _loop < 0.0:
+		var best := INF
+		for k in 3:
+			var t := Time.get_ticks_usec()
+			var x := 0.0
+			for i in 50000:
+				x += sqrt(i) * 0.5
+			best = minf(best, (Time.get_ticks_usec() - t) / 1000.0)
+		_loop = best
+	return _loop
 
 static func traffic() -> bool:
 	return _read("traffic", true)
 
 static func set_traffic(on: bool) -> void:
 	_write("traffic", on)
-
-static func chosen() -> bool: # HIGH or LOW is settled, by the player or by a slow phone
-	return _read("high", null) != null
 
 # Lines of the 3D picture. 0 = AUTO: the most this phone keeps up with (found by slower()).
 static func resolution() -> int:

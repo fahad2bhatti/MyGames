@@ -1139,7 +1139,7 @@ func _watch_fps(delta: float) -> void:
 		return
 	if Gfx.high() and _fps_n / 10.0 < GOOD_FPS:
 		if _fps_n / 10.0 < SLOW_FPS and not Gfx.chosen():
-			Gfx.set_high(false)
+			Gfx.too_slow()
 		else:
 			Gfx.slower()
 		Gfx.apply(self)

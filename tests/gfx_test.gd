@@ -17,9 +17,10 @@ func _drive(main: Node, fps: float) -> void:
 
 func _run() -> void:
 	for chip in ["Mali-G52", "Mali-G52 MC2", "Mali-G57", "Adreno (TM) 610", "PowerVR Rogue GE8320"]:
-		_check(Gfx.weak(chip), chip + " starts on LOW")
+		_check(Gfx.weak(chip, 5.0), chip + " starts on LOW")
 	for chip in ["Mali-G710", "Mali-G78", "Mali-G715", "Mali-G510", "Adreno (TM) 740", "Adreno (TM) 660", "NVIDIA GeForce GTX 1650", ""]:
-		_check(not Gfx.weak(chip), "'%s' starts on HIGH" % chip)
+		_check(not Gfx.weak(chip, 5.0), "'%s' starts on HIGH" % chip)
+	_check(Gfx.weak("Unknown", 20.0) and Gfx._loop_ms() > 0.0, "an unknown chip with a very slow processor starts on LOW")
 	root.size = Vector2i(2400, 1080) # a phone; the headless window is tiny
 	DirAccess.remove_absolute(Gfx.GFX_FILE)
 	var main: Node = load("res://scenes/main.tscn").instantiate()
@@ -42,6 +43,9 @@ func _run() -> void:
 	main._fps_n = 0
 	_drive(main, 24.0)
 	_check(not Gfx.high() and not main._sun.shadow_enabled and Engine.max_fps == 30 and root.scaling_3d_scale < scale, "24 FPS: light picture, steady 30")
+	_check(not Gfx.chosen(), "...found by AUTO, not the player's choice")
+	Gfx.set_high(null)
+	_check(Gfx.high() and not Gfx.chosen(), "AUTO chosen again starts afresh")
 	main.free()
 	Gfx.set_high(true)
 	main = load("res://scenes/main.tscn").instantiate()
