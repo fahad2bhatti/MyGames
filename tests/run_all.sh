@@ -43,6 +43,9 @@ run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd
 for p in ground walls lap tour; do run "city $p" --script res://tests/city_test.gd -- "$p"; done
 for c in "0 3 4" "5 6 7" "8 9 10" "11 12" "13 14" "15 16" "17 18" "19 20"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
+printf '[car]\n\ni=20\n' > "$UD/car.cfg"; printf '[cars]\n\n20=2306099\n' > "$UD/tuning.cfg" # a push has to work with every upgrade fitted too
+run "city traffic, upgraded car" --script res://tests/city_traffic_test.gd
+printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # highway_test leaves its last car fully upgraded
 run "city traffic" --script res://tests/city_traffic_test.gd
 for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
 for p in land walls lost weather town streets folk things "body 11" "body 12" lap "lap 7" "lap 11" "lap 12"; do run "desert $p" --script res://tests/desert_test.gd -- $p; done

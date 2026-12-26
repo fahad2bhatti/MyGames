@@ -885,7 +885,8 @@ func _let_go(v: Driver) -> void:
 
 # A touch moves nobody, but a push that goes on does.
 func _shoved(v: Driver, delta: float) -> bool:
-	v.pushed = v.pushed + delta if v.body in _touching and _car.engine_force != 0.0 else 0.0
+	# It wears off and is not wiped: a strong car's contact breaks for a frame again and again.
+	v.pushed = v.pushed + delta if v.body in _touching and _car.engine_force != 0.0 else maxf(v.pushed - delta, 0.0)
 	if v.pushed < 0.5:
 		return false
 	_let_go(v)
