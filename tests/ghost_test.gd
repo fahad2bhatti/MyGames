@@ -89,5 +89,7 @@ func _run() -> void:
 		if ghost.global_position.x > 20.0 and ghost.global_position.x < 480.0:
 			between += 1
 	_check(between == 0 and absf(ghost.global_position.x - 500.0) < 20.0, "a respawn jumps")
+	var fast := 400.0 / 3.6 # m/s, SHAHEEN V12 towards a standing car
+	_check(load("res://scripts/net_race.gd").NEAR / fast * 60.0 >= Ghost.DELAY, "the delay is gone before the fastest car gets here")
 	print("PASS" if ok else "FAIL")
 	quit()
