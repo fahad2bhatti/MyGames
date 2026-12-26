@@ -15,6 +15,7 @@ var _name: LineEdit
 var _status: Label
 var _title: Label
 var _map: Label
+var _laps: Button # the host presses it, the others read it
 var _map_btns: Array[Button] = [] # only the host has them
 var _grid: GridContainer
 var _car: Label
@@ -48,7 +49,7 @@ func _process(_delta: float) -> void:
 		_menu.open("mp") # drops the room
 	elif r and r.phase == "load" and r.entered != r.round_n and r.players[r.me].racing:
 		r.entered = r.round_n
-		_menu._drive("net")
+		_menu._drive("net", Room.Tracks.map_of(r.track))
 	elif r and _menu.page == "" and _menu.main.race and r.phase == "race" and not r.players[r.me].racing:
 		_menu.open("room") # the map loaded too late for this race
 	elif r and _menu.page == "mp" and r.me: # let in
@@ -192,6 +193,12 @@ func _build_room() -> Control:
 	_car.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(_car)
 	row.move_child(_car, 1)
+	_laps = _menu._button("", 18)
+	_laps.custom_minimum_size = Vector2(_menu._px(120), _menu._px(52))
+	_laps.pressed.connect(func():
+		var r := Room.current
+		r.set_laps(Room.LAPS[(Room.LAPS.find(r.laps) + 1) % Room.LAPS.size()]))
+	row.add_child(_laps)
 	start_btn = _menu._button("START", 24, true)
 	start_btn.custom_minimum_size = Vector2(_menu._px(190), _menu._px(52))
 	start_btn.pressed.connect(func():
@@ -204,13 +211,16 @@ func _build_room() -> Control:
 	return s[0]
 
 func _fill_room(r: Node) -> void:
-	var now := str(r.players, r.phase, r.me, r.track, Car.pick())
+	var now := str(r.players, r.phase, r.me, r.track, r.laps, Car.pick())
 	if now == _seen:
 		return
 	_seen = now
 	_title.text = "ROOM %s    %d/%d" % [r.code, r.players.size(), Room.MAX]
 	_car.text = Car.CARS[Car.pick()].name
 	_map.text = "MAP: " + Room.Tracks.NAMES[r.track]
+	_laps.text = "LAPS: %d" % r.laps
+	_laps.visible = Room.Tracks.loops(r.track)
+	_laps.disabled = not r.hosting
 	for b in _map_btns:
 		b.visible = r.hosting
 	for c in _grid.get_children():

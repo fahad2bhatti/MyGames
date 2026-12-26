@@ -32,7 +32,6 @@ var _stuck_t := 0.0
 var _roof_t := 0.0
 var _shown := false
 var _route := PackedVector2Array() # start to finish, on the map
-var _loop := PackedVector2Array()  # the rest of the valley road
 var _mid := Vector2.ZERO           # world point in the middle of the map
 var _crash_at := 0.0
 var _stripes: StandardMaterial3D
@@ -44,7 +43,7 @@ func setup(m: Node) -> void:
 	var grid: Array = _room.players.keys().filter(func(s): return _room.players[s].racing)
 	grid.sort()
 	var at := grid.find(_room.me)
-	_track = Tracks.route(m, _room.track)
+	_track = Tracks.route(m, _room.track, _room.laps if Tracks.loops(_room.track) else 1)
 	line = _track.line
 	for k in _track.gates:
 		gates.append(roundi(lerpf(Tracks.START, line.size() - 1, (k + 1.0) / _track.gates)))
@@ -63,8 +62,11 @@ func setup(m: Node) -> void:
 	_room.state.connect(func(s: int, data: PackedByteArray):
 		if ghosts.has(s) and ghosts[s].push(data, Time.get_ticks_msec(), _room.me):
 			ghosts[s].visible = true)
-	_arch(Tracks.START, "START", GREEN, _track.start)
-	_arch(line.size() - 1, "FINISH", Color.WHITE, _track.finish)
+	if _track.lap: # one arch for both
+		_arch(Tracks.START, "START / FINISH", GREEN, _track.start)
+	else:
+		_arch(Tracks.START, "START", GREEN, _track.start)
+		_arch(line.size() - 1, "FINISH", Color.WHITE, _track.finish)
 	_plan_map()
 	_ui.layer = 9 # under the pause menu
 	add_child(_ui)
@@ -196,7 +198,8 @@ func tick() -> void: # from main._race_update
 	if _done:
 		_main.lap_label.text = "FINISHED  %s   waiting for the others" % _main._fmt_time(_done / 1000.0)
 	else:
-		_main.lap_label.text = "P %d/%d   %s   %s" % [place(), ghosts.size() + 1, "GATE %d/%d" % [_main._cp_next, gates.size()] if _main._cp_next < gates.size() else "TO THE FINISH", _main._fmt_time(maxi(ms, 0) / 1000.0)]
+		var lap := "" if _room.laps < 2 or not _track.lap else "LAP %d/%d   " % [clampi((_at - Tracks.START) / _track.lap + 1, 1, _room.laps), _room.laps]
+		_main.lap_label.text = "P %d/%d   %s%s   %s" % [place(), ghosts.size() + 1, lap, "GATE %d/%d" % [_main._cp_next, gates.size()] if _main._cp_next < gates.size() else "TO THE FINISH", _main._fmt_time(maxi(ms, 0) / 1000.0)]
 	if _room.phase == "lobby" and not _shown:
 		_shown = true
 		_show_results()
@@ -218,8 +221,6 @@ func _plan_map() -> void:
 	var all := PackedVector2Array()
 	for p in line:
 		all.append(Vector2(p.x, p.z))
-	if _room.track == 0:
-		all.append_array(_main._trk)
 	var box := Rect2(all[0], Vector2.ZERO)
 	for p in all:
 		box = box.expand(p)
@@ -228,12 +229,10 @@ func _plan_map() -> void:
 	for p in all:
 		far = maxf(far, _mid.distance_to(p))
 	_scale = (_main.map_ctl.size.x * 0.5 - 14.0) / far
-	for i in range(Tracks.START, line.size() - 1, 2):
+	var end: int = Tracks.START + _track.lap if _track.lap else line.size() - 1 # one lap is enough
+	for i in range(Tracks.START, end, 2):
 		_route.append(_on_map(all[i]))
-	_route.append(_on_map(all[line.size() - 1]))
-	if _room.track == 0:
-		for i in range(Tracks.VALLEY_END, _main._trk.size() + 3, 4):
-			_loop.append(_on_map(_main._trk[i % _main._trk.size()]))
+	_route.append(_on_map(all[end]))
 
 func _on_map(p: Vector2) -> Vector2:
 	var r: float = _main.map_ctl.size.x * 0.5
@@ -242,16 +241,14 @@ func _on_map(p: Vector2) -> Vector2:
 func draw_map(map: Control) -> void:
 	var r := map.size.x * 0.5
 	map.draw_circle(Vector2(r, r), r, Color(0.04, 0.05, 0.07, 0.7))
-	if not _loop.is_empty():
-		map.draw_polyline(_loop, Color(0.8, 0.84, 0.92, 0.3), 3.0)
 	map.draw_polyline(_route, Color(1.0, 0.72, 0.2), 6.0)
 	var font := ThemeDB.fallback_font
 	var px := int(r * 0.2)
-	for m: Array in [[_route[0], "START", GREEN], [_route[-1], "FINISH", Color.WHITE]]:
+	for m: Array in [[_route[0], "START / FINISH", GREEN]] if _track.lap else [[_route[0], "START", GREEN], [_route[-1], "FINISH", Color.WHITE]]:
 		map.draw_circle(m[0], 9.0, Color.BLACK)
 		map.draw_circle(m[0], 7.0, m[2])
 		var w := font.get_string_size(m[1], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-		var at := Vector2(clampf(m[0].x - w * 0.5, 0.0, map.size.x - w), clampf(m[0].y + (-14.0 if m[1] == "START" else px + 10.0), px, map.size.y - 4.0)) # apart: the two are neighbours
+		var at := Vector2(clampf(m[0].x - w * 0.5, 0.0, map.size.x - w), clampf(m[0].y + (px + 10.0 if m[1] == "FINISH" else -14.0), px, map.size.y - 4.0)) # apart: the two are neighbours
 		map.draw_string_outline(font, at, m[1], HORIZONTAL_ALIGNMENT_LEFT, -1, px, 6, Color.BLACK)
 		map.draw_string(font, at, m[1], HORIZONTAL_ALIGNMENT_LEFT, -1, px, m[2])
 	for s in ghosts:

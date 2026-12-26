@@ -230,16 +230,27 @@ func _run() -> void:
 			cut += 1
 	_check(menu.page == "room" and cut == 0 and menu.net_menu._grid.get_child_count() == 8, "a full room fits the screen")
 	var maps := [menu.net_menu._map.text]
-	for i in 4:
+	for i in 6:
 		menu.net_menu._map_btns[1].pressed.emit()
 		await _frames(2)
 		maps.append(menu.net_menu._map.text)
-	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: MOUNTAIN PEAK", "MAP: HIGHWAY", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
+	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: FALCON PEAK", "MAP: HIGHWAY", "MAP: CIRCUIT", "MAP: FALCON PASS", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
+	var laps := [menu.net_menu._laps.text]
+	for i in 4:
+		menu.net_menu._laps.pressed.emit()
+		await _frames(2)
+		laps.append(menu.net_menu._laps.text)
+	_check(menu.net_menu._laps.visible and laps == ["LAPS: 1", "LAPS: 2", "LAPS: 3", "LAPS: 5", "LAPS: 1"], "the host picks the laps %s" % str(laps))
+	menu.net_menu._map_btns[1].pressed.emit()
+	await _frames(2)
+	_check(not menu.net_menu._laps.visible, "no laps on a road that does not come back")
+	menu.net_menu._map_btns[0].pressed.emit()
+	await _frames(2)
 	room.hosting = false
 	menu.net_menu.show_page("room") # as when a guest comes in
 	menu.net_menu._map_btns[0].pressed.emit()
 	await _frames(2)
-	_check(room.track == 0 and not menu.net_menu._map_btns[0].visible, "a guest only sees it")
+	_check(room.track == 0 and not menu.net_menu._map_btns[0].visible and menu.net_menu._laps.visible and menu.net_menu._laps.disabled, "a guest only sees it")
 	room.hosting = true
 	menu._back()
 	_check(menu.page == "mp" and menu.Room.current == null, "back in the room leaves it")

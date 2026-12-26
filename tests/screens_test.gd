@@ -41,7 +41,7 @@ func _run() -> void:
 		room.hosting = true
 		room.me = 1
 		room.code = "WWWWW"
-		room.track = 2
+		room.track = 4 # a lapped one: the LAPS button is there
 		for s in range(1, 9):
 			room.players[s] = room._player("WWWWWWWWWWWWWW", 4)
 		menu.open("room")

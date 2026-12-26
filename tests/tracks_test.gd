@@ -1,7 +1,8 @@
 extends SceneTree
 # A map of the multiplayer race: road under the whole line, nothing on it, every place of the grid on the road, and an autopilot
 # that drives it from the grid through every gate to the finish.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/tracks_test.gd -- 0      (VALLEY; 1 CITY, 2 MOUNTAIN PEAK, 3 HIGHWAY)
+#   godot --headless --fixed-fps 60 --path . --script res://tests/tracks_test.gd -- 0 [laps]
+#   (VALLEY; 1 CITY, 2 FALCON PEAK, 3 HIGHWAY, 4 CIRCUIT, 5 FALCON PASS)
 
 const Room := preload("res://scripts/room.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
@@ -22,8 +23,15 @@ func _down(p: Vector3) -> Dictionary:
 func gates_at(race: Node, k: int) -> int:
 	return race.gates[k]
 
+func _set_map(name: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("map", "name", name)
+	cfg.save("user://map.cfg")
+
 func _run() -> void:
 	var track := int(OS.get_cmdline_user_args()[0])
+	var laps := maxi(int(OS.get_cmdline_user_args()[1]), 1) if OS.get_cmdline_user_args().size() > 1 else 1
+	_set_map(Tracks.map_of(track))
 	var room := Room.enter(self)
 	room.hosting = true # a room for one, without the network
 	room.me = 1
@@ -31,6 +39,7 @@ func _run() -> void:
 		room.players[s] = room._player("P%d" % s, 0)
 		room.players[s].racing = true
 	room.track = track
+	room.laps = laps
 	room.phase = "race"
 	room.set_physics_process(false)
 	main = load("res://scenes/main.tscn").instantiate()
@@ -51,7 +60,12 @@ func _run() -> void:
 	for i in line.size() - 1:
 		length += line[i].distance_to(line[i + 1])
 		gap = maxf(gap, line[i].distance_to(line[i + 1]))
-	_check(length > 3000.0 and length < 5000.0 and gap < 8.0, "%s: %.0f m, %d gates" % [Tracks.NAMES[track], length, race.gates.size()])
+	var lap: int = race._track.lap
+	var one := 0.0
+	for i in range(Tracks.START, Tracks.START + lap):
+		one += line[i].distance_to(line[i + 1])
+	var good: bool = one > 1500.0 and one < 6000.0 and line.size() == Tracks.START + laps * lap + 1 if Tracks.loops(track) else length > 3000.0 and length < 5000.0 and lap == 0
+	_check(good and gap < 8.0, "%s: %.0f m, a lap of %.0f m, %d gates" % [Tracks.NAMES[track], length, one, race.gates.size()])
 	var bad := []
 	var box := PhysicsShapeQueryParameters3D.new()
 	box.shape = BoxShape3D.new()
@@ -123,7 +137,7 @@ func _run() -> void:
 		var d: float = car.global_position.distance_to(line[Tracks.START + 40])
 		_check(d < (1.0 if trouble == "stuck" else 6.0) and car.global_basis.y.y > 0.9, "%s: back on the route, %.1f m from where it was" % [trouble, d])
 	race.put_car(gates_at(race, 0) - 2, 0.0, 60.0) # the phone stands still for a second, the car is 60 m on
-	car.global_position += race._along(gates_at(race, 0)) * 60.0
+	car.global_position += line[gates_at(race, 0) + 8] - line[gates_at(race, 0) - 2] # by the road: it bends
 	var before: int = main._cp_next
 	await process_frame
 	await process_frame
@@ -138,7 +152,7 @@ func _run() -> void:
 	var stuck := 0
 	var top := 0.0
 	var seen := [0]
-	while race._done == 0 and t < 60 * 420:
+	while race._done == 0 and t < 60 * 420 * laps:
 		var p := car.global_position
 		for k in range(at, mini(at + 12, line.size())):
 			if p.distance_squared_to(line[k]) < p.distance_squared_to(line[at]):
@@ -167,7 +181,10 @@ func _run() -> void:
 		await physics_frame
 	_check(race._done > 0, "driven to the finish in %.0f s, %.0f km/h at most; at point %d of %d %s, gate %d" % [t / 60.0, top * 3.6, at, line.size(), str(car.global_position.snappedf(0.1)), main._cp_next])
 	_check(car.global_position.distance_to(line[-1]) < 12.0, "the race ends at the chequered line")
+	if Tracks.loops(track):
+		_check(t / 60.0 > laps * one / 40.0, "all %d laps were driven" % laps)
 	main.end_race()
 	Room.drop()
+	_set_map("open") # the next test reads it
 	print("PASS" if ok else "FAIL")
 	quit()

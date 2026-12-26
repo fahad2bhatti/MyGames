@@ -73,10 +73,13 @@ func _to_race(n: int) -> void:
 		_check((g.find_child("Spoiler_3", true, false) != null) == far and g.tune.paint == (5 if far else 0), "race %d: %s drives here with its own parts" % [n, Room.current.players[slot].name])
 	_check(Room.current.track == n - 1 and current_scene.race.line[0].distance_to(current_scene.car.global_position) < 60.0, "race %d is on %s" % [n, Room.Tracks.NAMES[Room.current.track]])
 
+	_check(Room.current.laps == 2 and (n != 1 or current_scene.race.gates.size() == 14), "race %d: %d laps chosen, %d gates" % [n, Room.current.laps, current_scene.race.gates.size()])
+
 func _ready_up() -> void:
 	await create_timer(0.3).timeout
 	if role == "host":
 		Room.current.set_track(Room.current.round_n) # another map every race
+		Room.current.set_laps(2) # only the VALLEY has laps
 		await _wait("everyone ready", Room.current.can_start)
 		current_scene.menu.net_menu._process(0.0)
 		current_scene.menu.net_menu.start_btn.pressed.emit()

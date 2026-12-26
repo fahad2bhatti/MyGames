@@ -9,8 +9,9 @@ const Car := preload("res://scripts/car.gd")
 const Tuning := preload("res://scripts/tuning.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 
-const VERSION := 9       # raise when messages or the race change: only equal versions play together
+const VERSION := 10      # raise when messages or the race change: only equal versions play together
 const MAX := 8
+const LAPS := [1, 2, 3, 5] # the host's choice, on a track that comes back to its start
 const NAME_MAX := 12
 const LOAD_TIME := 60000 # ms a phone may take to load the map
 const LAST_CALL := 60000 # ms the others get after the first finish
@@ -38,6 +39,7 @@ var players := {}        # slot -> {name, car, look (upgrades, see tuning.gd), r
 var results: Array = []  # [slot, name, ms] in finishing order, 0 ms = did not finish
 var round_n := 0         # races started
 var track := 0           # of Tracks.NAMES, the host picks it
+var laps := 1            # of LAPS, the host too
 var go_at := 0           # our clock at GO, 0 = not known yet
 var entered := 0         # the last race whose map we loaded (net_menu.gd)
 var why := ""            # set when the room is over for us
@@ -136,6 +138,11 @@ func set_track(i: int) -> void:
 		track = posmod(i, Tracks.NAMES.size())
 		_tell()
 
+func set_laps(n: int) -> void:
+	if hosting and phase == "lobby" and n in LAPS:
+		laps = n
+		_tell()
+
 func loaded() -> void:
 	_loaded = round_n
 	if hosting:
@@ -193,7 +200,7 @@ func _tell() -> void:
 		list.append([s, p.name, p.car, int(p.ready) | int(p.racing) << 1 | int(p.loaded) << 2 | int(p.gone) << 3, p.time, p.look])
 	for peer in _slots:
 		var to_go: int = go_at - now - mini(_rtt.get(peer, 0), 1000) / 2 if phase == "race" else 0
-		net.send(peer, var_to_bytes(["room", _seq, now, _slots[peer], code, phase, round_n, track, to_go, list, results]), false)
+		net.send(peer, var_to_bytes(["room", _seq, now, _slots[peer], code, phase, round_n, track, to_go, list, results, laps]), false)
 
 func _physics_process(_delta: float) -> void:
 	_ticks += 1
@@ -320,7 +327,7 @@ func _lead() -> void:
 			p.racing = p.racing and p.loaded
 		phase = "race"
 		go_at = now + COUNTDOWN
-		_until = go_at + RACE_MAX
+		_until = go_at + RACE_MAX * (laps if Tracks.loops(track) else 1)
 		_tell()
 	elif phase == "race" and (here.all(func(p): return p.time > 0) or now > _until):
 		var order := players.keys().filter(func(s): return players[s].racing)
@@ -360,15 +367,16 @@ func _got(peer: int, data: PackedByteArray) -> void:
 	match m:
 		["no", var reason] when reason is String:
 			why = reason.left(60)
-		["room", var n, var t, var slot_n, var c, var ph, var rn, var tr, var to_go, var ps, var res] when [n, t, slot_n, rn, tr, to_go].all(func(v): return v is int) and c is String and ph in ["lobby", "load", "race"] and ps is Array and res is Array:
+		["room", var n, var t, var slot_n, var c, var ph, var rn, var tr, var to_go, var ps, var res, var lp] when [n, t, slot_n, rn, tr, to_go, lp].all(func(v): return v is int) and c is String and ph in ["lobby", "load", "race"] and ps is Array and res is Array and lp in LAPS:
 			if n > _heard.get(1, 0) and tr >= 0 and tr < Tracks.NAMES.size() and _copy(slot_n, c, ph, rn, ps, res):
 				_heard[1] = n
 				_host_t = t
 				_host_at = Time.get_ticks_msec()
 				_lost = 0
 				track = tr
+				laps = lp
 				if ph == "race": # a late packet can only put GO later, so the earliest is the best
-					var at := _host_at + clampi(to_go, -RACE_MAX * 2, COUNTDOWN)
+					var at := _host_at + clampi(to_go, -RACE_MAX * (LAPS[-1] + 1), COUNTDOWN)
 					go_at = at if go_at == 0 else mini(go_at, at)
 
 func _copy(slot: int, c: String, ph: String, n: int, ps: Array, res: Array) -> bool:

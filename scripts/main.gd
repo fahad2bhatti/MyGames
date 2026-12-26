@@ -1167,7 +1167,7 @@ func _process(delta: float) -> void:
 		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp(-9.0 * delta))
 		rpm_bar.queue_redraw()
 		map_ctl.queue_redraw()
-		if open_world:
+		if open_world or race:
 			_race_update(delta)
 		else:
 			_lap_update(delta)
@@ -1476,17 +1476,14 @@ func _build_track() -> void:
 		mountain.build(valley.asphalt, valley.gravel, valley.turf)
 		valley.dress()
 		_gate = Node3D.new()
-		var gm := StandardMaterial3D.new()
-		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		gm.albedo_color = Color(1.0, 0.85, 0.1)
-		for b: Array in [[Vector3(-6.3, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(6.3, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(0, 6, 0), Vector3(13.2, 0.6, 0.6)]]:
-			var mi := MeshInstance3D.new()
-			var bx := BoxMesh.new(); bx.size = b[1]; bx.material = gm
-			mi.mesh = bx; mi.position = b[0]
-			_gate.add_child(mi)
+		_gate_frame()
 		add_child(_gate)
 		_move_gate()
 		return
+	_gate = Node3D.new() # hidden but for a multiplayer race
+	_gate.visible = false
+	_gate_frame()
+	add_child(_gate)
 	var circuit := (load("res://assets/race_track.glb") as PackedScene).instantiate() # *-col meshes import with trimesh collision
 	var old: MeshInstance3D = circuit.get_node("Trees") # tells where: each of its trunks has 48 points
 	var woods := Fantasy.new()
@@ -1528,6 +1525,16 @@ func _build_track() -> void:
 			cs.shape = bx
 			cs.transform = Transform3D(Basis(x, zn.cross(x), zn), Vector3((pa.x + pb.x) * 0.5, 2.9, (pa.y + pb.y) * 0.5))
 			body.add_child(cs)
+
+func _gate_frame() -> void: # the yellow arch of a gate
+	var gm := StandardMaterial3D.new()
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.albedo_color = Color(1.0, 0.85, 0.1)
+	for b: Array in [[Vector3(-6.3, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(6.3, 3, 0), Vector3(0.6, 6, 0.6)], [Vector3(0, 6, 0), Vector3(13.2, 0.6, 0.6)]]:
+		var mi := MeshInstance3D.new()
+		var bx := BoxMesh.new(); bx.size = b[1]; bx.material = gm
+		mi.mesh = bx; mi.position = b[0]
+		_gate.add_child(mi)
 
 # ---------------- Headless self-check (godot --headless -- --selftest) ----------------
 func _selftest() -> void:
