@@ -5,6 +5,7 @@ extends Node3D
 
 const Gfx := preload("res://scripts/gfx.gd")
 const CHUNK := 160.0 # m: one draw per kind and square; bigger squares, fewer draws (trees change over one by one in the shader)
+const CHUNK_LOW := 40.0 # ...of the near models and bushes on LOW: with big squares a Mali-G52 worked through 1300 trees to show 24 (10 of 31 ms)
 const REACH := 800.0
 const BUSH_REACH := 160.0
 const KINDS := 3 # Tree0, Tree1, Tree2
@@ -129,6 +130,9 @@ var _bb_mat: ShaderMaterial
 var _turn := 0
 var _meshes := {} # name -> Mesh (with game materials assigned once)
 
+static func _fade() -> float:
+	return FADE if Gfx.high() else FADE * 0.5
+
 func _init() -> void:
 	_models = (load("res://assets/trees/hero_trees.glb") as PackedScene).instantiate()
 
@@ -166,6 +170,8 @@ func _init() -> void:
 	# the card's picture was baked darker: these make it match the model (measured on screen, both from 60 m)
 	_bb_mat.set_shader_parameter("gain", 5.7)
 	_bb_mat.set_shader_parameter("bark_gain", Vector3(1.6, 2.4, 3.0))
+	for m: ShaderMaterial in [_bark_mat, _leaf_mat, _bush_mat, _bb_mat]:
+		m.set_shader_parameter("fade_m", _fade())
 
 static func _tree_shader(key: String, mode: String, body: String) -> Shader:
 	return Gfx._shader(key, "shader_type spatial;\n" + mode + SHARED + body)
@@ -213,85 +219,92 @@ func grove(at: Array[Transform3D], tints: Array[Color], bare := false, snow := 0
 	if at.is_empty():
 		return
 	var is_dot := model == "Dot"
-	var near := (150.0 if model == "Wood" else 120.0) * (1.0 if Gfx.high() else 0.58)
+	var near := (150.0 if model == "Wood" else 120.0) * (1.0 if Gfx.high() else 0.4)
 	var n_kinds := BARE if bare else KINDS
-	var chunks := {} # Vector2i -> variant_idx -> [Array[Transform3D], Array[Color]]
+	for i in at.size():
+		stems.append(at[i].origin)
+	var cast_near := Gfx.high() and not is_dot
+	var far := _split(at, tints, n_kinds, CHUNK)
+	for near_part: bool in [true, false]:
+		var chunks := far if Gfx.high() or not near_part else _split(at, tints, n_kinds, CHUNK_LOW)
+		for c: Vector2i in chunks:
+			for v: int in chunks[c]:
+				var list: Array[Transform3D] = chunks[c][v][0]
+				var cols: Array[Color] = chunks[c][v][1]
+				var mid := Vector3.ZERO
+				for t in list:
+					mid += t.origin
+				mid /= float(list.size())
+				var wide := _radius(list, mid)
+				var turn := 0.0 if is_dot else minf(near, reach)
+				var custom := Color(snow, turn, reach, 1.0)
+
+				if near_part and not is_dot and near > 1.0:
+					var hero_name := ("Bare" if bare else "Tree") + str(v)
+					var hero_mesh := _mesh_for(hero_name)
+					if hero_mesh:
+						var mm := MultiMesh.new()
+						mm.transform_format = MultiMesh.TRANSFORM_3D
+						mm.use_colors = true # Phase 4.14: must be enabled BEFORE instance_count
+						mm.use_custom_data = true
+						mm.mesh = hero_mesh
+						mm.instance_count = list.size()
+						for i in list.size():
+							mm.set_instance_transform(i, list[i].translated(-mid))
+							mm.set_instance_color(i, cols[i].srgb_to_linear())
+							mm.set_instance_custom_data(i, custom)
+						var mi := _shown(mm, mid)
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						mi.visibility_range_begin = 0.0
+						mi.visibility_range_end = turn + wide
+
+				# Phase 5.18: 2-plane billboard for distant chunks
+				var bb_start := 0.0 if is_dot else near
+				if not near_part and reach > bb_start:
+					var bb_name := "BillboardBare0" if bare else ("Billboard" + str(v))
+					var bb_mesh := _mesh_for(bb_name)
+					if bb_mesh:
+						var mm_bb := MultiMesh.new()
+						mm_bb.transform_format = MultiMesh.TRANSFORM_3D
+						mm_bb.use_colors = true # must be enabled BEFORE instance_count
+						mm_bb.use_custom_data = true
+						mm_bb.mesh = bb_mesh
+						mm_bb.instance_count = list.size()
+						for i in list.size():
+							mm_bb.set_instance_transform(i, list[i].translated(-mid))
+							mm_bb.set_instance_color(i, cols[i].srgb_to_linear())
+							mm_bb.set_instance_custom_data(i, custom)
+						var mi_bb := _shown(mm_bb, mid)
+						mi_bb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						mi_bb.visibility_range_begin = maxf(bb_start - _fade() - wide, 0.0)
+						mi_bb.visibility_range_end = reach + wide
+	_turn += 1
+
+# The trees of one grove by square and kind: Vector2i -> kind -> [Array[Transform3D], Array[Color]]
+func _split(at: Array[Transform3D], tints: Array[Color], n_kinds: int, side: float) -> Dictionary:
+	var chunks := {}
 	for i in at.size():
 		var t := at[i]
-		stems.append(t.origin)
-		var c := Vector2i(floori(t.origin.x / CHUNK), floori(t.origin.z / CHUNK))
+		var c := Vector2i(floori(t.origin.x / side), floori(t.origin.z / side))
 		var v := (_turn + i) % n_kinds
 		if not chunks.has(c):
 			chunks[c] = {}
 		if not chunks[c].has(v):
 			chunks[c][v] = [[] as Array[Transform3D], [] as Array[Color]]
-		var col := _jitter_tint(tints[(_turn + i) % tints.size()], _turn * 31 + i)
 		chunks[c][v][0].append(t)
-		chunks[c][v][1].append(col)
-	_turn += 1
-
-	var cast_near := Gfx.high() and not is_dot
-	for c: Vector2i in chunks:
-		for v: int in chunks[c]:
-			var list: Array[Transform3D] = chunks[c][v][0]
-			var cols: Array[Color] = chunks[c][v][1]
-			var mid := Vector3.ZERO
-			for t in list:
-				mid += t.origin
-			mid /= float(list.size())
-			var wide := _radius(list, mid)
-			var turn := 0.0 if is_dot else minf(near, reach)
-			var custom := Color(snow, turn, reach, 1.0)
-
-			if not is_dot and near > 1.0:
-				var hero_name := ("Bare" if bare else "Tree") + str(v)
-				var hero_mesh := _mesh_for(hero_name)
-				if hero_mesh:
-					var mm := MultiMesh.new()
-					mm.transform_format = MultiMesh.TRANSFORM_3D
-					mm.use_colors = true # Phase 4.14: must be enabled BEFORE instance_count
-					mm.use_custom_data = true
-					mm.mesh = hero_mesh
-					mm.instance_count = list.size()
-					for i in list.size():
-						mm.set_instance_transform(i, list[i].translated(-mid))
-						mm.set_instance_color(i, cols[i].srgb_to_linear())
-						mm.set_instance_custom_data(i, custom)
-					var mi := _shown(mm, mid)
-					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					mi.visibility_range_begin = 0.0
-					mi.visibility_range_end = turn + wide
-
-			# Phase 5.18: 2-plane billboard for distant chunks
-			var bb_start := 0.0 if is_dot else near
-			if reach > bb_start:
-				var bb_name := "BillboardBare0" if bare else ("Billboard" + str(v))
-				var bb_mesh := _mesh_for(bb_name)
-				if bb_mesh:
-					var mm_bb := MultiMesh.new()
-					mm_bb.transform_format = MultiMesh.TRANSFORM_3D
-					mm_bb.use_colors = true # must be enabled BEFORE instance_count
-					mm_bb.use_custom_data = true
-					mm_bb.mesh = bb_mesh
-					mm_bb.instance_count = list.size()
-					for i in list.size():
-						mm_bb.set_instance_transform(i, list[i].translated(-mid))
-						mm_bb.set_instance_color(i, cols[i].srgb_to_linear())
-						mm_bb.set_instance_custom_data(i, custom)
-					var mi_bb := _shown(mm_bb, mid)
-					mi_bb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					mi_bb.visibility_range_begin = maxf(bb_start - FADE - wide, 0.0)
-					mi_bb.visibility_range_end = reach + wide
+		chunks[c][v][1].append(_jitter_tint(tints[(_turn + i) % tints.size()], _turn * 31 + i))
+	return chunks
 
 # Phase 3.11 & 4.12: Bush variants (Bush0, Bush1), chunked into 80 m MultiMeshInstance3Ds with use_colors.
 func bushes(at: Array[Transform3D], tints: Array[Color], snow := 0.0, reach := BUSH_REACH) -> void:
 	if at.is_empty():
 		return
 	var r := reach * (1.0 if Gfx.high() else 0.65)
+	var side := CHUNK if Gfx.high() else CHUNK_LOW
 	var chunks := {}
 	for i in at.size():
 		var t := at[i]
-		var c := Vector2i(floori(t.origin.x / CHUNK), floori(t.origin.z / CHUNK))
+		var c := Vector2i(floori(t.origin.x / side), floori(t.origin.z / side))
 		var v := (_turn + i) % BUSHES
 		if not chunks.has(c):
 			chunks[c] = {}

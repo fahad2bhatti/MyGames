@@ -66,6 +66,15 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x, 0.0, b.y)), 0.0)).xyz);
 }
 """
+# On LOW the ground, half of the picture, reads 4 textures instead of 9: 4 of 27 ms on a Mali-G52. Rock is looked at from its steepest
+# side only, and small bumps take no light.
+const ROCK := """	vec3 r = texture(detail, wp.zy * GRAIN).rgb * w.x + mid * w.y + texture(detail, wp.xy * GRAIN).rgb * w.z;
+	r = mix(texture(detail, wp.zy * 0.0041).rgb * w.x + big * w.y + texture(detail, wp.xy * 0.0041).rgb * w.z, r, 0.15 + 0.85 * near); // far off the small pattern repeats visibly
+"""
+const ROCK_LOW := """	vec3 r = mix(big, mix(mid, texture(detail, (w.x > w.z ? wp.zy : wp.xy) * GRAIN).rgb, w.x + w.z), 0.15 + 0.85 * near);
+"""
+const BUMPS := "vec2 b = (texture(bump, wp.xz * 0.06).rg - 0.5) * 2.0 * near * mix(0.3, 0.9, steep);"
+const BUMPS_LOW := "vec2 b = vec2(0.0);"
 const LIFTED := """const vec2 GRAIN = vec2(0.04);
 void vertex() { // UV.x: how far this point hangs down: the squares' skirts hide the gaps between fine and coarse ones; UV.y: 1 in a coarse one
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -101,8 +110,12 @@ func _init(at_: Vector2, size_: Vector2i, cell_: float, heights: PackedFloat32Ar
 # ordinary meshes, not for draw().
 static func material(key: String, uniforms: String, zones: String, plain := false) -> ShaderMaterial:
 	Gfx._textures()
+	var land := LAND
+	if not Gfx.high():
+		key += "_low"
+		land = land.replace(ROCK, ROCK_LOW).replace(BUMPS, BUMPS_LOW)
 	var m := ShaderMaterial.new()
-	m.shader = Gfx._shader(key + ("_plain" if plain else ""), LAND.replace("//UNIFORMS\n", uniforms).replace("//ZONES\n", zones).replace("//VERTEX\n", PLAIN if plain else LIFTED))
+	m.shader = Gfx._shader(key + ("_plain" if plain else ""), land.replace("//UNIFORMS\n", uniforms).replace("//ZONES\n", zones).replace("//VERTEX\n", PLAIN if plain else LIFTED))
 	m.set_shader_parameter("detail", Gfx._detail)
 	m.set_shader_parameter("bump", Gfx._bump)
 	return m

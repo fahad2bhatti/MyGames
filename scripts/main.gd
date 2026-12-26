@@ -29,7 +29,7 @@ const SKID_MAX := 1200 # ribbon pieces (~0.35 m each) shared by both rear tyres
 
 var car: VehicleBody3D
 var cam := Camera3D.new()
-var contact_shadow: Decal
+var contact_shadow: Node3D
 var fps_label: Label
 var dust: CPUParticles3D
 var smoke: Array[CPUParticles3D] = []
@@ -405,6 +405,20 @@ func _build_sky() -> void:
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 
 func _build_contact_shadow() -> void:
+	if not Gfx.high(): # a decal costs a Mali-G52 2.4 of 27 ms; this flat picture lies between the wheels (_process)
+		var flat := MeshInstance3D.new()
+		flat.mesh = PlaneMesh.new()
+		flat.mesh.size = Vector2(2.7, 5.2)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = _soft_tex(1.4)
+		m.albedo_color = Color(0, 0, 0, 0.8)
+		flat.material_override = m
+		flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		contact_shadow = flat
+		add_child(flat)
+		return
 	# Projected onto the road as a Decal so it never shows edge-on as a line.
 	contact_shadow = Decal.new()
 	contact_shadow.texture_albedo = _soft_tex(1.4)
@@ -1168,8 +1182,9 @@ func _process(delta: float) -> void:
 		speed_label.text = "%d km/h" % roundi(kmh)
 		gear_label.text = _gear(kmh)
 		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp(-9.0 * delta))
-		rpm_bar.queue_redraw()
-		map_ctl.queue_redraw()
+		if Engine.max_fps != 30 or Engine.get_process_frames() % 2: # LOW is held at 30: 2.5 ms on a Mali-G52 phone, every other frame is enough
+			rpm_bar.queue_redraw()
+			map_ctl.queue_redraw()
 		if open_world or race:
 			_race_update(delta)
 		else:
@@ -1194,7 +1209,17 @@ func _process(delta: float) -> void:
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
 	var seen := car.get_global_transform_interpolated() # where it is drawn
 	# keep the contact shadow projecting onto the road under the chassis
-	if contact_shadow:
+	if contact_shadow is MeshInstance3D:
+		var low := 0.0
+		var on_ground := 0
+		for w in car.get_children():
+			if w is VehicleWheel3D and w.is_in_contact():
+				low += car.to_local(w.get_contact_point()).y
+				on_ground += 1
+		contact_shadow.visible = on_ground > 1
+		if on_ground > 1:
+			contact_shadow.global_transform = Transform3D(seen.basis.orthonormalized(), seen * Vector3(0, low / on_ground + 0.04, 0))
+	elif contact_shadow:
 		contact_shadow.global_position = seen.origin + Vector3.UP * 0.4
 		contact_shadow.global_rotation = Vector3(0, seen.basis.get_euler().y, 0)
 	_update_fx(delta)
