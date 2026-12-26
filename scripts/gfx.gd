@@ -37,7 +37,13 @@ static func _write(key: String, value: Variant) -> void:
 	c.save(GFX_FILE)
 
 static func high() -> bool:
-	return _read("high", true)
+	return _read("high", not weak(RenderingServer.get_video_adapter_name()))
+
+# Phones that draw HIGH at 10 FPS (measured on a Mali-G52: 11, on LOW 25). They start on LOW: a map built on HIGH keeps its trees and materials
+# when the picture turns LOW during the drive.
+static func weak(chip: String) -> bool:
+	var r := RegEx.create_from_string("Mali-(T|G3|G5[127]\\b)|Adreno.* ([345]\\d\\d|6[01]\\d)$|PowerVR Rogue")
+	return r.search(chip) != null
 
 static func set_high(on: bool) -> void:
 	_write("high", on)

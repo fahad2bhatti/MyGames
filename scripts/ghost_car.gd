@@ -264,7 +264,7 @@ func _touch(state: PhysicsDirectBodyState3D, car: Node3D, now: float, he: Array,
 		given_at = now
 		given -= Vector3(n.x, n.y, arm2) * push
 		_own += Vector3(n.x, n.y, arm) * push
-	var part := maxf(minf(deep * 6.0, PART) - maxf(-closing, 0.0) - maxf(closing, 0.0) * BOUNCE, 0.0) * 0.5
+	var part := maxf(minf(deep * 12.0, PART) - maxf(-closing, 0.0) - maxf(closing, 0.0) * BOUNCE, 0.0) * 0.5
 	return [Vector3(n.x, 0, n.y) * (push / m + part), push * arm / (1.4 * m), closing, state.transform.origin + Vector3(at.x, 0.6, at.y)]
 
 # Half the width and length of the car as it is drawn. The hull in car.gd is up to 0.7 m longer at each end: cars banged in the air.
