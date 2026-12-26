@@ -4,6 +4,7 @@ extends CanvasLayer
 
 const MAIN := "res://scenes/main.tscn"
 const Look := preload("res://scripts/look.gd")
+const Gfx := preload("res://scripts/gfx.gd")
 
 var credit: Control
 var car: Control
@@ -31,15 +32,22 @@ func _build() -> void:
 	var black := ColorRect.new()
 	black.color = Color.BLACK
 	_full(black, _all)
+	credit = Control.new()
+	_full(credit, _all)
 	var box := CenterContainer.new()
-	_full(box, _all)
+	_full(box, credit)
 	var col := VBoxContainer.new()
 	box.add_child(col)
 	for d: Array in [["Presented by", 17, Look.SUB], ["FAHAD APPS", 40, Look.TEXT]]:
 		var l := Look.label(d[0], d[1], d[2], k)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		col.add_child(l)
-	credit = box
+	if not Gfx._read("started", false): # the shaders are translated for this phone once: 40 s on a Mali-G52
+		var l := Look.label("The first start takes longer: getting ready for your phone", 14, Look.SUB, k)
+		_full(l, credit)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		l.offset_bottom = -30.0 * k - Look.insets()[3]
 	car = Control.new()
 	_full(car, _all)
 	car.pivot_offset = screen * 0.5
@@ -91,6 +99,7 @@ func _play() -> void:
 		await tree.process_frame
 	for i in 20: # the first frames are slow, a fade would jump
 		await tree.process_frame
+	Gfx._write("started", true)
 	await _fade(credit, 0.0, 0.8).finished
 	open = true
 	car.scale = Vector2.ONE * 1.07

@@ -33,6 +33,7 @@ func _run() -> void:
 	await process_frame
 	var intro := current_scene
 	var id := intro.get_instance_id()
+	_check(intro.credit.get_child_count() == 2, "the first start says that it takes longer")
 	_check(intro.credit.modulate.a < 0.2 and intro.body.modulate.a == 0.0, "black at first")
 	_check(await _wait(func(): return current_scene and current_scene != intro and current_scene.get("menu")), "the game loads behind it")
 	_check(intro.credit.modulate.a == 1.0 and intro.is_inside_tree(), "...while the credit is shown")
@@ -45,5 +46,6 @@ func _run() -> void:
 	_check(await _wait(func(): return not is_instance_id_valid(id), 3.0) and current_scene.menu.page == "start" and paused, "a tap opens the start page, and only that")
 	_tap()
 	_check(current_scene.menu.page == "menu", "START ENGINE can be tapped then")
+	_check(load("res://scripts/gfx.gd")._read("started", false), "...and only the first")
 	print("PASS" if ok else "FAIL")
 	quit()
