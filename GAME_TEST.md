@@ -2,18 +2,41 @@
 
 Jo kaam ho jaye us ki line yahan se hata do. FAIL ho to line rehne do aur sath likh do kya hua.
 
-Likha: 2026-12-26 raat, hero darakhton aur van fix ke merge ke baad.
+Likha: 2026-12-27 subah 4 baje, kamzor phone (Redmi) ke kaam ke beech. User ne kaha: baqi kaam subah.
 
-## Nayi session: pehle ye parho
+## Nayi session: yahan se shuru karo
 
-**Haal:** `main` = `0a87d66`, GitHub par push ho chuka. Phone par `build/junoon_0a87d66.apk` hai (saves mehfooz); sirf START screen tak dekha, wahan koi error nahi.
+**Haal:** `all-maps` ka sara kaam `main` mein hai aur push ho chuka. Police (branch `police`, doosri session) `main` mein NAHI: pehle user Pixel par `junoon_police.apk` chala kar haan kahe. Pixel par us se pehle kuch install mat karo.
 
-**Is dafa ho chuka**
-1. Naye hero darakht aur jhariyan (Antigravity, `4e76b01`; `models/hero_trees.py` -> `assets/trees/`).
-2. Darakht paas aur door ek rang ke, har darakht apni baari par aahista badalta hai (blink wala fix), mipmaps on (`e02fd97`).
-3. Van wala fix: upgraded gaari ke dhakke se khari van ab chhoot jati hai, khisakti aur sarak mein dhansti nahi (`c9e8d9d`).
+**2026-12-27 ko hua**
+1. Naya icon aur opening; multiplayer: northern road ke race maps, DESERT laps, takkar ke do fix (`fdd11b3`, `bb532cf`).
+2. Redmi par game 77 ki jagah 27 s mein khulti hai (`80ecfa0`, pipeline cache). Install ke baad pehli dafa ab bhi ~77 s.
+3. GRAPHICS: AUTO / HIGH / LOW (`f3233cd`). AUTO: `Gfx.weak()` chip aur processor dekhta hai, phir `main._watch_fps`.
+4. LOW halka kiya (`d46ed5f`; HIGH waisa hi): qareeb ke darakhton ke khaane 160 ki jagah 40 m (`fantasy_trees.gd` `CHUNK_LOW`; pehle 1300 model chip se guzarte the, nazar 24 aate the), 3D darakht 48-60 m tak, zameen 9 ki jagah 4 textures (`land.gd` `ROCK_LOW`), decal ki jagah sada saaya, chhota map har doosre frame.
 
-**Tests:** darakhton se pehle poora suite 107 PASS (`build/cars/all_fix_city_traffic.log`). Merge ke baad sirf mutaliqa 7 PASS: `city_traffic`, `road_clear`, `city ground`, `north life`, `travel home`, `gfx`, `weather`. Baqi suite naye darakhton par nahi chala. User chahta hai ke sirf tabdeeli wale tests chalein; poora suite sirf `car.gd`/collision par ya jab wo kahe.
+**Adhoora kaam: LOW par "smooth aur clear" (user ki maang, agla kadam yahi hai)**
+
+Redmi (Mali-G52, 60 Hz), GRAPHICS LOW, valley sample 205 se 12 s, 87 km/h, TRAFFIC OFF. "Der wale" = 41 ms se lambe frames:
+
+| | 480 lines | 600 | 720 |
+|---|---|---|---|
+| pehle | 48-55 % | nahi naapa | nahi naapa |
+| ab | 4-19 % | 31-43 % | 63 % |
+
+- [ ] **1. Pehle user se poocho** ke Redmi par ab kaisa lagta hai.
+- [ ] **2. 480 par 5 % se kam.** `TONE_MAPPER_FILMIC` (ACES ki jagah, sirf LOW par) 2 ms bachata hai: khaanon wale fix se pehle is ke sath 3-5 % tha. Rang pheeka hota hai; exposure 1.1, white 2.5, contrast 1.18, saturation 1.15 ACES ke qareeb laga (sirf laptop par dekha). User ko tasveer dikha kar lagao.
+- [ ] **3. Processor ka hissa** (chalte hue har frame, ms): physics 5-9, draw 5, HUD 2-4, scripts 2-3. `Gfx.high()` har dafa file parhta hai: `_process` mein mat bulao.
+- [ ] **4. Phir 540/600 lines** (`Gfx.lines()`). 480 -> 600 ka kharch 5-7 ms hai. FSR Mobile renderer par chalta hi nahi.
+- [ ] **5. Shehar, FALCON PASS, desert aur northern road** Redmi par bilkul nahi naape. Shehar aur desert ke darakht alag code se hain.
+- [ ] **6. Khulne ke 27 s**: ~13 s poora naqsha banta hai. Tajweez: pehle menu, naqsha peeche. User ne abhi haan nahi kaha.
+
+Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, hawa band, ek taraf ki pattiyan (har ek 0-1.3 ms); fog aur aasman ki parchhai band (0); sooraj ko rokna (0.5 ms); FPS ki had 31 ya baghair had (farq nahi).
+
+**Naapne ka tareeqa** (`my-game/build/fps_probe`, git mein nahi): `gputest.gd` alag app "GPU TEST" (com.example.gputest) mein autoload hota hai, `build.sh` APK banata hai, `trial.sh` lagata aur natija parhta hai. In mein scratchpad ke raaste likhe hain: pehle badlo. Kharch `RenderingServer.force_draw(false)` se naapo: screen ki 60 Hz dhadkan aam naap mein farq chhupa deti hai. On/off baari baari karo, phone garam hone se numbers khisakte hain.
+
+**Tests aaj:** `gfx`, `road_clear`, `menu`, `intro`, `settings` PASS (LOW wale kaam ke baad); northern road LOW par laptop par dekha, shader error nahi. `net_test.sh` kabhi kabhi FAIL hota hai (3 mein 2 dafa, phir PASS): wajah nahi mili. Poora suite nahi chala.
+
+**Phones:** Redmi USB par `057758c30405`; test ke waqt us par screen on rakho, install 90 s mein na ho to phone par ijazat ka dialog dekho. Pixel 7a `192.168.18.121:5555`. Export ke aage `ANDROID_ADB_SERVER_PORT=5039` lagao, warna adb band ho jata hai. Test APKs `/tmp` mein jama mat karo: wo RAM hai, bhar jaye to APK kharab banti hai.
 
 **Kahan kaam karna hai**
 - `/home/fahad/games/my-game-all` (branch `all-maps`): tests, tasveerein aur APK yahin se.
@@ -32,7 +55,7 @@ Likha: 2026-12-26 raat, hero darakhton aur van fix ke merge ke baad.
 - Sab tests, doosri session ke sath baari le kar: `bash /home/fahad/games/my-game/build/tools/all.sh`
 - Tasveer aur ginti: `bash .../tools/shot.sh 45 open CLEAR <folder> 1 0 n30 h2200 f2600` (map open/north/desert; 1 = HIGH, 0 = LOW; `n` sarak ka point, `h` highway m, `f` FALCON PASS m, ya `naam=x,y,z,tx,ty,tz`).
 - Patte sarak se kitni door: `bash .../tools/crowns.sh open` (ya north, desert, circuit). Headless mein mat chalao: jagah ghalat parhta hai.
-- APK: `flock /tmp/godot.lock godot --headless --path /home/fahad/games/my-game-all --export-debug Android /home/fahad/games/my-game/build/junoon.apk`, phir `adb start-server` (export adb band kar deta hai).
+- APK: `flock /tmp/godot.lock godot --headless --path /home/fahad/games/my-game-all --export-debug Android /home/fahad/games/my-game/build/junoon.apk`, aage `ANDROID_ADB_SERVER_PORT=5039` ke sath.
 - Phone wireless adb par: `adb connect 192.168.18.121:5555` (phone restart ho to USB se `adb tcpip 5555` dobara). FPS: `adb shell dumpsys SurfaceFlinger --timestats -enable -clear`, phir `-dump`, `SurfaceView[com.example.mygame` layer ka `averageFPS`.
 - Phone: pehle saves ka backup `adb exec-out run-as com.example.mygame tar c files > <folder>/files.tar`, phir `adb install -r`. Kabhi uninstall ya clear mat karo.
 
@@ -74,6 +97,9 @@ Likha: 2026-12-26 raat, hero darakhton aur van fix ke merge ke baad.
 Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein sirf purane commit `3d4f82c` se numbers ke muqable wali list baqi hai.
 
 ## Phone par
+- [ ] Redmi, GRAPHICS LOW: gaari ke neeche ka naya saaya (dhalan, chhalang, raat), darakhton ka 3D se card banna, chattan ki lakeerein
+- [ ] do phones: takkar ab kaisi lagti hai (user ne abhi raaye nahi di)
+- [ ] DESERT: user ne kaha "sahi nahi chal raha"; poocho kya: atakta hai, band hota hai, ya gaari?
 - [ ] darakht chalte hue blink ya rang to nahi badalte: valley, highway, FALCON PASS, northern road
 - [ ] darakht raat ko aur GRAPHICS LOW mein
 - [ ] race track (story chapter 5 aur 6) ke darakht
