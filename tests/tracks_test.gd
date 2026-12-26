@@ -2,7 +2,7 @@ extends SceneTree
 # A map of the multiplayer race: road under the whole line, nothing on it, every place of the grid on the road, and an autopilot
 # that drives it from the grid through every gate to the finish.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/tracks_test.gd -- 0 [laps]
-#   (VALLEY; 1 CITY, 2 FALCON PEAK, 3 HIGHWAY, 4 CIRCUIT, 5 FALCON PASS)
+#   (VALLEY; 1 CITY, 2 FALCON PEAK, 3 HIGHWAY, 4 CIRCUIT, 5 FALCON PASS, 6 CHEENAR, 7 SHEESHA, 8 BARFANI, 9 DESERT)
 
 const Room := preload("res://scripts/room.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
@@ -64,7 +64,7 @@ func _run() -> void:
 	var one := 0.0
 	for i in range(Tracks.START, Tracks.START + lap):
 		one += line[i].distance_to(line[i + 1])
-	var good: bool = one > 1500.0 and one < 6000.0 and line.size() == Tracks.START + laps * lap + 1 if Tracks.loops(track) else length > 3000.0 and length < 5000.0 and lap == 0
+	var good: bool = one > 1500.0 and one < 8000.0 and line.size() == Tracks.START + laps * lap + 1 if Tracks.loops(track) else length > 3000.0 and length < 5000.0 and lap == 0
 	_check(good and gap < 8.0, "%s: %.0f m, a lap of %.0f m, %d gates" % [Tracks.NAMES[track], length, one, race.gates.size()])
 	var bad := []
 	var box := PhysicsShapeQueryParameters3D.new()

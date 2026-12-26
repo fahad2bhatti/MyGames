@@ -936,7 +936,7 @@ func _move_gate() -> void:
 		return
 	var i := _target()
 	var t := _tangent(i)
-	_gate.visible = not roam
+	_gate.visible = not roam and own == null
 	_gate.position = Vector3(_trk[i].x, _trk_y[i], _trk[i].y)
 	_gate.rotation.y = atan2(t.x, t.y)
 
@@ -952,8 +952,8 @@ func end_race() -> void:
 		car.frozen = free_cam
 
 func _race_update(delta: float) -> void:
-	lap_label.visible = own == null
-	if own:
+	lap_label.visible = own == null or race != null
+	if own and race == null:
 		return
 	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
 	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
@@ -1001,8 +1001,11 @@ func close_pass(points: int) -> void: # called by traffic.gd
 	sfx.one("close", -12.0)
 
 func _respawn() -> void: # back onto the nearest road sample, facing along it
-	sfx.one("respawn", -10.0)
 	_off_t = 0.0
+	if race and own: # roads lie over each other on those mountains: the nearest may be further on. Back to where the race got to
+		race._put_back()
+		return
+	sfx.one("respawn", -10.0)
 	var on: Node = borders if open_world and borders.on(car.global_position) >= 0 else _place(car.global_position) if desert == null else desert.town if desert.town.near(car.global_position) else null
 	if on:
 		var to: Array = on.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
@@ -1444,8 +1447,7 @@ func _add_mark_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vect
 
 func _build_track() -> void:
 	if own:
-		_gate = Node3D.new() # never shown
-		add_child(_gate)
+		_hidden_gate()
 		return
 	if open_world:
 		var world := (load("res://assets/open_world.glb") as PackedScene).instantiate()
@@ -1480,10 +1482,7 @@ func _build_track() -> void:
 		add_child(_gate)
 		_move_gate()
 		return
-	_gate = Node3D.new() # hidden but for a multiplayer race
-	_gate.visible = false
-	_gate_frame()
-	add_child(_gate)
+	_hidden_gate()
 	var circuit := (load("res://assets/race_track.glb") as PackedScene).instantiate() # *-col meshes import with trimesh collision
 	var old: MeshInstance3D = circuit.get_node("Trees") # tells where: each of its trunks has 48 points
 	var woods := Fantasy.new()
@@ -1525,6 +1524,12 @@ func _build_track() -> void:
 			cs.shape = bx
 			cs.transform = Transform3D(Basis(x, zn.cross(x), zn), Vector3((pa.x + pb.x) * 0.5, 2.9, (pa.y + pb.y) * 0.5))
 			body.add_child(cs)
+
+func _hidden_gate() -> void: # seen only in a multiplayer race
+	_gate = Node3D.new()
+	_gate.visible = false
+	_gate_frame()
+	add_child(_gate)
 
 func _gate_frame() -> void: # the yellow arch of a gate
 	var gm := StandardMaterial3D.new()

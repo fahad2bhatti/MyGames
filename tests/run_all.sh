@@ -36,7 +36,7 @@ rm -f "$UD/settings.cfg"
 run "other players' car" --script res://tests/ghost_test.gd
 run "cars that hit each other" --script res://tests/bump_test.gd
 out="$(GODOT="$GODOT" bash tests/net_test.sh)"; grep -q '^PASS' <<<"$out" && echo "PASS  multiplayer room" || { echo "FAIL  multiplayer room"; grep -E "FAIL|SCRIPT" <<<"$out"; fails=$((fails + 1)); }
-for t in 0 1 2 3 4 5; do run "race map $t" --fixed-fps 60 --script res://tests/tracks_test.gd -- $t; done
+for t in 0 1 2 3 4 5 6 7 8 9; do run "race map $t" --fixed-fps 60 --script res://tests/tracks_test.gd -- $t; done
 run "race map 0, two laps" --fixed-fps 60 --script res://tests/tracks_test.gd -- 0 2
 run "light picture on a slow phone" --script res://tests/gfx_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
