@@ -12,6 +12,7 @@ const Plan := preload("res://scripts/city_plan.gd")
 const Kit := preload("res://scripts/city_kit.gd")
 const Signals := preload("res://scripts/city_signals.gd")
 const Cars := preload("res://scripts/city_cars.gd")
+const Police := preload("res://scripts/police.gd")
 const TOWN := { # as KINDS; speed: share of what the street allows; pull: m/s^2; big: keeps to the wide streets
 	car = {size = Vector3(1.7, 1.45, 4.1), mass = 1050.0, speed = [0.9, 1.1], pull = 2.6, big = false, lamps = [Vector3(0.55, 0.55, 2.08), Vector3(0.65, 0.72, -2.08)],
 		paint = [Color(0.86, 0.86, 0.84), Color(0.42, 0.07, 0.08), Color(0.10, 0.17, 0.33), Color(0.72, 0.66, 0.52), Color(0.15, 0.25, 0.19)]},
@@ -117,6 +118,9 @@ class Driver extends Vehicle:
 	var red := 0.0        # s the brake lights stay on
 	var broken := false
 	var lost := false     # drives on after a knock, but is not quite where the others expect it
+	var brake := BRAKE    # the police drive harder than the others...
+	var headway := HEADWAY
+	var sight := 45.0     # ...and look further ahead, m
 	# driving over into its lane: `side` m to the right of it and pointing `lean` to the right when it began, `gone` of `over` m done
 	var side := 0.0
 	var lean := 0.0
@@ -157,6 +161,7 @@ var _knocked: Array[Driver] = [] # ...and has run into
 var _fleet := {}                # kind -> Fleet
 var _night: Array[Node3D] = []
 var _paint: ShaderMaterial
+var police: Police
 
 func _ready() -> void:
 	_main = get_parent()._main
@@ -188,6 +193,10 @@ func prepare() -> void:
 		f.glow = _drawn(_beam(_glow(TOWN[kind].lamps), TOWN[kind].size.z * 0.5), count[kind], null)
 		_fleet[kind] = f
 	_sleep(true)
+	police = Police.new()
+	police.name = "Police"
+	police.prepare(self)
+	add_child(police)
 
 func _exit_tree() -> void: # lanes hold each other: they would never be freed
 	for l in lanes:
@@ -452,6 +461,9 @@ func _physics_process(delta: float) -> void:
 		if v.hit or v.lost:
 			_loose.append(v)
 	_loose.append_array(_knocked)
+	for c in police.cops: # they do not keep to the lanes either
+		if c.out:
+			_loose.append(c.unit)
 	_touching = _car.get_colliding_bodies()
 	for v in _close:
 		if not v.hit and (_run_into(v, delta) or _shoved(v, delta)):
@@ -561,7 +573,7 @@ func _want(v: Driver) -> float:
 
 # Speed that keeps the distance to somebody `gap` m ahead who does `speed`.
 func _follow(v: Driver, gap: float, speed: float, room := ROOM) -> float:
-	return sqrt(maxf(speed * speed + 2.0 * BRAKE * (gap - room - HEADWAY * v.speed), 0.0))
+	return sqrt(maxf(speed * speed + 2.0 * v.brake * (gap - room - v.headway * v.speed), 0.0))
 
 # The next one in lane l after s.
 func _behind(l: Lane, s: float, me: Driver) -> Driver:
@@ -574,7 +586,7 @@ func _behind(l: Lane, s: float, me: Driver) -> Driver:
 # The player or a wreck: whatever stands in the way ahead, in lane or not.
 func _dodge(v: Driver, b: RigidBody3D, left: float) -> float:
 	var d := b.global_position - v.body.global_position
-	if d.length_squared() > 2000.0 or absf(d.y) > 3.0:
+	if d.length_squared() > v.sight * v.sight or absf(d.y) > 3.0:
 		return INF
 	var z := v.body.global_basis.z
 	var ahead := d.dot(z)
@@ -797,7 +809,7 @@ func _hidden(q: Vector2) -> bool: # behind houses, seen from the camera
 func _sleep(yes: bool) -> void:
 	_here = not yes
 	_prev_p = Vector3.INF
-	visible = not yes
+	visible = not yes or (police and police.out) # a chase goes on outside
 	for v: Driver in vehicles + _parked:
 		_leave(v)
 		v.body.process_mode = Node.PROCESS_MODE_DISABLED if yes else Node.PROCESS_MODE_INHERIT # no physics either
@@ -849,6 +861,8 @@ func _struck(v: Driver, b: RigidBody3D, half: Vector2, delta: float) -> bool:
 	var closing := -speed.dot(blow)
 	if closing < 2.0:
 		return false # a touch: the physics engine sorts it out
+	if b == _car:
+		police.crashed(v.body.global_position, closing)
 	var n := Vector3(blow.x, 0, blow.y)
 	var x := v.body.global_basis.x
 	var at := x * clampf(d.dot(x), -v.wide * 0.5, v.wide * 0.5) + z * clampf(d.dot(z), -v.half, v.half) # where they meet, from the middle of v

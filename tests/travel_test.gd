@@ -225,3 +225,10 @@ func _home() -> void: # from the north, where the city has to be built behind th
 	for i in 120:
 		await physics_frame
 	_check(main.city != null and main.city.get_node("Traffic").vehicles.any(func(v) -> bool: return v.body.linear_velocity.length() > 2.0), "the city lives: its traffic drives")
+	var police: Node = main.city.get_node("Traffic").police
+	main.roam = true
+	police.report("light", "RED LIGHT", 300, "")
+	await physics_frame
+	await physics_frame
+	_check(police._main == main and police._ui.is_inside_tree() and police._chip.visible, "and its police")
+	police.reset()

@@ -39,6 +39,7 @@ const MOUTH := 24.0 # m from the ring's centreline (and to each side along it) t
 const FILLET := 16.0
 const PUMPS := 1800.0 # m along the highway: the middle of the petrol station, on the right going to the city
 const BAY := 24.0    # depth of its forecourt
+const CAMERAS := [[1640.0, 1.0, -5.4], [1450.0, -1.0, 5.4]] # speed cameras: m along the highway, +1 to the city, middle of that side; see police.gd
 class Link:
 	var ring: int
 	var side: float          # +1: leaves the ring to the left of its direction
@@ -531,6 +532,7 @@ func _link_road(k: int, asphalt: Material, gravel: Material) -> void:
 		return
 	_directions(l)
 	_median(l, bore)
+	_cameras(l)
 
 	# City gate, signs over the highway, and a board on the mountain road from each direction.
 	var green := Color(0.05, 0.28, 0.16)
@@ -615,6 +617,24 @@ func _median(l: Link, bore: Vector2) -> void:
 	_mesh(hedge, green, "Hedge")
 	_mesh(steel, _colour(Color(0.44, 0.46, 0.48), 0.5), "Barrier beams")
 	_mesh(blocks, _colour(Color(0.78, 0.62, 0.10)), "Barrier blocks").layers = 2
+
+# A speed camera over each direction, and a board 300 m before it.
+func _cameras(l: Link) -> void:
+	var grey := Color(0.35, 0.37, 0.38)
+	var posts := _st()
+	for c: Array in CAMERAS:
+		for s: float in [c[0], c[0] - 300.0 * c[1]]:
+			var f: Vector2 = -dir_at(l, s) * c[1] # towards those who come
+			var here: bool = s == c[0]
+			var at := point(l, s, c[2]) + Vector3(f.x, 0, f.y) * 0.3
+			_board(at + Vector3.UP * 7.6, f, "SPEED CAMERA  120" if here else "SPEED CAMERA  300 m", Vector2(9.6, 1.6), Color(0.05, 0.14, 0.34), Color.WHITE)
+			_board(point(l, s, signf(c[2]) * 6.7) + Vector3.UP * 7.4, f, "", Vector2(12.2, 0.35), grey, grey)
+			var p := point(l, s, signf(c[2]) * 12.6)
+			_box(posts, Rect2(p.x - 0.2, p.z - 0.2, 0.4, 0.4), p.y - 1.5, p.y + 7.6)
+			if here:
+				for o: float in [-2.0, 2.0]:
+					_board(point(l, s, c[2] + o) + Vector3(f.x, 0, f.y) * 0.35 + Vector3.UP * 6.35, f, "●", Vector2(0.95, 0.7), Color(0.95, 0.70, 0.05), Color(0.03, 0.03, 0.04))
+	_mesh(posts, _colour(grey), "Sign posts", true)
 
 # Over the highway's last bit before the valley road: which way to go.
 func _directions(l: Link) -> void:
