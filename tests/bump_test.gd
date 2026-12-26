@@ -125,6 +125,12 @@ func _run() -> void:
 				fast = maxf(fast, c.linear_velocity.length())
 	_check(high < 0.8 and fast < 25.0 and _low(), "head-on at 108 km/h each: nobody flies (%.1f m up, %.0f km/h after)" % [high, fast * 3.6])
 
+	# RETRO GT: its body is 2.28 m long behind the middle and 2.26 m in front. It must touch where it is seen to touch, not sooner.
+	await _start([8, 8], [Vector3(0, 0.3, 0), Vector3(0, 0.3, 12)], [0.0, 0.0], [0.0, 0.0])
+	var still := PhysicsServer3D.body_get_direct_state(cars[0].get_rid())
+	var meet: Array = [4.7, 4.4].map(func(d): return not ghosts[0]._touch(still, cars[0], ms, [cars[0].global_position + cars[0].global_basis.z * d, cars[0].quaternion, Vector3.ZERO], cars[0].global_basis.z * d).is_empty())
+	_check(meet == [false, true], "bumpers meet where the bodies are: 16 cm apart, then 14 cm in: %s" % str(meet))
+
 	# A corner of one into the tail of the other turns it round its own middle.
 	await _start([0, 0], [Vector3(-1.4, 0.3, 0), Vector3(0, 0.3, 9)], [30.0, 15.0], [0.0, 0.0])
 	var turn := 0.0

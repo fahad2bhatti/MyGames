@@ -219,8 +219,8 @@ func _touch(state: PhysicsDirectBodyState3D, car: Node3D, now: float, he: Array,
 	if absf(apart.y) > TALL or apart.length_squared() > 36.0:
 		return []
 	var d := _flat(apart)
-	var half := Vector2(car.spec.hull.x, car.spec.hull.z) # of each car seen from above
-	var half2 := Vector2(spec.hull.x, spec.hull.z)
+	var half := _half_of(car)
+	var half2 := _half_of(self)
 	var mine := _axes(state.transform.basis)
 	var his := _axes(Basis(he[1]))
 	var deep := INF
@@ -266,6 +266,21 @@ func _touch(state: PhysicsDirectBodyState3D, car: Node3D, now: float, he: Array,
 		_own += Vector3(n.x, n.y, arm) * push
 	var part := maxf(minf(deep * 6.0, PART) - maxf(-closing, 0.0) - maxf(closing, 0.0) * BOUNCE, 0.0) * 0.5
 	return [Vector3(n.x, 0, n.y) * (push / m + part), push * arm / (1.4 * m), closing, state.transform.origin + Vector3(at.x, 0.6, at.y)]
+
+# Half the width and length of the car as it is drawn. The hull in car.gd is up to 0.7 m longer at each end: cars banged in the air.
+# shortcut: the box is centred on the car, up to 0.2 m out on the F1 cars' long nose; give it a middle if that shows
+static func _half_of(car: Node3D) -> Vector2:
+	if not car.has_meta(&"half"):
+		var box := AABB()
+		for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
+			var to := mi.transform
+			var n := mi.get_parent()
+			while n != car:
+				to = n.transform * to
+				n = n.get_parent()
+			box = box.merge(to * mi.get_aabb())
+		car.set_meta(&"half", Vector2(minf(box.size.x * 0.5, car.spec.hull.x), minf(box.size.z * 0.5, 2.9)))
+	return car.get_meta(&"half")
 
 static func _flat(v: Vector3) -> Vector2:
 	return Vector2(v.x, v.z)
