@@ -508,4 +508,6 @@ static func grade(env: Environment) -> void:
 	env.adjustment_contrast = 1.07
 	env.adjustment_saturation = 1.08
 	env.adjustment_brightness = 0.98
-	env.fog_density = 0.0005
+	env.fog_light_color = Color(0.67, 0.74, 0.81) # gentle blue-grey haze for atmospheric depth
+	env.fog_density = 0.00085
+	env.ambient_light_energy = 1.22 # slight boost so shaded leaf undersides read softly

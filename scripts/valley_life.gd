@@ -52,7 +52,7 @@ func _mark() -> void:
 	var town: MeshInstance3D = main.find_child("Town", true, false)
 	var box: AABB = main._box_of(town)
 	_block_box(Rect2(box.position.x, box.position.z, box.size.x, box.size.z).grow(5.0))
-	var r: Rect2 = Gfx.LAKE.grow(Gfx.LAKE_GROW)
+	var r: Rect2 = Gfx.LAKE.grow(42.0)
 	for z in range(r.position.y, r.end.y, 5):
 		for x in range(r.position.x, r.end.x, 5):
 			if _on(Vector2(x, z)).y < Gfx.WATER_Y + 0.4:
@@ -66,7 +66,7 @@ func _mark() -> void:
 				_block(l.pts[i], 24.0 if i * l.step < 40.0 else 15.0 + l.half * 0.4)
 
 func _free(q: Vector2, how := 0) -> bool:
-	return super(q, how) and not main.mountain.close(q)
+	return super(q, how) and not main.mountain.close(q) and not (Gfx.LAKE.grow(42.0).has_point(q) and _on(q).y < Gfx.WATER_Y + 0.9)
 
 # ---------------- Stretches ----------------
 func _stretch(kind: int, from: int, to: int) -> void:
@@ -209,8 +209,8 @@ func _plants() -> void:
 				lots[mesh][2].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(sizes.x, sizes.y)), _on(q, -sink - steep * sizes.y * 0.5)))
 				lots[mesh][3].append(Color.WHITE * _rng.randf_range(0.78, 1.18))
 		for k in 3:
-			put.call(tall[k], how[0] * how[1] / 3.0, 10.0, how[2], 1.4, 0.3, Vector2(0.7, 1.35), 640.0, true, 0.95)
-		put.call(_tree, how[0] * (1.0 - how[1]) * 0.4, 12.0, how[2], 1.2, 0.2, Vector2(0.7, 1.3), 620.0, true, 0.6)
+			put.call(tall[k], how[0] * how[1] / 3.0, 10.0, how[2], 1.4, 0.2, Vector2(0.8, 1.4), 640.0, true, 0.95)
+		put.call(_tree, how[0] * (1.0 - how[1]) * 0.4, 12.0, how[2], 1.2, 0.2, Vector2(0.8, 1.4), 620.0, true, 0.6)
 		for k in 2:
 			put.call(bare[k] if kind == Valley.FOOT else moss[k], how[3] / 2.0, 9.0, 90.0, 1.5, 0.05, Vector2(0.4, 2.1 if kind == Valley.FOOT else 1.3), 420.0, true, 0.9)
 		put.call(_green.bush, how[4], 7.6, 50.0, 1.6, 0.0, Vector2(0.7, 1.3), 220.0, false, 0.8)

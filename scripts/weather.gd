@@ -26,7 +26,7 @@ const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: dista
 		sun = 0.3, sun_col = Color(0.55, 0.68, 1.0), haze = Color(0.14, 0.19, 0.29), fog = 0.002, dim = 0.2, mist = 0.2},
 }
 const FAIR := {top = Color(0.22, 0.42, 0.76), horizon = Color(0.72, 0.81, 0.90), ground = Color(0.45, 0.49, 0.50), cloud = Color(0.987, 0.991, 1.0), cover = 0.5} # the sky shader's own values
-const AIR := {fog_density = 0.0008, fog_sky_affect = 0.15, ambient_light_sky_contribution = 1.0, ambient_light_energy = 1.0} # a region's own AIR goes before this
+const AIR := {fog_density = 0.00085, fog_sky_affect = 0.15, ambient_light_sky_contribution = 1.0, ambient_light_energy = 1.22} # a region's own AIR goes before this
 const BLEND := 8.0 # s in which the look of one region becomes that of the next
 const FLAKES := 1100
 const SKY := [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "ground"], ["cloud_col", "cloud"], ["cover", "cover"], ["gleam", "gleam"]] # name in the sky's shader and in LOOK
