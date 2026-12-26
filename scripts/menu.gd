@@ -378,13 +378,13 @@ func _logo(size: float) -> Control:
 	return col
 
 func _build_start() -> Control:
-	var s := _screen([[Vector2(0, 1), Vector2(0.75, 0.35), 0.9]])
-	var col := _stack(true, 14)
-	col.alignment = BoxContainer.ALIGNMENT_END
+	var s := _screen([[Vector2(0, 0), Vector2(0.55, 0.6), 0.9], [Vector2(0, 1), Vector2(0.5, 0.5), 0.8]])
+	var col := _stack(true, 14) # the name at the top, the button at the bottom: the car stands between them
 	s[1].add_child(col)
 	col.add_child(_logo(56))
 	var l := _label("One valley. One city. One mountain.", 17, SUB)
 	col.add_child(l)
+	col.add_child(_gap())
 	_start_btn = _button("START ENGINE", 25, true)
 	_start_btn.custom_minimum_size = Vector2(_px(250), _px(58))
 	_start_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN

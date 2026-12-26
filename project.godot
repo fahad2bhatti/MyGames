@@ -3,8 +3,11 @@ config_version=5
 
 [application]
 config/name="My Game"
+config/icon="res://assets/logo/icon.png"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0, 0, 0, 1)
 config/features=PackedStringArray("4.8", "Mobile")
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/intro.tscn"
 
 [input_devices]
 sensors/enable_gravity=true
