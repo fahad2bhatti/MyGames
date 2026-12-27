@@ -1073,6 +1073,7 @@ func _respawn(face := Vector2.ZERO) -> void: # back onto the nearest road sample
 	_cam_ready = false
 
 func _restart() -> void:
+	get_tree().call_group(&"police", "reset")
 	score = 0; _close_label.modulate.a = 0.0
 	_cp_next = 1; _cp_t = 60.0; _cp_run = false; _cp_over = 0.0; _cp_flash = 0.0
 	if open_world:
