@@ -82,17 +82,7 @@ func plan(m: Node) -> void: # before the terrain is shaped
 		l.rail = d.get("rail", RAIL)
 		l.side = signf(left.dot(d.gate - p))
 		var a := left * l.side
-		var c := Curve2D.new()
-		var stops := [[p, a]]
-		for q: Vector2 in d.via:
-			stops.append([q, Vector2(0, -1)])
-		stops.append([d.gate, -d.out])
-		for i in stops.size():
-			var at: Vector2 = stops[i][0]
-			var before: float = at.distance_to(stops[maxi(i - 1, 0)][0]) * 0.4
-			var after: float = at.distance_to(stops[mini(i + 1, stops.size() - 1)][0]) * 0.4
-			c.add_point(at, -stops[i][1] * before, stops[i][1] * after)
-		c.bake_interval = 1.0
+		var c := curve(d, p, a)
 		l.length = c.get_baked_length()
 		var n := roundi(l.length / 5.0)
 		l.step = l.length / n
@@ -107,6 +97,21 @@ func plan(m: Node) -> void: # before the terrain is shaped
 		links.append(l)
 		map_lines.append(l.pts)
 	links[0].bore = Ground.BORE
+
+# The line of one of LINKS, which leaves the ring road at p in direction a.
+static func curve(d: Dictionary, p: Vector2, a: Vector2) -> Curve2D:
+	var c := Curve2D.new()
+	var stops := [[p, a]]
+	for q: Vector2 in d.via:
+		stops.append([q, Vector2(0, -1)])
+	stops.append([d.gate, -d.out])
+	for i in stops.size():
+		var at: Vector2 = stops[i][0]
+		var before: float = at.distance_to(stops[maxi(i - 1, 0)][0]) * 0.4
+		var after: float = at.distance_to(stops[mini(i + 1, stops.size() - 1)][0]) * 0.4
+		c.add_point(at, -stops[i][1] * before, stops[i][1] * after)
+	c.bake_interval = 1.0
+	return c
 
 # The streets on the minimap: straight lines, cut off at its rim here so that main.gd has only a few to draw.
 func _map_streets(q: Vector2) -> void:

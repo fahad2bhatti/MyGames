@@ -57,8 +57,7 @@ func _listen() -> void:
 
 func close() -> void:
 	if _peer:
-		if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-			_peer.host.flush() # what was said last still goes out
+		flush()
 		_heard.clear() # so that our own goodbye is not taken for a loss
 		_peer.close()
 		_peer = null
@@ -72,6 +71,10 @@ func send(peer: int, data: PackedByteArray, reliable := true) -> void:
 	_peer.set_target_peer(peer)
 	_peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	_peer.put_packet(data)
+
+func flush() -> void: # out with what was said, now and not at the next frame
+	if _peer and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_peer.host.flush()
 
 func kick(peer: int) -> void: # after what was already sent to it
 	if _peer and _peer.get_peer(peer):

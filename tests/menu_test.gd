@@ -233,11 +233,11 @@ func _run() -> void:
 			cut += 1
 	_check(menu.page == "room" and cut == 0 and menu.net_menu._grid.get_child_count() == 8, "a full room fits the screen")
 	var maps := [menu.net_menu._map.text]
-	for i in 10:
+	for i in 11:
 		menu.net_menu._map_btns[1].pressed.emit()
 		await _frames(2)
 		maps.append(menu.net_menu._map.text)
-	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: FALCON PEAK", "MAP: HIGHWAY", "MAP: CIRCUIT", "MAP: FALCON PASS", "MAP: CHEENAR PASS", "MAP: SHEESHA PASS", "MAP: BARFANI TOP", "MAP: DESERT", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
+	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: FALCON PEAK", "MAP: HIGHWAY", "MAP: CIRCUIT", "MAP: FALCON PASS", "MAP: CHEENAR PASS", "MAP: SHEESHA PASS", "MAP: BARFANI TOP", "MAP: DESERT", "MAP: FREE ROAM", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
 	var laps := [menu.net_menu._laps.text]
 	for i in 4:
 		menu.net_menu._laps.pressed.emit()

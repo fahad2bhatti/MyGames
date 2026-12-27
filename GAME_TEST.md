@@ -112,6 +112,8 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein sirf purane commit `3d4f82c` se numbers ke muqable wali list baqi hai.
 
 ## Phone par
+- [ ] **FREE ROAM** (branch `free-roam`, APK `my-game/build/junoon_roam.apk`; dono phones par yahi APK). Pixel par akele dekha, 2026-12-27: room, START, naqsha, nishan, shehar mein khari gaari 45 FPS, error nahi. Do phones par baqi: dost baad mein JOIN; naam aur faasla; do unglion ka zoom; dost ka nishan; GO TO (pass bhi, desert mein bhi); takkar; dost ka nikalna aur wapas aana; ek ghante ki drive
+- [ ] FREE ROAM kamzor phone par: teeno ilaqe bane hon to RAM aur FPS; dost ke aane par jhatka (us ki car ka model tab load hota hai)
 - [ ] police: pakre jana (jurmana SCORE se zyada ho to kya hota hai), officer ka card, bach nikalna, highway camera aur photo, siren
 - [ ] Redmi, GRAPHICS LOW: gaari ke neeche ka naya saaya (dhalan, chhalang, raat), darakhton ka 3D se card banna, chattan ki lakeerein
 - [ ] do phones: takkar ab kaisi lagti hai (user ne abhi raaye nahi di)

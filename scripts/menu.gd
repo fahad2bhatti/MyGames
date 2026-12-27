@@ -109,7 +109,7 @@ func open(p: String) -> void:
 	net_menu.show_page(p)
 	settings_menu.show_page(p)
 	if p == "":
-		main.roam = mode == "" and main.open_world
+		main.roam = main.open_world and (mode == "" or mode == "net" and Room.current.roaming())
 		main._restart()
 		if mode == "net":
 			main.start_race()
@@ -173,6 +173,8 @@ func _back() -> void:
 		open("mp")
 	elif main.story and main.story._card:
 		open("menu")
+	elif main.world_map and main.world_map.visible:
+		main.world_map.close()
 	else:
 		main._set_paused(not main._pause_ui.visible)
 

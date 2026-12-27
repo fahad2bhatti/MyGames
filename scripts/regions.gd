@@ -15,6 +15,7 @@ const SLICE := 3000     # microseconds of a frame for moving nodes over
 const LOT := 40         # nodes: a branch with more than this moves over bit by bit
 
 var built := {}         # name -> what PER_MAP lists, and `nodes`
+var want := ""          # one more to build, first and wherever the car is (net_roam.gd)
 var slowest := 0.0      # ms the longest slice took, for the tests
 var _main: Node
 var _early: Resource
@@ -108,10 +109,7 @@ func _physics_process(_delta: float) -> void:
 	_main.borders.light(p)
 	var to := _at(p)
 	if to != _main.map_name and built.has(to):
-		var was: String = _main.map_name
-		_main._enter(to)
-		_live(was, false)
-		_live(to, true)
+		cross(to)
 	for nm: String in built:
 		var here: bool = nm == _main.map_name
 		_show(nm, here or _far(nm, p) < SIGHT[nm])
@@ -123,6 +121,16 @@ func _physics_process(_delta: float) -> void:
 			far.set_shader_parameter("haze", look.get("haze", _main._env.fog_light_color)) # a clear desert sets its own below
 	if _main.desert == null and _shown.get("desert", false):
 		built.desert.desert.light(_delta)
+
+func cross(to: String) -> void: # into a region that is built
+	var was: String = _main.map_name
+	if to != was:
+		_main._enter(to)
+		_live(was, false)
+		_live(to, true)
+
+static func of(p: Vector3) -> String:
+	return "open" if p.z > Borders.BORDER[0] else "north" if p.z > Borders.BORDER[1] else "desert"
 
 func _at(p: Vector3) -> String:
 	match _main.map_name:
@@ -169,8 +177,8 @@ func _process(_delta: float) -> void:
 	elif _work:
 		_move()
 	elif _main.roam and _left.is_empty():
-		for nm: String in NEXT[_main.map_name]:
-			if not built.has(nm):
+		for nm: String in [want] + NEXT[_main.map_name]:
+			if nm != "" and not built.has(nm):
 				_work = Build.new()
 				_work.name = nm
 				_work.other = _main.get_script().new()
