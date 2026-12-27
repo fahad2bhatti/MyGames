@@ -5,6 +5,7 @@ extends Node
 
 const MIX := 22050
 const SILENT := 0.002
+const STARTER := 0.8        # s the starter motor turns before the engine catches
 const IDLE_REF := 1.4      # the idle loop is made near idle speed: a fast loop slowed down is too deep for a phone speaker
 
 # fire: when each cylinder fires, as a share of the two-turn cycle; uneven = the V8 burble and the rally boxer's off-beat.
@@ -100,6 +101,7 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	_shot("crash", _crash())
 	_shot("land", _hit(0.22, 340.0, 140.0, 24.0, 0.7, 0.3))
 	_shot("respawn", _whoosh(0.45, 0.3, 0.0))
+	_shot("starter", _starter())
 	_shot("gate", _notes([784.0, 1175.0], 0.12, 0.45))
 	_shot("close", _notes([988.0, 1319.0], 0.06, 0.16))
 	_shot("time_up", _notes([392.0, 311.0, 233.0], 0.2, 0.6))
@@ -109,7 +111,7 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 		_shot("bird", _chirp())
 	for players: Dictionary in [_loops, _shots]:
 		for nm: String in players:
-			players[nm].bus = &"ENGINE" if nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff"] else &"EFFECTS"
+			players[nm].bus = &"ENGINE" if nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff", "starter"] else &"EFFECTS"
 	get_tree().node_added.connect(_hook_button)
 	for b in get_tree().root.find_children("*", "BaseButton", true, false):
 		_hook_button(b)
@@ -130,7 +132,7 @@ func one(nm: String, db := -6.0, pitch := 1.0, cooldown := 0.0) -> void:
 	p.pitch_scale = pitch
 	p.play()
 
-# rpm 0..1 is main's needle (idle 0.26); squeal 0..1 how hard the tyres slide; dirt = a driven wheel is off the asphalt.
+# rpm 0..1 is main's needle (idle 0.26, 0 = engine off); squeal 0..1 how hard the tyres slide; dirt = a driven wheel is off the asphalt.
 func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> void:
 	for k in _cool:
 		_cool[k] -= delta
@@ -138,7 +140,8 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 	var spd := v.length()
 	var kmh := spd * 3.6
 	var grounded: bool = car.rear_wheels[0].is_in_contact() or car.rear_wheels[1].is_in_contact()
-	var on: bool = car.throttle_override != 0.0
+	var on: bool = car.throttle != 0.0
+	var alive := clampf(rpm / 0.24, 0.0, 1.0) # below idle the engine dies away, or catches
 	var revs := clampf((rpm - 0.26) / 0.72, 0.0, 1.0)
 	# gear change: a short dip in the drive and a clunk; the speed must have moved on, or hovering at a shift point would chatter
 	if gear != _gear and absf(kmh - _shift_kmh) > 4.0:
@@ -151,7 +154,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 		_shift_kmh = kmh
 	_cut = maxf(_cut - delta, 0.0)
 	# lift-off: the turbo sighs, and a lively exhaust crackles a few times
-	if _was_on and not on and revs > 0.45:
+	if _was_on and not on and revs > 0.45 and car.cruise == 0.0:
 		if spec.turbo > 0.0 and _boost > 0.4:
 			one("blowoff", -14.0 + 5.0 * spec.turbo, _rng.randf_range(0.92, 1.08), 0.6)
 		_pop_left = roundi(spec.pops * _rng.randf_range(1.5, 4.0))
@@ -165,10 +168,10 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 			_pop_left -= 1
 			_pop_wait = _rng.randf_range(0.09, 0.3)
 			one("pop", _rng.randf_range(-19.0, -11.0), _rng.randf_range(0.8, 1.25))
-	_load = move_toward(_load, 0.0 if _cut > 0.0 else absf(car.throttle_override), delta * (14.0 if _cut > 0.0 else 7.0))
+	_load = move_toward(_load, 0.0 if _cut > 0.0 else absf(car.throttle), delta * (14.0 if _cut > 0.0 else 7.0))
 	_boost = move_toward(_boost, _load * revs, delta * (1.2 if on else 4.0))
-	var turning := lerpf(spec.idle, spec.red, revs) # rpm
-	var loud := lerpf(0.55, 1.0, revs)
+	var turning := lerpf(spec.idle, spec.red, revs) * lerpf(0.4, 1.0, alive) # rpm
+	var loud := lerpf(0.55, 1.0, revs) * alive * alive
 	if spec.has("bands"):
 		_mix_bands(turning, loud, delta)
 	else:
@@ -204,7 +207,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 func _mix_loops(turning: float, revs: float, loud: float, delta: float) -> void:
 	var turns: float = turning / spec.ref
 	var low := 1.0 - smoothstep(0.05, 0.4, revs) # how much of the idle loop is heard
-	_mix("engine_idle", low * (0.6 + 0.4 * _load), spec.db - 1.0, turns * spec.ref / (spec.idle * IDLE_REF), delta)
+	_mix("engine_idle", low * (0.6 + 0.4 * _load) * minf(loud / 0.55, 1.0), spec.db - 1.0, turns * spec.ref / (spec.idle * IDLE_REF), delta)
 	_mix("engine_on", (1.0 - low) * _load * loud, spec.db, turns, delta)
 	_mix("engine_off", (1.0 - low) * (1.0 - 0.75 * _load) * loud * 0.8, spec.db - 1.0, turns, delta)
 
@@ -395,6 +398,19 @@ func _notes(hz: Array, gap: float, length: float) -> PackedFloat32Array:
 		for i in int(length * MIX):
 			var t := float(i) / MIX
 			out[at + i] += (sin(TAU * hz[k] * t) + 0.25 * sin(TAU * hz[k] * 2.0 * t)) * exp(-t * 4.0 / length) * minf(t * 300.0, 1.0) * _tail(i, int(length * MIX))
+	return out
+
+func _starter() -> PackedFloat32Array: # an electric motor turns the engine over: its whine sags at every compression
+	var out := PackedFloat32Array()
+	out.resize(int(STARTER * MIX))
+	var ph := 0.0
+	var lo := 0.0
+	for i in out.size():
+		var t := float(i) / MIX
+		var push := 0.5 + 0.5 * sin(TAU * 9.0 * t)
+		ph += TAU * (330.0 - 90.0 * push) * minf(0.5 + t * 5.0, 1.0) / MIX
+		lo += (_rng.randf_range(-1.0, 1.0) - lo) * 0.3
+		out[i] = (sin(ph) * 0.4 + sin(ph * 3.0) * 0.25 + lo * (0.5 + push)) * (0.55 + 0.45 * push) * minf(t * 60.0, 1.0) * _tail(i, out.size())
 	return out
 
 func _chirp() -> PackedFloat32Array: # three quick falling whistles

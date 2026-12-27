@@ -126,7 +126,7 @@ func _run() -> void:
 	var wrong := []
 	for players: Dictionary in [sfx._loops, sfx._shots]:
 		for nm: String in players:
-			var engine: bool = nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff"]
+			var engine: bool = nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff", "starter"]
 			if players[nm].bus != (&"ENGINE" if engine else &"EFFECTS"):
 				wrong.append(nm)
 	_check(wrong.is_empty() and sfx._shots.click.bus == &"EFFECTS" and sfx._shots.pop.bus == &"ENGINE", "every sound on its bus %s" % [wrong])

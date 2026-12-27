@@ -16,6 +16,11 @@ var throttle_override := 0.0 # touch/selftest; non-zero replaces the keyboard
 var steer_override := 0.0
 var brake_override := 0.0
 var frozen := false # held still while the free camera inspects it
+const CRUISE_MIN := 30.0 / 3.6 # m/s: slower than this the cruise control does not switch on
+var engine_on := true
+var cruise := 0.0        # m/s held without the pedal, 0 = off
+var throttle := 0.0      # what the engine gets, from the driver or the cruise control: sound and dials follow it
+var foot := Vector2.ZERO # gas and brake pedal as the driver holds them, 0..1
 var rear_wheels: Array[VehicleWheel3D] = []
 
 var _tail_mats: Array[BaseMaterial3D] = []
@@ -399,6 +404,15 @@ func _physics_process(delta: float) -> void:
 	var fv := linear_velocity.dot(global_transform.basis.z) # + forward / - backward
 	var t := throttle_override if throttle_override != 0.0 else Input.get_axis(&"ui_down", &"ui_up")
 	var braking := is_braking() or (t < 0.0 and fv > 1.5) # REV while rolling forward brakes first
+	foot = Vector2(0.0 if t < 0.0 and braking else absf(t), float(braking))
+	if cruise > 0.0:
+		if braking or t < 0.0 or not engine_on or fv < cruise * 0.6: # the driver ends it, or a crash or a hill that is too steep
+			cruise = 0.0
+		elif t == 0.0:
+			t = clampf((cruise - fv) * 3.0, 0.0, 1.0)
+	if not engine_on:
+		t = 0.0
+	throttle = t
 	# Transmission state (not signed velocity, so a spinning car sliding backwards never reads R): R is selected by
 	# pulling reverse while stopped/rolling back, D by any throttle, N once it has come to rest.
 	if t < 0.0 and fv < 0.5:
@@ -449,6 +463,8 @@ func _physics_process(delta: float) -> void:
 	engine_force = t * pull * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * pull * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
 	brake = spec.brake if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
+	if cruise > 0.0 and foot.x == 0.0: # downhill
+		brake = maxf(brake, clampf((fv - cruise) * 30.0, 0.0, spec.brake * 0.3))
 	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
 	_parked = t == 0.0 and linear_velocity.length() < (0.6 if _parked else 0.3)
 	if _parked:

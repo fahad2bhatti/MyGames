@@ -58,6 +58,7 @@ for p in land walls lost weather town streets folk things "body 11" "body 12" la
 for p in south "0 up" "0 down" "1 up" "1 down" "2 up" "2 down" dry far stops life; do run "north $p" --fixed-fps 60 --script res://tests/north_test.gd -- $p; done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway and northern road tests leave a tuned STREET COUPE behind
 for p in north desert home ahead; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
+run "inside of the car" --script res://tests/cockpit_test.gd
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
 run "guardrails" --script res://tests/barrier_test.gd

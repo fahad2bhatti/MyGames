@@ -64,7 +64,14 @@ var _gate: Node3D
 const MAP_FILE := "user://map.cfg"
 
 # Free-orbit inspection camera
-const CAM_MODES := ["CHASE", "HIGH", "HOOD", "FREE"]
+const CAM_MODES := ["CHASE", "HIGH", "HOOD", "INSIDE", "FREE"] # INSIDE only for a car that has an inside, see cockpit.gd
+const Cockpit := preload("res://scripts/cockpit.gd")
+var cockpit: Node3D          # built the first time the player looks
+var _look_finger := -1       # the finger that turns the driver's head
+var _starting: Tween         # the starter motor is running
+var _engine_btn: Button
+var _cruise_btn: Button
+var _window_btn: Button
 var cam_mode := 0
 var free_cam := false
 var speed_label: Label
@@ -432,6 +439,7 @@ func _build_contact_shadow() -> void:
 	contact_shadow.albedo_mix = 1.0
 	contact_shadow.upper_fade = 0.2
 	contact_shadow.lower_fade = 0.2
+	contact_shadow.cull_mask &= ~Cockpit.LAYER
 	add_child(contact_shadow)
 
 # ---------------- Tyre marks + smoke/dust ----------------
@@ -698,6 +706,9 @@ func _build_touch_ui() -> void:
 	var camb := _mk_btn("CHASE", Color(0.35, 0.65, 1.0), Vector2(0.885, 0.04), Vector2(0.1, 0.11), 0.045)
 	camb.pressed.connect(func():
 		cam_mode = (cam_mode + 1) % CAM_MODES.size()
+		if CAM_MODES[cam_mode] == "INSIDE" and not Cockpit.has(car.spec):
+			cam_mode += 1
+		_show_inside(CAM_MODES[cam_mode] == "INSIDE")
 		camb.text = CAM_MODES[cam_mode]
 		free_cam = CAM_MODES[cam_mode] == "FREE"
 		car.frozen = free_cam
@@ -708,6 +719,20 @@ func _build_touch_ui() -> void:
 	pb.pressed.connect(_set_paused.bind(true))
 	ui.add_child(pb)
 	_build_pause_ui()
+
+	# The car's own switches, between the map and the arrows.
+	var small := 0.031 * minf(_ui_size.x / _ui_size.y / 2.1, 1.0) # the words fit on a tablet too
+	_engine_btn = _mk_btn("", Color(1.0, 0.3, 0.25), Vector2(0.025, 0.47), Vector2(0.082, 0.13), small)
+	_engine_btn.pressed.connect(_switch_engine)
+	_cruise_btn = _mk_btn("", Color(0.3, 0.9, 0.4), Vector2(0.115, 0.47), Vector2(0.082, 0.13), small)
+	_cruise_btn.pressed.connect(func():
+		var v := car.linear_velocity.dot(car.global_basis.z)
+		car.cruise = v if car.cruise == 0.0 and v > car.CRUISE_MIN and car.engine_on else 0.0)
+	_window_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.47), Vector2(0.082, 0.13), small)
+	_window_btn.pressed.connect(func(): cockpit.windows_down = not cockpit.windows_down)
+	for b: Button in [_engine_btn, _cruise_btn, _window_btn]:
+		b.toggle_mode = true # lit while on, see _show_switches
+		ui.add_child(b)
 
 	# Compact digital speedo + gear, top-centre on a dark rounded panel.
 	var panel := PanelContainer.new()
@@ -799,6 +824,40 @@ void fragment() {
 	COLOR = vec4(1.0, 1.0, 1.0, line * flow * band * step(0.4, rnd) * intensity * 0.35);
 }
 """
+
+func _switch_engine() -> void:
+	if _starting and _starting.is_running():
+		return
+	if car.engine_on:
+		car.engine_on = false
+		return
+	sfx.one("starter", -9.0)
+	_starting = create_tween()
+	_starting.tween_callback(func():
+		car.engine_on = true
+		_rpm = 0.6).set_delay(sfx.STARTER) # it catches with a flare of revs
+
+func _show_switches() -> void:
+	var cranking := _starting != null and _starting.is_running()
+	_engine_btn.text = "ENGINE\n" + ("..." if cranking else "STOP" if car.engine_on else "START")
+	_engine_btn.set_pressed_no_signal(not car.engine_on)
+	_engine_btn.visible = race == null or roam # not in a race, where a slip of the thumb would cost it
+	_cruise_btn.text = "CRUISE\n" + (str(roundi(car.cruise * 3.6)) if car.cruise > 0.0 else "OFF")
+	_cruise_btn.set_pressed_no_signal(car.cruise > 0.0)
+	_window_btn.visible = CAM_MODES[cam_mode] == "INSIDE"
+	if _window_btn.visible:
+		_window_btn.text = "WINDOW\n" + ("UP" if cockpit.windows_down else "DOWN") # what a press does
+		_window_btn.set_pressed_no_signal(cockpit.windows_down)
+
+func _show_inside(on: bool) -> void:
+	if on and cockpit == null:
+		cockpit = Cockpit.new()
+		car.body.add_child(cockpit)
+		cockpit.setup(car)
+	elif cockpit:
+		cockpit.show_inside(on)
+	cam.near = 0.04 if on else 0.1
+	_look_finger = -1
 
 func _draw_rpm() -> void:
 	var sz := rpm_bar.size
@@ -1170,10 +1229,12 @@ func _gear_n(kmh: float) -> int:
 
 # Engine speed 0..1 from road speed within the current gear, with a throttle blip at standstill; redline at 0.88.
 func _rpm_target(kmh: float) -> float:
+	if not car.engine_on:
+		return 0.0
 	var g := _gear_n(kmh)
 	var frac: float = (kmh - _shift(g - 1)) / (_shift(g) - _shift(g - 1))
 	var r := lerpf(0.26 if g == 1 else 0.55, 0.98, clampf(frac, 0.0, 1.0))
-	return maxf(r, 0.26 + 0.4 * absf(car.throttle_override))
+	return maxf(r, 0.26 + 0.4 * absf(car.throttle))
 
 # ---------------- Camera & per-frame updates ----------------
 func _input(event: InputEvent) -> void:
@@ -1187,6 +1248,17 @@ func _input(event: InputEvent) -> void:
 	if rel != Vector2.ZERO:
 		orbit_yaw -= rel.x * 0.006
 		orbit_pitch = clampf(orbit_pitch - rel.y * 0.006, 0.05, 0.9) # never straight down onto the roof
+
+func _unhandled_input(event: InputEvent) -> void: # a finger beside the buttons turns the driver's head
+	if CAM_MODES[cam_mode] != "INSIDE":
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed and _look_finger < 0:
+			_look_finger = event.index
+		elif not event.pressed and event.index == _look_finger:
+			_look_finger = -1
+	elif event is InputEventScreenDrag and event.index == _look_finger:
+		cockpit.turn_head(event.relative * PI / _ui_size.y)
 
 func _watch_fps(delta: float) -> void:
 	if car.linear_velocity.length() < 5.0 or (regions and regions._work): # a region being built slows it down for a while only
@@ -1226,8 +1298,9 @@ func _process(delta: float) -> void:
 		var fwd_v := car.linear_velocity.dot(car.global_transform.basis.z)
 		var kmh := absf(fwd_v) * 3.6
 		speed_label.text = "%d km/h" % roundi(kmh)
+		_show_switches()
 		gear_label.text = _gear(kmh)
-		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp(-9.0 * delta))
+		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp((-9.0 if car.engine_on else -4.0) * delta))
 		if Engine.max_fps != 30 or Engine.get_process_frames() % 2: # LOW is held at 30: 2.5 ms on a Mali-G52 phone, every other frame is enough
 			rpm_bar.queue_redraw()
 		_map_t += delta
@@ -1258,7 +1331,7 @@ func _process(delta: float) -> void:
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
-		speed_fx.visible = si > 0.01
+		speed_fx.visible = si > 0.01 and CAM_MODES[cam_mode] != "INSIDE"
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
 	var seen := car.get_global_transform_interpolated() # where it is drawn
 	# keep the contact shadow projecting onto the road under the chassis
@@ -1295,6 +1368,13 @@ func _process(delta: float) -> void:
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
 		cam.global_position = seen * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
 		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
+		return
+	if CAM_MODES[cam_mode] == "INSIDE":
+		if _look_finger < 0:
+			cockpit.look = cockpit.look.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta)) # eyes back on the road
+		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running())
+		cam.fov = cockpit.FOV
+		cam.global_transform = seen * car.body.transform * cockpit.head()
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
 	var high: bool = CAM_MODES[cam_mode] == "HIGH"
@@ -1375,6 +1455,8 @@ func _set_car(at: Vector3, d2: Vector2, v: float, slope := 0.0) -> void:
 	car.angular_velocity = Vector3.ZERO
 	car.steer_override = 0.0
 	car.brake_override = 0.0
+	car.cruise = 0.0
+	car.engine_on = true
 
 # ---------------- Valley guardrails ----------------
 # Continuous rail on both sides so the car always stays on the road. car.gd slides along the smooth line given by
