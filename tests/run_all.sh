@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-godot}"
 command -v "$GODOT" >/dev/null || { echo "Godot not found. Use: GODOT=/path/to/godot bash tests/run_all.sh"; exit 2; }
-CARS="${CARS:-0 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20}" # 1 and 2 are repaints of car 0
+CARS="${CARS:-0 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21}" # 1 and 2 are repaints of car 0
 XDG_DATA_HOME="$(mktemp -d)"; export XDG_DATA_HOME
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 UD="$XDG_DATA_HOME/godot/app_userdata/$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)"
@@ -47,7 +47,7 @@ run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd
 for p in ground walls lap tour; do run "city $p" --script res://tests/city_test.gd -- "$p"; done
-for c in "0 3 4" "5 6 7" "8 9 10" "11 12" "13 14" "15 16" "17 18" "19 20"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
+for c in "0 3 4" "5 6 7" "8 9 10" "11 12" "13 14" "15 16" "17 18" "19 20" "21"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
 printf '[car]\n\ni=20\n' > "$UD/car.cfg"; printf '[cars]\n\n20=2306099\n' > "$UD/tuning.cfg" # a push has to work with every upgrade fitted too
 run "city traffic, upgraded car" --script res://tests/city_traffic_test.gd
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # highway_test leaves its last car fully upgraded

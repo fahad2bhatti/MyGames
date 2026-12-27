@@ -338,7 +338,7 @@ def pocket(o, dark, pts, d, near, far, shrink=0.8):
 # ---------------- wheels ----------------
 # spokes, half the angle between the two of a pair (0: single), width at hub and rim, twist
 SPOKES = dict(six=(6, 0, .072, .100, 0), pairs6=(6, .14, .040, .036, 0), slots=(12, 0, .075, .125, 0), mesh=(20, 0, .016, .024, .12),
-              wire=(28, 0, .008, .011, 0), twin5=(5, .16, .048, .030, .10), star7=(7, .06, .050, .020, 0), blades=(9, 0, .040, .085, .45))
+              wire=(28, 0, .008, .011, 0), twin5=(5, .16, .048, .030, .10), star7=(7, .06, .050, .020, 0), forged=(10, .085, .026, .019, 0), blades=(9, 0, .040, .085, .45))
 
 
 def wheel(name, side, y, r, width, half_w, kind, M):
@@ -846,7 +846,7 @@ def sultan(body, cabin, det, M, whole):
 
 
 # ---------------- check, export, pictures ----------------
-def finish(name, long=(4.4, 5.0), high=1.3):
+def finish(name, long=(4.4, 5.0), high=1.3, most=52000):
     for o in [o for o in bpy.data.objects if o.name.startswith("Body") and len(o.data.materials) > 1]:  # the game polishes everything in a Body node
         bpy.ops.object.select_all(action="DESELECT")
         bpy.context.view_layer.objects.active = o
@@ -869,7 +869,7 @@ def finish(name, long=(4.4, 5.0), high=1.3):
             lo, hi = Vector(map(min, lo, p)), Vector(map(max, hi, p))
     size = hi - lo
     print("CAR %s tris=%d L=%.2f W=%.2f H=%.2f ground=%.3f" % (name, tris, size.y, size.x, hi.z, lo.z), {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objs})
-    assert tris < 52000 and long[0] < size.y < long[1] and size.x < 2.2 and hi.z < high and abs(lo.z) < 0.005
+    assert tris < most and long[0] < size.y < long[1] and size.x < 2.2 and hi.z < high and abs(lo.z) < 0.005
     for o in objs:
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "..", "assets", name + ".glb"), export_format="GLB", use_selection=True)

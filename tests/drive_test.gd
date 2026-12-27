@@ -74,6 +74,7 @@ const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); with
 	"TOOFAN": [2.9, 300.0],
 	"NAFEES GT": [2.7, 320.0],
 	"BAAZ R": [2.4, 345.0],
+	"SHIKRA F6": [2.6, 330.0],
 }
 
 # Measured on a flat asphalt pad high above the map, so hills and bends don't matter.

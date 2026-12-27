@@ -1,5 +1,5 @@
-# Eight original road cars built from code, slowest to fastest: SARDAR V8, FAULAD 4X4, NAWAB S, BADSHAH V12, SHAHANSHAH GT,
-# TOOFAN, NAFEES GT and BAAZ R. No real maker's shape, name or badge.
+# Nine original road cars built from code: SARDAR V8, FAULAD 4X4, NAWAB S, BADSHAH V12, SHAHANSHAH GT, TOOFAN, NAFEES GT, BAAZ R
+# and the rear-engined SHIKRA F6. No real maker's shape, name or badge.
 #   blender -b --factory-startup -P models/luxury_cars.py [-- sardar|... ] [preview <folder>]
 # Writes assets/<name>.glb. Front = -Y, ground z = 0. Node and material names as in hypercars.py, whose tools it uses.
 # Glass, lamps and grilles are drawn as seen: (x, z) from the front or the back, (y, z) from the side.
@@ -102,7 +102,8 @@ class Car:
         T = C["body"]
         col = [spline([r[0] for r in T], [r[k] for r in T]) for k in range(1, 12)]
         y0, y1 = self.ends = T[0][0], T[-1][0]
-        ys = sorted({round(y0 + (y1 - y0) * k / 52, 4) for k in range(53)} | {round(e + d * k, 4) for e, d in ((y0, 1), (y1, -1)) for k in (.012, .03, .07, .12, .2)})
+        fine = C.get("fine", 52)
+        ys = sorted({round(y0 + (y1 - y0) * k / fine, 4) for k in range(fine + 1)} | {round(e + d * k, 4) for e, d in ((y0, 1), (y1, -1)) for k in (.012, .03, .07, .12, .2)})
         R, ax, az = C.get("round", (.40, .09, .07))
         haunch, waist = C.get("haunch", (.038, .03))
         fy, ry = C["wheels"][0], C["wheels"][3]
@@ -154,6 +155,7 @@ class Car:
         self.WH = {"Wheel_FL": (-1, fy, fr, fw), "Wheel_FR": (1, fy, fr, fw), "Wheel_RL": (-1, ry, rr, rw), "Wheel_RR": (1, ry, rr, rw)}
         for s, y, r, w in self.WH.values():
             R = r + C.get("gap", .03)
+            track = self.track(y)
             for k in range(5):  # the well must not come out through the top of the fender
                 x = track - w - .08 + k * (w - .04) / 4
                 top = self.on((s * x, y, 3), TOP).z
@@ -168,9 +170,12 @@ class Car:
                 o_, i_ = pt(R + .032 + flare), pt(R + .003)
                 if o_ is None or i_ is None:
                     continue
-                out = Vector((s, 0, 0))
-                rings.append([o_ - out * .012, o_ + out * (.004 + flare), i_ + out * (.018 + flare), i_ + out * .012 - Vector((0, math.cos(a), math.sin(a))) * .008, i_ - out * .05])
+                out, up = Vector((s, 0, 0)), Vector((0, math.cos(a), math.sin(a)))
+                rings.append([o_ - out * .012, o_ + out * (.004 + flare), i_ + out * (.018 + flare), i_ + out * .012 - up * .008, i_ - out * .05 - up * .008])  # it ends before the wall of the well, not in it
             loft(det["trim" if flare else "paint"], rings)
+
+    def track(self, y):  # how far out the wheels stand; hips: those at the back further
+        return self.C["wheels"][6] + (self.C.get("hips", 0.0) if y > 0 else 0.0)
 
     def on(self, p, d, off=0.0):
         hit = self.whole.on(p, d, off)
@@ -266,6 +271,37 @@ class Car:
                 self.whole.line(det["drl"], F(side(line, s)), FRONT, .020, -.006, 16, thick=.005)
             self.whole.line(det[self.C.get("bezel", "trim")], F(outline + outline[:1]), FRONT, .020, .004, 32, thick=.005)
             self.whole.panel(det["window"], F(lo), F(hi), FRONT, .002, 12, 3)
+        self.skin()
+
+    def round_lamp(self, x, z, r, deep=.10):
+        """A round lamp that looks out of the end of each fender: a painted collar, a bright ring, a glowing ring, a large projector between two small ones, a glass dome."""
+        det = self.det
+        for s in (-1, 1):
+            c = self.on((s * x, -3, z), FRONT)
+            ring = [(s * x + r * .8 * math.cos(a), z + r * .8 * math.sin(a)) for a in (2 * PI * k / 12 for k in range(12))]
+            n = sum(((self.on((u, -3, v), FRONT, .02) - self.on((u, -3, v), FRONT)).normalized() for u, v in ring), Vector()).normalized()
+            n = (n + Vector((0, -.12, 0))).normalized()  # a little more to the front than the fender itself
+            u = Vector((1, 0, 0)).cross(n).normalized()
+            w = n.cross(u).normalized()
+            rim = [c + (u * math.cos(a) + w * math.sin(a)) * r * 1.05 for a in (2 * PI * k / 24 for k in range(24))]
+            hits = [self.on(p, -n) for p in rim]
+            c = c + n * (max((h - p).dot(n) for h, p in zip(hits, rim)) + .004)
+            low = min((h - c).dot(n) for h in hits) - .02
+
+            def do(k):
+                bm = bmesh.new()
+                loft(bm, [[c + n * d + (u * math.cos(a) + w * math.sin(a)) * q for a in (2 * PI * (j + .1 * k) / 32 for j in range(32))] for d, q in ((.4 + .02 * k, r * (.98 - .004 * k)), (-deep - .003 * k, r * (.95 - .004 * k)))])
+                cut(self.body, bm, self.M["dark"])
+            careful(self.body, "%s: the round lamp" % self.name, do)
+            lathe(det["paint"], c, n, [(low, r * 1.17), (-.012, r * 1.125), (-.001, r * 1.08), (.001, r * 1.04), (-.004, r * 1.0), (-.03, r * .985)], 0, 40)
+            lathe(det["chrome"], c, n, [(-.03, r * .985), (-.004, r * .985), (-.002, r * .955), (-.012, r * .93), (-.05, r * .90)], 0, 40)
+            lathe(det["trim"], c, n, [(-.05, r * .90), (-.075, r * .60), (-.08, 0)], 0, 32)
+            lathe(det["drl"], c, n, [(-.045, r * .89), (-.028, r * .87), (-.026, r * .80), (-.045, r * .76)], 0, 40)
+            for dx, q, up in ((0, .36, 0), (-.56, .15, 0), (.56, .15, 0)):
+                at = c - n * .062 + w * dx * r + u * up
+                lathe(det["chrome"], at, n, [(-.01, r * q * .95), (.018, r * q * 1.16), (.024, r * q * 1.06), (.022, r * q * .92)], 0, 24)
+                lathe(det["lens"], at, n, [(.014, r * q * .92), (.030, r * q * .66), (.036, r * q * .3), (.037, 0)], 0, 24)
+            lathe(det["window"], c, n, [(-.004, r * .96), (r * .10, r * .86), (r * .17, r * .64), (r * .21, r * .36), (r * .225, 0)], 0, 32)
         self.skin()
 
     def tail_lamp(self, low, high, mirror=True):
@@ -364,7 +400,11 @@ class Car:
         hit = lambda p, d, off=0.0: self.sk.on(p, d, off)
         low, _ = C["screen"]
         yb = self.on((0, -3, low[0][1] + .02), FRONT).y  # the cowl: a dark tray at the foot of the windscreen
-        self.sk.line(det["trim"], U([(-.66, yb - .01), (-.3, yb - .075), (0, yb - .09), (.3, yb - .075), (.66, yb - .01)]), TOP, .085, .004, 40)
+        if C.get("cowl"):  # right along the edge of the glass
+            foot = [(x / 10 * C["cowl"], self.on((x / 10 * C["cowl"], -3, low[0][1] - .004), FRONT).y - .034) for x in range(-10, 11)]
+            self.sk.line(det["trim"], U(foot), TOP, .075, .004, 40)
+        else:
+            self.sk.line(det["trim"], U([(-.66, yb - .01), (-.3, yb - .075), (0, yb - .09), (.3, yb - .075), (.66, yb - .01)]), TOP, .085, .004, 40)
         if C.get("skirt", True):  # diffuser: a dark panel that rises to the tail, fins under it
             y1 = self.ends[1]
             rise = ((y1 - .55, floor + .01), (y1 - .28, floor + .06), (y1 - .07, floor + .15))
@@ -377,17 +417,19 @@ class Car:
                 pts = [hit((s * 2, a + (b - a) * k / 8, floor + .05), (-s, 0, 0)) for k in range(9)]
                 loft(det["carbon"], [[p + Vector((-s * .03, 0, -.045)), p + Vector((s * w, 0, -.040)), p + Vector((s * (w + .012), 0, -.012)), p + Vector((-s * .03, 0, .012))]
                                      for p, w in zip(pts, (.01, .035, .045, .045, .045, .045, .045, .035, .01))])
-            for d, z, xs in ((FRONT, floor + .17, (.30, .66)), (BACK, floor + .20, (.34, .68))):  # parking sensors
+            for d, z, xs in ((FRONT, C.get("sensors", (floor + .17,))[0], (.30, C.get("sensors", (0, .66))[1])), (BACK, floor + .20, (.34, .68))):  # parking sensors
                 for x in xs:
                     p = hit((s * x, d[1] * -3, z), d, .001)
                     if p:
                         lathe(det["trim"], p, -Vector(d), [(-.01, .022), (.004, .020), (.006, 0)], 0, 10)
-            p = hit((s * 2, fy + fr + .20, floor + .36), (-s, 0, 0), .004)  # side marker
-            bar(det["amber"], p, p + Vector((0, .10, .006)), .012, .022)
-            p = hit((s * .58, 3, floor + .13), BACK, .008)  # reflector
+            if C.get("marker", True):
+                p = hit((s * 2, fy + fr + .20, floor + .36), (-s, 0, 0), .004)  # side marker
+                bar(det["amber"], p, p + Vector((0, .10, .006)), .012, .022)
+            p = C.get("reflector", True) and hit((s * .58, 3, floor + .13), BACK, .008)
             if p:
                 bar(det["red"], p - Vector((.075, 0, 0)), p + Vector((.075, 0, 0)), .012, .024)
-        p, q = (hit((2, ry + .10, C["body"][-4][8] - .17), (-1, 0, 0), o) for o in (.0, .02))  # fuel cap, closed and flush
+        at = C.get("cap", (ry + .10, C["body"][-4][8] - .17))
+        p, q = (hit((2, *at), (-1, 0, 0), o) for o in (.0, .02))  # fuel cap, closed and flush
         n = (q - p).normalized()
         lathe(det["trim"], p, n, [(-.02, .080), (.003, .078), (.0035, .068), (.002, .0)], 0, 20)
         lathe(det["paint"], p, n, [(-.02, .066), (.006, .062), (.008, .0)], 0, 20)
@@ -406,7 +448,7 @@ class Car:
         cal = bmesh.new()
         fy, fr, fw, ry, rr, rw, track = C["wheels"]
         for key, (s, y, r, w) in self.WH.items():
-            hub, disc = H.wheel(key, s, y, r, w, track, C["rim"], self.M)
+            hub, disc = H.wheel(key, s, y, r, w, self.track(y), C["rim"], self.M)
             back = 0 if y < 0 else PI
             rings = []
             for k in range(9):
@@ -779,7 +821,86 @@ def baaz(c):
     c.mirrors(-.56, .76, key="carbon")
 
 
-CARS = dict(sardar=(SARDAR, sardar, 2.15), faulad=(FAULAD, faulad, 2.15), nawab=(NAWAB, nawab, 1.62), badshah=(BADSHAH, badshah, 1.75), shahanshah=(SHAHANSHAH, shahanshah, 1.45),
+# Rear-engined sports car: round eyes on fenders that stand higher than the bonnet, one line from the roof to the tail, wide hips.
+SHIKRA = dict(paint=(.95, .56, .002), second=(.012, .012, .013), rim_color=(.032, .033, .037), caliper=(.62, .012, .01), rim="forged", haunch=(.034, .024), round=(.42, .10, .09), fine=78, hips=.065, gap=.024,
+              marker=False, sensors=(.45, .80), reflector=False, cap=(-.79, .745), cowl=.61, most=66000,
+              body=[(-2.25, .58, .17, .70, .24, .72, .40, .66, .50, .45, .52, .525), (-2.05, .79, .14, .86, .24, .88, .48, .82, .665, .54, .585, .565),
+                    (-1.80, .86, .13, .92, .25, .935, .56, .875, .80, .60, .67, .635), (-1.28, .88, .13, .94, .27, .955, .62, .89, .875, .62, .775, .735),
+                    (-.80, .88, .13, .92, .27, .925, .64, .87, .875, .65, .845, .83), (-.30, .87, .13, .90, .27, .90, .64, .855, .872, .67, .885, .90),
+                    (.40, .87, .13, .91, .28, .92, .66, .87, .885, .68, .91, .93), (1.17, .88, .14, 1.00, .32, 1.025, .68, .945, .925, .69, .95, .965),
+                    (1.70, .86, .19, .985, .36, 1.005, .68, .93, .88, .67, .91, .925), (2.06, .79, .28, .93, .44, .95, .65, .885, .81, .62, .835, .85), (2.24, .70, .35, .85, .48, .865, .64, .81, .745, .54, .775, .785)],
+              cabin=[(-1.00, .62, .74, .58, .79, .48, .83, .845), (-.55, .74, .84, .68, .98, .55, 1.09, 1.115), (-.10, .775, .86, .70, 1.06, .56, 1.235, 1.268),
+                     (.22, .78, .87, .70, 1.07, .55, 1.258, 1.292), (.75, .765, .88, .67, 1.05, .52, 1.212, 1.244), (1.25, .71, .88, .60, 1.00, .45, 1.108, 1.132),
+                     (1.72, .61, .85, .50, .925, .36, .975, .99), (2.10, .47, .78, .37, .81, .25, .835, .842)],
+              chaikin=(2, .25), roof_edge=(2, .22), sweep=(.36, 2.0, .20), wheels=(-1.28, .345, .26, 1.17, .365, .32, .945), room=(-.66, 1.02, .34, .97),
+              windows=[([(-.57, .942), (.05, .955), (.46, .965)], [(-.25, 1.082), (.06, 1.158), (.46, 1.17)]), ([(.56, .97), (1.02, .99)], [(.56, 1.158), (.86, 1.10)])],
+              screen=([(-.635, .895), (0, .895), (.635, .895)], [(-.505, 1.165), (0, 1.205), (.505, 1.165)]), rear=([(-.43, 1.0), (.43, 1.0)], [(-.39, 1.17), (.39, 1.17)]))
+
+
+def shikra(c):
+    det = c.det
+    c.mouth([(-.36, .195), (.36, .195), (.42, .28), (.36, .345), (-.36, .345), (-.42, .28)], -2.04, "mesh", 3, "trim", "trim", .006, .011)
+    for s in (-1, 1):
+        c.mouth(side([(.49, .195), (.71, .205), (.75, .30), (.71, .40), (.55, .37)], s), -1.76, "h", 4, "trim", "trim", .009, .011)
+        pocket(c.body, c.M["dark"], [(.60, .50), (.76, .46), (.80, .60), (.74, .74), (.64, .72)], (1, 0, 0), s * 1.35, s * .78, .82)  # intake in the hip
+        for k in range(4):  # outlets behind the rear wheels
+            pocket(c.body, c.M["dark"], side([(.70, .41 + k * .042), (.83, .43 + k * .042), (.83, .452 + k * .042), (.70, .432 + k * .042)], s), BACK, 2.6, 1.98, .97)
+    c.round_lamp(.695, .69, .106)
+    c.tail_lamp([(-.80, .690), (-.40, .700), (0, .703), (.40, .700), (.80, .690)], [(-.80, .742), (-.40, .730), (0, .726), (.40, .730), (.80, .742)], False)
+    c.sk.line(det["tail"], B([(-.80, .716), (.80, .716)]), BACK, .010, .022, 60, thick=.005)  # the thin bright line in it
+    c.splitter("carbon", .135, [(0, -2.295), (.22, -2.285), (.42, -2.235), (.58, -2.145), (.70, -2.02), (.78, -1.87), (.80, -1.78)])
+    c.plates(.42, .585, "JR 330")
+    c.badge(.545, "SHIKRA", .765, .045)
+    c.doors([(-.60, .885), (-.68, .56), (-.60, .22), (.44, .22), (.60, .50), (.58, .90)])
+    c.handles([(.28, .785)])
+    for s in (-1, 1):
+        d = (-s, 0, 0)
+        c.lines("trim", U([(s * .60, -.88), (s * .595, -1.35), (s * .50, -1.82), (s * .28, -1.99), (0, -2.02)]), TOP, .006, .002, steps=70)  # bonnet
+        c.lines("trim", U([(s * .50, 1.62), (s * .52, 1.90)]), TOP, .006, .002, steps=20)  # engine lid
+        c.lines("paint", U([(s * .18, -1.96), (s * .24, -1.5), (s * .36, -.98)]), TOP, .035, .0, .007, 40)
+        c.lines("trim", X(s, [(.585, .49), (.625, .735), (.75, .755), (.815, .60), (.77, .445), (.585, .49)]), d, .016, .006, .006, 40)  # lip of the intake
+        for k in range(3):
+            c.lines("paint", X(s, [(.62, .545 + k * .055), (.79, .535 + k * .055)]), d, .010, .010, .004, 6)
+        c.lines("carbon", X(s, [(-.86, .185), (0, .185), (.72, .20)]), d, .075, .004, .004)
+        c.lines("drl", F(side([(.53, .425), (.72, .445)], s)), FRONT, .012, .008, .004, 12)  # day light over the intakes
+        c.lines("red", B(side([(.64, .365), (.76, .378)], s)), BACK, .018, .006, .003, 8)  # reflector
+        c.lines("amber", F(side([(.53, .447), (.72, .467)], s)), FRONT, .008, .006, .003, 12)
+        for k in range(9):  # slats over the engine, along the car
+            x = s * (.045 + k * .048)
+            c.lines("trim", U([(x, 1.70), (x * 1.03, 1.93)]), TOP, .026, .003, 0, 8)
+            c.lines("paint", U([(x + s * .024, 1.70), (x * 1.03 + s * .024, 1.93)]), TOP, .010, .006, .004, 8)
+        lettering(det["trim"], "SHIKRA F6", .078, lambda a, b: c.sk.on((s * 2, -.10 + s * a, .375 + b), d, .003), fine=3)
+        c.sk.panel(det["trim"], X(s, [(.452, .962), (.568, .967)]), X(s, [(.452, 1.168), (.568, 1.162)]), d, .005, 3, 5)  # the pillar between the windows
+        for k in range(4):  # louvres over the front wheels
+            c.lines("trim", U([(s * .70, -1.40 + k * .06), (s * .845, -1.385 + k * .06)]), TOP, .026, .004, 0, 8)
+    roof = [(-.36, -.02), (-.20, -.055), (.20, -.055), (.36, -.02)], [(-.36, .50), (-.20, .52), (.20, .52), (.36, .50)]
+    c.sk.panel(det["second"], U(roof[0]), U(roof[1]), TOP, .003, 14, 10)  # glass roof
+    c.lines("tail", U([(-.26, 1.655), (.26, 1.655)]), TOP, .014, .008, .003, 14)  # third brake light
+    rows = []  # the tail kicks up: a spoiler from hip to hip
+    for k in range(17):
+        x = (k / 8 - 1) * .80
+        y = 2.13 - .16 * (abs(x) / .80) ** 2.4
+        z = c.on((x, y - .10, 3), TOP).z
+        h = .052 * (1 - .55 * (abs(x) / .80) ** 3)
+        rows.append([(x, y - .17, c.on((x, y - .17, 3), TOP).z - .004), (x, y - .07, z + h * .42), (x, y + .035, z + h), (x, y + .045, z + h - .010), (x, y + .015, z + h * .35 - .02), (x, y - .03, z - .05)])
+    loft(det["wing"], rows)
+    c.sk.panel(det["trim"], B([(-.60, .335), (0, .335), (.60, .335)]), B([(-.52, .485), (0, .50), (.52, .485)]), BACK, .008, 24, 4)  # the dark middle of the bumper
+    for s in (-1, 1):
+        p = c.sk.on((s * .125, 3, .405), BACK)
+        for key, prof in (("chrome", [(-.05, .066), (.055, .070), (.062, .066), (.062, .060)]), ("titan", [(.062, .060), (.0, .056), (-.05, .054)]), ("trim", [(-.045, .055), (-.044, 0)])):
+            lathe(det[key], p, (0, 1, 0), prof, 0, 32)
+    for s in (-1, 1):  # round mirrors: a painted shell on a dark foot
+        root = c.on((s * 2, -.42, .925), (-s, 0, 0))
+        oval = lambda x, k, dy, front=1.0: [(s * x, -.42 + dy + (front if math.cos(a) < 0 else .55) * .075 * k * math.cos(a), 1.02 + .058 * k * math.sin(a)) for a in (2 * PI * j / 18 for j in range(18))]
+        loft(det["paint"], [oval(*r) for r in ((.835, .30, 0), (.845, .72, 0), (.875, .93, 0), (.93, 1.0, 0), (.99, .98, .004), (1.03, .85, .010), (1.052, .58, .016), (1.058, .25, .02))])
+        lathe(det["trim"], (s * .948, -.38, 1.02), (0, 1, 0), [(-.012, .040), (.006, .053), (.008, .049)], 0, 24)
+        lathe(det["chrome"], (s * .948, -.373, 1.02), (0, 1, 0), [(-.001, .050), (0, 0)], 0, 24)
+        c_ = Vector((s * .875, -.42, .972))
+        loft(det["trim"], [[p + Vector((0, a * w, b * h)) for a, b in ((-1, -.6), (-.5, -1), (.5, -1), (1, -.6), (1, .6), (.5, 1), (-.5, 1), (-1, .6))] for p, w, h in ((root - Vector((s * .03, 0, .0)), .055, .014), (root.lerp(c_, .5), .042, .013), (c_, .040, .016))])
+        bar(det["amber"], (s * .90, -.4915, 1.015), (s * 1.02, -.480, 1.018), .008, .010)
+
+
+CARS = dict(shikra=(SHIKRA, shikra, 1.38), sardar=(SARDAR, sardar, 2.15), faulad=(FAULAD, faulad, 2.15), nawab=(NAWAB, nawab, 1.62), badshah=(BADSHAH, badshah, 1.75), shahanshah=(SHAHANSHAH, shahanshah, 1.45),
             toofan=(TOOFAN, toofan, 1.56), nafees=(NAFEES, nafees, 1.40), baaz=(BAAZ, baaz, 1.30))
 
 
@@ -787,7 +908,7 @@ def build(name):
     C, detail, high = CARS[name]
     c = Car(name, C)
     detail(c)
-    c.done(long=(4.4, 5.2), high=high)
+    c.done(long=(4.4, 5.2), high=high, most=C.get("most", 52000))
 
 
 if __name__ == "__main__":
@@ -795,4 +916,4 @@ if __name__ == "__main__":
     for car in [a for a in args if a in CARS] or CARS:
         build(car)
         if "preview" in args:
-            H.pictures(car, args[args.index("preview") + 1], .66 if CARS[car][2] > 2 else .8, views=(0, 2))
+            H.pictures(car, args[args.index("preview") + 1], .66 if CARS[car][2] > 2 else .8, views=(0, 1, 2, 3, 4, 5) if car == "shikra" else (0, 2))

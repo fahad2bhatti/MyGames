@@ -18,6 +18,7 @@ PI = math.pi
 # tips: exhaust (x, y, z); mid: the engine sits behind the seats, so stage 2 and 3 go there; scoop: (y, half width) of the hood parts
 # deck: y where the wing posts stand; wing: y of the blade; wing_z: its height over the deck; aero: carbon mesh with a wing in it
 # lift: how much higher than a road car the body stands: the kit goes up with it
+# short, stacks: for a small engine lid: share of the length of the parts on it, open stacks in a row (4)
 # wing_test: which loose pieces of that mesh are the wing (lowest corner)
 CARS = {
     "f1_car": dict(f1=True),
@@ -44,6 +45,7 @@ CARS = {
     "toofan": dict(tips=[(x, None, 0.37) for x in (-0.50, -0.34, 0.34, 0.50)], tip=0.066, scoop=(-1.45, 0.28), deck=1.95, wing=2.1, wing_z=0.28),
     "nafees": dict(tips=[(-0.48, None, 0.37), (0.48, None, 0.37)], tip=0.073, scoop=(-1.35, 0.28), deck=1.86, wing=2.0, wing_z=0.28),
     "baaz": dict(tips=[(0.0, None, 0.575)], tip=0.108, mid=True, scoop=(1.35, 0.24), deck=1.62, wing=2.02, wing_z=0.3),
+    "shikra": dict(tips=[(-0.125, None, 0.405), (0.125, None, 0.405)], tip=0.076, mid=True, short=0.58, stacks=3, scoop=(1.80, 0.23), deck=1.80, wing=2.02, wing_z=0.3),
 }
 
 
@@ -352,6 +354,7 @@ def build(name):
             p.lathe((x, y - 0.12, z), (0, 1, 0), [(0.061, r * 0.8), (0.0615, 0)], dark(), 12)
 
     sy, sw = cfg["scoop"]
+    short, stacks = cfg.get("short", 1.0), cfg.get("stacks", 4)
     tip_r = cfg.get("tip", 0.05 if len(cfg["tips"]) > 2 else 0.065)
 
     def scoop(p, m):  # a raised duct on the hood (mouth forward) or on the engine deck
@@ -376,25 +379,26 @@ def build(name):
     tips(p, tip_r * 1.12, burnt())
     if cfg.get("mid"):  # an open rib cover over the engine
         for k in range(6):
-            y = sy - 0.25 + k * 0.1
+            y = sy + (-0.25 + k * 0.1) * short
             z = max(down(x, y) for x in (-sw, 0, sw))
             p.box((0, y, z + 0.03), (sw * 2, 0.03, 0.05), carbon())
         for s in (-1, 1):
-            z0, z1 = (max(down(s * sw, y), down(0, y)) for y in (sy - 0.3, sy + 0.3))
-            p.loft([[(s * sw + dx, sy - 0.3, z0 + dz) for dx, dz in ((-0.02, 0), (0.02, 0), (0.02, 0.07), (-0.02, 0.07))],
-                    [(s * sw + dx, sy + 0.3, z1 + dz) for dx, dz in ((-0.02, 0), (0.02, 0), (0.02, 0.07), (-0.02, 0.07))]], accent())
+            z0, z1 = (max(down(s * sw, y), down(0, y)) for y in (sy - 0.3 * short, sy + 0.3 * short))
+            p.loft([[(s * sw + dx, sy - 0.3 * short, z0 + dz) for dx, dz in ((-0.02, 0), (0.02, 0), (0.02, 0.07), (-0.02, 0.07))],
+                    [(s * sw + dx, sy + 0.3 * short, z1 + dz) for dx, dz in ((-0.02, 0), (0.02, 0), (0.02, 0.07), (-0.02, 0.07))]], accent())
     else:
         scoop(p, paint())
     p.done()
     p = Part("Engine_3")
     tips(p, tip_r * 1.25, burnt())
-    z = max(down(x, y) for x in (-0.16, 0, 0.16) for y in (sy - 0.25, sy, sy + 0.25))
-    if cfg.get("mid"):  # eight open stacks
-        p.box((0, sy, z + 0.02), (0.44, 0.62, 0.07), carbon(), 0.94)
+    z = max(down(x, y) for x in (-0.16, 0, 0.16) for y in (sy - 0.25 * short, sy, sy + 0.25 * short))
+    if cfg.get("mid"):  # open stacks
+        p.box((0, sy, z + 0.02), (0.44, 0.62 * short, 0.07), carbon(), 0.94)
         for s in (-1, 1):
-            for k in range(4):
-                p.lathe((s * 0.11, sy - 0.21 + k * 0.14, z + 0.05), (s * 0.18, 0, 1), [(0, 0.04), (0.08, 0.036), (0.13, 0.042), (0.15, 0.058), (0.146, 0.05), (0.09, 0.032), (0.05, 0)], metal(), 16)
-            p.box((s * 0.215, sy, z + 0.075), (0.012, 0.56, 0.05), accent())
+            for k in range(stacks):
+                step = 0.14 if short == 1.0 else 0.118
+                p.lathe((s * 0.11, sy + (k - (stacks - 1) / 2) * step, z + 0.05), (s * 0.18, 0, 1), [(0, 0.04), (0.08, 0.036), (0.13, 0.042), (0.15, 0.058), (0.146, 0.05), (0.09, 0.032), (0.05, 0)], metal(), 16)
+            p.box((s * 0.215, sy, z + 0.075), (0.012, 0.56 * short, 0.05), accent())
     else:  # a blower through the hood
         p.box((0, sy, z + 0.0), (0.42, 0.56, 0.06), carbon(), 0.94)
         p.box((0, sy, z + 0.085), (0.3, 0.46, 0.13), metal(), 0.9)

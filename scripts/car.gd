@@ -59,6 +59,7 @@ var _whip_prev := Vector3.ZERO
 var steer_lock := 0.45        # full lock at the current speed (autopilots scale by it)
 const BASE := { # every car starts from these; its CARS row lists only what differs
 	paint = null,          # F1 body colour; null keeps the model's own
+	metal = 0.9,           # how metallic the paint is; low = solid gloss
 	style = "SPORT",       # one of STYLES: where the garage puts it
 	wheel_f = 0.33,        # modelled tyre radius per axle, m
 	wheel_r = 0.37,
@@ -109,7 +110,7 @@ const CARS := [
 	{name = "BAGOLA BUGGY", style = "OFF-ROAD", model = "res://assets/bagola.glb", wheel_f = 0.39, wheel_r = 0.45, eye = Vector2(1.2, 0.75), # light and nimble: the most grip on sand
 		mass = 950.0, force = 4900.0, top_kmh = 205.0, ride = 0.03, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.78, grass_grip = 0.92, downforce = 2.5, spring = 28.0, rest = 0.28, travel = 0.26, roll = 1.2,
 		hull = Vector3(1.0, 0.33, 2.3), cab = Vector4(0.5, 1.6, -0.6, 0.25), brake = 34.0},
-	# The eight luxury cars (models/luxury_cars.py): SARDAR 205 ... BAAZ R 345 km/h in the garage (drag holds a car under its top_kmh).
+	# The cars of models/luxury_cars.py: SARDAR 205 ... BAAZ R 345 km/h, SHIKRA 330 in the garage (drag holds a car under its top_kmh).
 	{name = "SARDAR V8", style = "SUV", model = "res://assets/sardar.glb", wheel_f = 0.42, wheel_r = 0.42, eye = Vector2(1.42, 0.7), # big comfortable 4x4: soft, leans, fine off the road
 		mass = 2500.0, force = 9200.0, top_kmh = 222.0, ride = 0.03, grip_front = 1.75, grip_rear = 1.92, gravel_grip = 0.8, grass_grip = 0.8, downforce = 2.5, spring = 35.0, rest = 0.2, travel = 0.2, roll = 1.3,
 		awd = true, cab = Vector4(0.8, 1.9, -2.1, 0.55), brake = 108.0},
@@ -128,6 +129,8 @@ const CARS := [
 		mass = 1650.0, force = 10400.0, top_kmh = 344.0, grip_front = 2.62, grip_rear = 2.8, gravel_grip = 0.5, grass_grip = 0.4, downforce = 6.0, spring = 85.0, brake = 84.0},
 	{name = "BAAZ R", style = "HYPERCAR", model = "res://assets/baaz.glb", wheel_f = 0.352, wheel_r = 0.372, eye = Vector2(0.95, 0.5), # light track car: the quickest off the line
 		mass = 1300.0, force = 8800.0, top_kmh = 371.0, grip_front = 2.66, grip_rear = 2.82, gravel_grip = 0.45, grass_grip = 0.38, downforce = 5.5, spring = 105.0, brake = 68.0},
+	{name = "SHIKRA F6", style = "SPORT", model = "res://assets/shikra.glb", wheel_f = 0.345, wheel_r = 0.365, eye = Vector2(1.06, 0.55), metal = 0.4, # rear-engined sports car on a short wheelbase: strong grip at the back, quick off the line
+		mass = 1480.0, force = 9500.0, top_kmh = 355.0, grip_front = 2.62, grip_rear = 2.82, gravel_grip = 0.52, grass_grip = 0.42, downforce = 6.0, spring = 90.0, brake = 76.0},
 ]
 const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR"] # garage order, slowest kind first
 const Tuning := preload("res://scripts/tuning.gd")
@@ -305,7 +308,7 @@ func _polish(n: Node) -> void:
 				if roof:
 					bm = bm.duplicate()
 					mi.set_surface_override_material(s, bm)
-				shine(bm, roof)
+				shine(bm, roof, spec.metal)
 			elif "Canopy" in nm or "Glass" in nm:
 				bm.albedo_color = Color(0.02, 0.03, 0.05, 1.0)
 				bm.metallic = 0.3
@@ -322,8 +325,8 @@ func _polish(n: Node) -> void:
 	for c in n.get_children():
 		_polish(c)
 
-static func shine(bm: BaseMaterial3D, roof: bool) -> void: # clear-coated paint
-	bm.metallic = 0.9
+static func shine(bm: BaseMaterial3D, roof: bool, metal: float) -> void: # clear-coated paint
+	bm.metallic = metal
 	bm.roughness = 0.34 if roof else 0.14
 	bm.clearcoat_enabled = true
 	bm.clearcoat = 0.6 if roof else 1.0

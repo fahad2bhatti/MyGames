@@ -168,6 +168,7 @@ GAUGES = {  # right, up, radius, what it shows (in heights of the display); how 
     "speedo": dict(g=[(0, 0, .49, KMH), (-.84, -.05, .38, RPM)], wide=2.46, text=dict(odo=(0, -.29, .11, 0), gear=(.84, .08, .36, 0), cruise=(.86, -.13, .10, 0), note=(.84, .40, .11, 0))),
     "arcs": dict(g=[(-.86, 0, .46, RPM), (.86, 0, .46, KMH)], wide=2.70, text=dict(gear=(-.86, .02, .36, 0), speed=(.86, .02, .235, 0), unit=(.86, -.18, .09, 0), odo=(0, -.34, .12, 0), cruise=(0, .02, .13, 0), note=(0, .32, .12, 0))),
 }
+GAUGES["five"] = dict(g=[(0, 0, .49, RPM), (.84, -.04, .37, KMH)], wide=3.40, more=[(-.84, -.04, .37, None), (-1.40, -.12, .21, "OIL"), (1.40, -.12, .21, "FUEL")], text=dict(speed=(0, -.27, .20, 0), gear=(-.84, .06, .32, 0), odo=(-.84, -.22, .085, 0), cruise=(-1.40, .25, .09, 0), note=(1.40, .25, .09, 0)))
 FLAT = {
     "race": dict(wide=2.0, text=dict(speed=(-.64, .06, .32, 0), unit=(-.64, -.20, .11, 0), gear=(0, -.08, .62, 0), cruise=(.66, .10, .105, 0), odo=(.66, -.12, .095, 0), note=(.64, -.32, .12, 0))),
     "bars": dict(wide=2.30, text=dict(speed=(-.34, -.20, .44, 0), unit=(.10, -.32, .12, -1), gear=(.72, -.16, .40, 0), cruise=(-1.05, -.44, .10, -1), odo=(.42, -.44, .11, 0), note=(-1.05, -.05, .11, -1))),
@@ -204,6 +205,11 @@ def cluster(det, M, C, S, at=None, look=None, parent=None):
                 step = 1 if revs <= 9 else 2
                 words = [str(k) for k in range(0, revs + 1, step)] if what == RPM else [str(k) for k in range(0, top + 1, S["step"])]
                 ring_text(det, o, ax, r * h * (.71 if Q["kind"] != "arcs" else .70), words, r * h * (.23 if len(words) < 9 else .19), Q.get("ink", "sign"))
+    for gx, gy, r, word in lay.get("more", []):  # round ones that stand still
+        o = c + x * gx * h + y * gy * h
+        lathe(det[Q["rim"]], o, n, [(0, r * h * 1.05), (.006, r * h * 1.04), (.005, r * h * .98), (.0008, r * h * .95)], 0, 32)
+        if word:
+            idle(det, o, ax, r * h * .95, word, Q.get("ink", "sign"), "accent", .5)
     if Q["hood"] in ("arch", "box"):
         p = 2.7 if Q["hood"] == "arch" else 7
 
@@ -882,16 +888,20 @@ def bottle(det, c, axis, r=.042, l=.26):  # a fire extinguisher
         lathe(det["alu"], c, a, [(l * d, r * 1.06), (l * d + .012, r * 1.06)], 0, 16)
 
 
-def pod(det, at, n, r, word="BOOST", ink="sign", hand="accent", at_angle=-.7):  # one more round instrument in a cup of its own
-    at, ax = Vector(at), facing(n)
-    lathe(det["gloss"], at, ax[2], [(-.055, r * .8), (-.03, r * 1.08), (.010, r * 1.10), (.011, r * 1.0), (.001, r * .97)], 0, 24)
-    lathe(det["dark"], at, ax[2], [(.0011, r * .98), (.0013, 0)], 0, 24)
+def idle(det, at, ax, r, word, ink, hand, at_angle):  # the face of a dial that stands still
     for j in range(9):
         a = math.radians(-120 + 30 * j)
         d = ax[0] * math.sin(a) + ax[1] * math.cos(a)
         bar(det[ink if j < 7 else "red"], at + d * r * .74 + ax[2] * .0018, at + d * r * .92 + ax[2] * .0018, .0022, .0006)
     bar(det[hand], at + ax[2] * .0026, at + (ax[1] * math.cos(at_angle) + ax[0] * math.sin(at_angle)) * r * .85 + ax[2] * .0026, .0026, .0008)
     lettering(det[ink], word, r * .27, lambda a, b: at + ax[0] * a + ax[1] * (b - r * .45) + ax[2] * .0016)
+
+
+def pod(det, at, n, r, word="BOOST", ink="sign", hand="accent", at_angle=-.7):  # one more round instrument in a cup of its own
+    at, ax = Vector(at), facing(n)
+    lathe(det["gloss"], at, ax[2], [(-.055, r * .8), (-.03, r * 1.08), (.010, r * 1.10), (.011, r * 1.0), (.001, r * .97)], 0, 24)
+    lathe(det["dark"], at, ax[2], [(.0011, r * .98), (.0013, 0)], 0, 24)
+    idle(det, at, ax, r, word, ink, hand, at_angle)
 
 
 def grab(det, C, x0, x1, z, key="alu"):  # a handle on the dashboard before the passenger
@@ -977,6 +987,12 @@ def no_wipers(car, name):  # the car's own stand still: the cockpit has a pair t
 
 def racer(det, M, C, S):
     overhead(det, C, 4)
+
+
+def flatsix(det, M, C, S):
+    pod(det, (0, -.500, .818), (.12, 1, .16), .034, "CHRONO", hand="red")  # a stopwatch on the dashboard
+    p, x, y, _ = C.frame(.36, .742)
+    lettering(det["gloss"], "SHIKRA F6", .034, lambda a, b: p + x * a + y * b + Vector((0, .0035, 0)))
 
 
 # ---------------- the open cars ----------------
@@ -1176,3 +1192,10 @@ car("baaz", cut=True, scoops=True, hide=["Body$", "Body_Details", "Chrome", "Bod
     stack=dict(top=.745, low=.600, w=.120, yt=-.445, yb=-.415, skin="carbon", rows=[("start", .715), ("switches", .668, 3), ("knobs", .628, 2, .014)]),
     console=dict(path="low", half=.060, skin="carbon", side="carbon", items=[("keys", 0, -.26), ("dial", 0, -.16, .018)]),
     vents=dict(kind="hex", r=.028, z=.690), seats="bucket", belt="red", plus=racer, door=dict(pull="strap", band="carbon", low="carbon", rest=False, speaker=None))
+
+# SHIKRA F6: a driver's car: a big rev counter in the middle, a stopwatch on a level dashboard, a thin round wheel, yellow belts and stitches
+car("shikra", eye=(-.36, .28, 1.07), cowl=.905, sleeve=(.085, .085, .092), accent=(.80, .42, .01), leather=(.050, .049, .052), soft=(.040, .040, .043), roof_cloth=(.080, .079, .083), seat=(.052, .051, .055), seat2=(.10, .10, .105), band=((.30, .305, .32), .34, .9), badge="F6",
+    dash="slab", light=True, tint=(1.0, .80, .45), glow=(1.0, .55, .08), top=400, step=50, revs=9, cluster=dict(kind="five", h=.116, z=.722, hood="arch"), wheel=dict(r=.176, dish=.020, spokes=((90, "slot"), (270, "slot"), (180, "pair")), hub="round", rim="soft", grip="leather", mark="accent", spoke="alu", keys=True), clutch=True,
+    stack=dict(top=.735, low=.578, w=.212, yt=-.440, yb=-.418, skin="gloss", edge="alu", rows=[("screen", .692, .188, .084), ("switches", .626, 5), ("keys", .597, 6)]),
+    console=dict(path="high", half=.090, skin="carbon", edge="alu", items=[("start", .0, -.36), ("ball", .0, -.20, "alu"), ("dial", 0, -.075, .020), ("cups", 0, .05)], rest="seat"),
+    vents=dict(kind="jet", r=.030, z=.690), seats="bucket", belt="accent", plus=flatsix, door=dict(pull="strap", band="carbon", low="seat", light=True))

@@ -37,6 +37,7 @@ const ENGINES := {
 	"TOOFAN": {file = "jdm", bands = [757.0, 1419.0, 3530.0, 7037.0], idle = 800.0, red = 7300.0, db = -1.5, turbo = 0.35, pops = 0.6, soft = 1100.0},
 	"NAFEES GT": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1000.0, red = 7100.0, db = -1.5, turbo = 0.0, pops = 0.8, soft = 900.0},
 	"BAAZ R": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1400.0, red = 8600.0, db = -0.5, turbo = 0.4, pops = 0.9, soft = 900.0},
+	"SHIKRA F6": {file = "jdm", bands = [757.0, 1419.0, 3530.0, 7037.0], idle = 900.0, red = 8400.0, db = -1.0, turbo = 0.2, pops = 0.7, soft = 1100.0},
 }
 
 const Settings := preload("res://scripts/settings.gd")

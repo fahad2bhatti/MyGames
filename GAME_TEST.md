@@ -94,6 +94,7 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 | 18 | TOOFAN | GT | 300 | 2.9 s | BMW |
 | 19 | NAFEES GT | GT | 320 | 2.7 s | Aston |
 | 20 | BAAZ R | HYPERCAR | 345 | 2.4 s | Pagani |
+| 21 | SHIKRA F6 | SPORT | 330 | 2.6 s | Porsche 911 (2026-12-27) |
 | 9 | SHAHEEN V12 | HYPERCAR | 400 (pehle 282) | 2.6 s (nahi badla) | |
 
 **Files:** shakal `models/luxury_cars.py` -> `assets/<naam>.glb`; upgrade parts `models/parts.py -- <naam>` -> `assets/parts/`; physics `scripts/car.gd` (`CARS`, `STYLES`, `garage()`); awaaz `scripts/sound.gd` `ENGINES`; `Room.VERSION` 9 (multiplayer mein dono phones par nayi APK). Tasveerein: `build/cars/sheet_front.png`, `sheet_back.png` (dobara: `luxury_cars.py -- preview <folder>`).
@@ -122,6 +123,7 @@ Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein si
 - [ ] darakht raat ko aur GRAPHICS LOW mein
 - [ ] race track (story chapter 5 aur 6) ke darakht
 - [ ] van ko aahista dhakka (TRAFFIC ON, gas dabaye rakho): chhoot jati hai
+- [ ] SHIKRA F6: peela rang dhoop mein, chalane ki feel, andar ka view aur paanch dial
 - [ ] 8 nayi gaariyan: garage mein aur chala kar (2026-12-27 ko sirf SHAHEEN chali, wo in 8 mein nahi)
 - [ ] FPS, TRAFFIC OFF: valley ka jangal, shehar, SHEESHA, barf wala pahar, SEHRABAD
 

@@ -343,7 +343,7 @@ func _look_at(shot: String) -> void:
 	_move.tween_property(_car_holder, "rotation:y", d[4], 0.7)
 
 func _tab_shot() -> String:
-	return "engine_rear" if _tab == "engine" and Car.spec_of(Car.pick()).model.get_file() in ["car.glb", "retro_gt.glb", "f1_car.glb", "baaz.glb"] else _tab
+	return "engine_rear" if _tab == "engine" and Car.spec_of(Car.pick()).model.get_file() in ["car.glb", "retro_gt.glb", "f1_car.glb", "baaz.glb", "shikra.glb"] else _tab
 
 func _show_car(i: int) -> void:
 	_awake = STILL
@@ -359,7 +359,7 @@ func _show_car(i: int) -> void:
 		for s in mi.mesh.get_surface_count() if mi.mesh else 0:
 			var m := mi.get_active_material(s) as BaseMaterial3D
 			if m and m.resource_name in Tuning.BODY_PAINT:
-				Car.shine(m, false)
+				Car.shine(m, false, spec.metal)
 
 # ---------------- Pages ----------------
 func _logo(size: float) -> Control:
