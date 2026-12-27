@@ -68,6 +68,18 @@ func _run() -> void:
 	close.live = true
 	_drive(sender, close, true)
 	close.free()
+	var again := Ghost.new() # the far end of the world, and a player who comes back with a new clock
+	again.spec = Ghost.spec_of(6)
+	root.add_child(again)
+	sender.linear_velocity = Vector3.ZERO
+	sender.global_position = Vector3(-300, 10, -27200)
+	_check(again.push(Ghost.pack(90000, sender, 0), 100000), "a car in the desert is seen")
+	sender.global_position = Vector3(0, 10, 0)
+	_check(not again.push(Ghost.pack(89000, sender, 0), 100050), "a packet that comes late is not used")
+	_check(again.push(Ghost.pack(200, sender, 0), 100100), "a player who has started anew is followed")
+	again.advance(100300.0, 0.016)
+	_check(again.global_position.distance_to(Vector3(0, 10, 0)) < 0.1, "...and stands where he is now")
+	again.free()
 	_check(ghost.gate == 3, "carries the gate count")
 
 	var good := _state(sender, 40.0)

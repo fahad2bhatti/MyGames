@@ -3,8 +3,9 @@ extends RefCounted
 # net_race.gd puts the grid, gates and map on it. "+" = to the left of travel.
 
 const Plan := preload("res://scripts/city_plan.gd")
-const NAMES := ["VALLEY", "CITY", "FALCON PEAK", "HIGHWAY", "CIRCUIT", "FALCON PASS", "CHEENAR PASS", "SHEESHA PASS", "BARFANI TOP", "DESERT"] # the order goes over the network: a change needs a new Room.VERSION
-const MAPS := ["open", "open", "open", "north", "circuit", "open", "north", "north", "north", "desert"] # main.map_name of each
+const NAMES := ["VALLEY", "CITY", "FALCON PEAK", "HIGHWAY", "CIRCUIT", "FALCON PASS", "CHEENAR PASS", "SHEESHA PASS", "BARFANI TOP", "DESERT", "FREE ROAM"] # the order goes over the network: a change needs a new Room.VERSION
+const MAPS := ["open", "open", "open", "north", "circuit", "open", "north", "north", "north", "desert", "open"] # main.map_name of each
+const ROAM := 10         # no race: net_roam.gd
 const LOOPS := [0, 4, 9] # tracks that come back to their start: they have laps
 const STEP := 6.0
 const START := 8         # point of the start line; the rows stand on 6, 4, 2 and 0

@@ -16,8 +16,10 @@ const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
 const Weather := preload("res://scripts/weather.gd")
 const NetRace := preload("res://scripts/net_race.gd")
+const NetRoam := preload("res://scripts/net_roam.gd")
 const Regions := preload("res://scripts/regions.gd")
 const Borders := preload("res://scripts/borders.gd")
+const WorldMap := preload("res://scripts/world_map.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -69,6 +71,7 @@ var speed_label: Label
 var rpm_bar: Control
 var map_ctl: Control
 var _map_t := 0.0 # s since the small map was drawn
+var world_map: CanvasLayer # the whole world, by a tap on map_ctl; null on the circuit
 var speed_fx: ColorRect
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
@@ -121,7 +124,7 @@ var orbit_dist := 7.0
 var _ui_size := Vector2(1920, 1080)
 var _ring_mat: ShaderMaterial # distant mountains: haze colour follows the day cycle
 var story: Node
-var race: Node3D # multiplayer race, else null
+var race: Node3D # multiplayer race, or with `roam` a drive together; else null
 var menu: CanvasLayer # null when a test builds this scene by hand
 
 func _ready() -> void:
@@ -743,6 +746,17 @@ func _build_touch_ui() -> void:
 	map_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_ctl.draw.connect(_draw_map)
 	ui.add_child(map_ctl)
+	if open_world:
+		world_map = WorldMap.new()
+		add_child(world_map)
+		world_map.setup(self)
+		var mb := Button.new()
+		mb.flat = true
+		mb.focus_mode = Control.FOCUS_NONE
+		mb.position = map_ctl.position
+		mb.size = map_ctl.size
+		mb.pressed.connect(world_map.open)
+		ui.add_child(mb)
 	panel.position = Vector2(_ui_size.x * 0.5 - _ui_size.y * 0.3, _ui_size.y * 0.03)
 
 	lap_label = _hud_label(0.05, HORIZONTAL_ALIGNMENT_CENTER)
@@ -814,7 +828,7 @@ static func _near_lines(l: PackedVector2Array, last: int, step: int, me: Vector2
 func _draw_map() -> void:
 	var sz := map_ctl.size.x
 	var c := Vector2(sz, sz) * 0.5
-	if race:
+	if race and not roam:
 		race.draw_map(map_ctl)
 		return
 	if open_world: # north-up radar: the road within 500 m of the car
@@ -837,6 +851,10 @@ func _draw_map() -> void:
 			gv = gv.normalized() * (sz * 0.5 - 8.0)
 		if not roam:
 			map_ctl.draw_circle(c + gv, 6.0, Color(1.0, 0.85, 0.1))
+		for d: Array in world_map.dots(): # further away: on the rim
+			var at: Vector2 = c + ((d[0] - me) * kk).limit_length(sz * 0.5 - 8.0)
+			map_ctl.draw_circle(at, 8.0, Color.BLACK)
+			map_ctl.draw_circle(at, 6.0, d[1])
 		var fo := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
 		var sd := Vector2(-fo.y, fo.x)
 		map_ctl.draw_colored_polygon(PackedVector2Array([c + fo * 13.0, c - fo * 8.0 + sd * 8.0, c - fo * 4.0, c - fo * 8.0 - sd * 8.0]), Color(0.2, 1.0, 1.0))
@@ -908,6 +926,9 @@ func _build_pause_ui() -> void:
 		return b
 	var resume: Button = add.call(0, "RESUME", _set_paused.bind(false))
 	var restart: Button = add.call(0, "RESTART", _restart)
+	var gotob: Button = add.call(0, "GO TO FRIEND", func():
+		_set_paused(false)
+		world_map.open())
 	add.call(0, "RESET CAR", func():
 		_respawn()
 		_set_paused(false))
@@ -942,17 +963,20 @@ func _build_pause_ui() -> void:
 		resb.text = "PICTURE: " + Gfx.resolution_name()
 		mapb.text = map_text.call()
 		gfxb.text = "GRAPHICS: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
-		t.text = "PAUSED" if race == null else "THE RACE GOES ON"
+		t.text = "PAUSED" if race == null else "THE DRIVE GOES ON" if roam else "THE RACE GOES ON"
 		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
 		carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF")
 		carsb.visible = city != null and menu != null and race == null
 		for b in [restart, mapb, gfxb]: # they start over or reload the scene
 			b.visible = race == null
+		gotob.visible = race != null and roam
 		_hud.visible = not _pause_ui.visible and not (story and story._card)
 		if _pause_ui.visible and not (menu and menu.visible): # the menu pauses too, and has its own focus
 			resume.grab_focus())
 
 func _set_paused(on: bool) -> void:
+	if world_map:
+		world_map.close()
 	get_tree().paused = on and race == null # the others drive on
 	_pause_ui.visible = on
 	if on: # pedals held into the pause are off until pressed again
@@ -962,7 +986,7 @@ func _target() -> int: # road sample of the next gate, or of the delivery
 	return story.drop if story and story.drop >= 0 else (_cp_next * CP_STEP) % _trk.size()
 
 func _move_gate() -> void:
-	if race:
+	if race and not roam:
 		race.place_gate(_gate)
 		return
 	var i := _target()
@@ -972,7 +996,7 @@ func _move_gate() -> void:
 	_gate.rotation.y = atan2(t.x, t.y)
 
 func start_race() -> void: # by menu.gd, on a scene loaded for it
-	race = NetRace.new()
+	race = NetRoam.new() if roam else NetRace.new()
 	add_child(race)
 	race.setup(self)
 
@@ -1031,9 +1055,9 @@ func close_pass(points: int) -> void: # called by traffic.gd
 	_close_label.modulate.a = 1.5 # half a second solid, then fades
 	sfx.one("close", -12.0)
 
-func _respawn() -> void: # back onto the nearest road sample, facing along it
+func _respawn(face := Vector2.ZERO) -> void: # back onto the nearest road sample, facing along it, or the other way if that is where `face` points
 	_off_t = 0.0
-	if race and own: # roads lie over each other on those mountains: the nearest may be further on. Back to where the race got to
+	if race and own and not roam: # roads lie over each other on those mountains: the nearest may be further on. Back to where the race got to
 		race._put_back()
 		return
 	sfx.one("respawn", -10.0)
@@ -1042,7 +1066,9 @@ func _respawn() -> void: # back onto the nearest road sample, facing along it
 		var to: Array = on.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
 		_set_car(to[0], to[1], 0.0, to[2] if to.size() > 2 else 0.0)
 	else:
-		_put_car(int(_nearest(car.global_position).x) % _trk.size(), -ROAD_HALF * 0.5, 0.0, 0.0)
+		var i := int(_nearest(car.global_position).x) % _trk.size()
+		var back := face.dot(_tangent(i)) < 0.0
+		_put_car(i, ROAD_HALF * (0.5 if back else -0.5), PI if back else 0.0, 0.0)
 	car.gear = 0
 	_cam_ready = false
 

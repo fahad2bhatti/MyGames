@@ -47,11 +47,12 @@ func _process(_delta: float) -> void:
 	if r and r.why != "":
 		_status.text = r.why
 		_menu.open("mp") # drops the room
-	elif r and r.phase == "load" and r.entered != r.round_n and r.players[r.me].racing:
+	elif r and r.phase != "lobby" and r.entered != r.round_n and r.players[r.me].racing:
 		r.entered = r.round_n
 		_menu._drive("net", Room.Tracks.map_of(r.track))
 	elif r and _menu.page == "" and _menu.main.race and r.phase == "race" and not r.players[r.me].racing:
-		_menu.open("room") # the map loaded too late for this race
+		r.entered = 0
+		_menu.open("room") # the map loaded too late for this race; or away so long that the place in FREE ROAM was given away
 	elif r and _menu.page == "mp" and r.me: # let in
 		_status.text = ""
 		_menu.open("room")
@@ -91,7 +92,7 @@ func _build_find() -> Control:
 	var row: BoxContainer = _menu._stack(false, 12)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(row)
-	var host: Array = _menu._card("HOST A RACE", "Up to %d players" % Room.MAX, true)
+	var host: Array = _menu._card("HOST A ROOM", "Race or free roam, 2 to %d" % Room.MAX, true)
 	host_btn = host[0]
 	host_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN # a tall slab leans too far
@@ -240,11 +241,19 @@ func _fill_room(r: Node) -> void:
 		h.add_child(who)
 		h.add_child(_menu._label("HOST" if s == 1 else ("READY" if p.ready else "..."), 14, _menu.AMBER if s == 1 or p.ready else _menu.SUB))
 		_grid.add_child(line)
-	if r.hosting:
+	if r.roaming() and not r.hosting and r.phase != "lobby":
+		start_btn.text = "JOINING..." if r.players[r.me].ready else "JOIN"
+		start_btn.disabled = false
+		_note.text = "Your friends are on the road"
+	elif r.hosting and r.roaming():
+		start_btn.text = "START"
+		start_btn.disabled = false
+		_note.text = "No race: the whole map together. Friends can come in at any time"
+	elif r.hosting:
 		start_btn.text = "START"
 		start_btn.disabled = not r.can_start()
 		_note.text = "Waiting for friends to join" if r.players.size() < 2 else ("Everyone is ready" if r.can_start() else "Waiting for READY")
 	else:
 		start_btn.text = "NOT READY" if r.players[r.me].ready else "READY"
 		start_btn.disabled = r.phase != "lobby"
-		_note.text = "A race is running" if r.phase != "lobby" else "The host starts the race when everyone is ready"
+		_note.text = "A race is running" if r.phase != "lobby" else "The whole map together: press READY to start with the host" if r.roaming() else "The host starts the race when everyone is ready"

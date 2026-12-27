@@ -97,9 +97,16 @@ func push(b: PackedByteArray, now: int, me := 0) -> bool:
 		return false
 	var p := Vector3(b.decode_float(4), b.decode_float(8), b.decode_float(12))
 	var q := Quaternion(b.decode_s16(16), b.decode_s16(18), b.decode_s16(20), b.decode_s16(22))
-	if not p.is_finite() or p.length() > 20000.0 or q.length_squared() < 1.0:
+	if not p.is_finite() or p.length() > 40000.0 or q.length_squared() < 1.0:
 		return false
 	var t := b.decode_u32(0)
+	if not _buf.is_empty() and t < _buf[-1][0] - 5000: # no late packet: that player has started anew
+		_buf.clear()
+		_last = []
+		_shove = Vector3.ZERO
+		_shove_at = -INF
+		_off = INF
+		_taken = Vector3.INF
 	if not _buf.is_empty() and t <= _buf[-1][0]:
 		return false
 	var o := float(now) - t
