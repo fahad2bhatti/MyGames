@@ -2,7 +2,7 @@ extends SceneTree
 # One world: city -> tunnel -> northern road and back, the far end of the northern road -> desert and back, in one scene. The
 # next region is built while the car drives: a toll bar holds it until then. Nothing may jump at a border, and there is ground
 # everywhere. In a delivery the city's northern gate is shut.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/travel_test.gd        -- north | desert | home runs one part
+#   godot --headless --fixed-fps 60 --path . --script res://tests/travel_test.gd        -- north | desert | home | ahead runs one part
 const SLOW := 33.0 # ms: a longer frame can be felt
 var ok := true
 var main: Node
@@ -16,12 +16,12 @@ func _check(good: bool, what: String) -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
-func _begin(map: String) -> void: # as if one of the cards of FREE DRIVE had been chosen
+func _begin(map: String, page := "") -> void: # as if one of the cards of FREE DRIVE had been chosen
 	var cfg := ConfigFile.new()
 	cfg.set_value("map", "name", map)
 	cfg.save("user://map.cfg")
 	var menu := load("res://scripts/menu.gd")
-	menu.page = ""
+	menu.page = page
 	menu.mode = ""
 	change_scene_to_file("res://scenes/main.tscn")
 	for i in 10:
@@ -38,6 +38,8 @@ func _run() -> void:
 		await _desert()
 	if part.is_empty() or "home" in part:
 		await _home()
+	if part.is_empty() or "ahead" in part:
+		await _ahead()
 	print("PASS" if ok else "FAIL")
 	quit()
 
@@ -134,7 +136,7 @@ func _lane(points: Array, off: float) -> PackedVector3Array: # off m to the righ
 		out.append(points[i] + Vector3(-d.z, 0, d.x).normalized() * off + Vector3.UP * 0.4)
 	return out
 
-func _held(what: String, from: Vector3, way: Vector2, z: float) -> void: # at a toll bar that is still down
+func _held(what: String, from: Vector3, way: Vector2, z: float, says: String) -> void: # at a toll bar that is still down
 	main._set_car(from, way, 30.0)
 	car.throttle_override = 1.0
 	for i in 240:
@@ -142,6 +144,7 @@ func _held(what: String, from: Vector3, way: Vector2, z: float) -> void: # at a 
 	car.throttle_override = 0.0
 	var left := (car.global_position.z - z) * signf(from.z - z)
 	_check(left > 1.0 and left < 40.0 and car.linear_velocity.length() < 3.0, "%s: held %.1f m before the bar" % [what, left])
+	_check(main.lap_label.is_visible_in_tree() and main.lap_label.text == says + " IS LOADING...", "   and told why: %s" % main.lap_label.text)
 
 func _tunnel(back: bool) -> PackedVector3Array:
 	var line := [Vector3(main.city.north_mouth().x if main.city else main.borders._lines[0][0].x, 40.0, -3885.0)] + Array(main.borders._lines[0])
@@ -174,7 +177,7 @@ func _north() -> void:
 	await _begin("open")
 	_check(main.city != null and main.roam and not main.regions.built.has("north"), "free drive in the city")
 	var l: PackedVector3Array = main.borders._lines[0]
-	await _held("tunnel, the northern road is not built yet", l[50] + Vector3(5, 0, 0), Vector2(0, -1), main.borders.BORDER[0])
+	await _held("tunnel, the northern road is not built yet", l[50] + Vector3(5, 0, 0), Vector2(0, -1), main.borders.BORDER[0], "NORTHERN ROAD")
 	if not await _built("north"):
 		return
 	await create_timer(4.0).timeout # the bar goes up
@@ -196,13 +199,53 @@ func _north() -> void:
 	car.throttle_override = 0.0
 	_check(car.global_position.z > m.y - 2.0 and main.map_name == "open", "shut in a delivery: the car stands %.1f m before it" % (car.global_position.z - m.y))
 
+func _ahead() -> void: # FREE ROAM builds the northern road from the room's page on, and START does not throw it away
+	var Room: GDScript = load("res://scripts/room.gd")
+	var Regions: GDScript = load("res://scripts/regions.gd")
+	for done: bool in [false, true]: # START while it is still being built, and after
+		await _begin("open", "mp")
+		var room: Node = Room.enter(self)
+		room.set_physics_process(false)
+		room.hosting = true
+		room.me = 1
+		room.players[1] = room._player("HOST", 0)
+		room.set_track(Room.Tracks.ROAM)
+		for i in 60:
+			await process_frame
+		var work: Object = Regions._ahead
+		_check(main.menu.page == "room" and paused and work != null and work.thread.is_alive(), "the room's page has begun the northern road")
+		while done and work.thread.is_alive():
+			await process_frame
+		room.start()
+		while current_scene == null or current_scene == scene:
+			await process_frame
+		for i in 3:
+			await process_frame
+		main = current_scene
+		_check(main.race != null and main.roam and main.regions._work == work and Regions._ahead == null and Regions._left.is_empty(), "START%s takes it over" % (" long after" if done else ""))
+		var from := Time.get_ticks_msec()
+		await _built("north")
+		_check(main.borders._shut[0].disabled and (not done or Time.get_ticks_msec() - from < 8000), "   the bar opens")
+	Room.drop()
+	await _begin("open")
+	var begun: Object = main.regions._work
+	await _begin("open")
+	_check(begun != null and main.regions._work == begun, "a drive goes on with what the one before it had begun")
+	await _begin("open", "menu")
+	main.menu.mode = "story"
+	main.menu.open("")
+	paused = false # the card of the chapter holds the drive
+	for i in 3:
+		await process_frame
+	_check(not main.roam and Regions._ahead == null and main.regions._work == null and not main.regions.built.has("north"), "a story drive lets it go")
+
 func _desert() -> void:
 	await _begin("north")
 	var l: PackedVector3Array = main.borders._lines[1]
 	var i := 0
 	while l[i].z > main.borders.BORDER[1] + 60.0:
 		i += 1
-	await _held("sand, the desert is not built yet", l[i], Vector2(0, -1), main.borders.BORDER[1])
+	await _held("sand, the desert is not built yet", l[i], Vector2(0, -1), main.borders.BORDER[1], "DESERT")
 	if not await _built("desert"):
 		return
 	await create_timer(4.0).timeout
@@ -215,7 +258,7 @@ func _desert() -> void:
 func _home() -> void: # from the north, where the city has to be built behind the car's back
 	await _begin("north")
 	var l: PackedVector3Array = main.borders._lines[0]
-	await _held("tunnel, the city is not built yet", l[l.size() - 25], Vector2(0, 1), main.borders.BORDER[0])
+	await _held("tunnel, the city is not built yet", l[l.size() - 25], Vector2(0, 1), main.borders.BORDER[0], "CITY")
 	if not await _built("open"):
 		return
 	_check(main.has_node("ValleyTraffic") == main.Gfx.traffic(), "with its traffic")

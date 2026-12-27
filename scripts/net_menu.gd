@@ -58,6 +58,8 @@ func _process(_delta: float) -> void:
 		_menu.open("room")
 	elif r and _menu.page == "room":
 		_fill_room(r)
+		if r.roaming() and _menu.main.regions:
+			_menu.main.regions.ahead()
 	elif _finder:
 		_fill_list()
 

@@ -1239,6 +1239,10 @@ func _process(delta: float) -> void:
 			_lap_update(delta)
 		var on := _place(car.global_position)
 		var way: bool = open_world and borders.on(car.global_position) >= 0 # between two regions
+		var bar: String = borders.loading(car.global_position) if way else ""
+		if bar:
+			lap_label.visible = true # _race_update() sets it anew every frame
+			lap_label.text = bar
 		var o := 0.0 if on or way else absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
 			_off_t = _off_t + delta if not way and (own.lost(car.global_position) if own else o > OFF_ROAD) else 0.0

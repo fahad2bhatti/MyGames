@@ -22,6 +22,7 @@ const ROAD_GAP := Rect2(-777, 268, 59, 71.1)          # no water here: past the 
 static var _detail: ImageTexture
 static var _bump: ImageTexture
 static var _shaders := {}
+static var _shaders_lock := Mutex.new()
 static var _rested := 0 # ms
 static var _loop := -1.0 # ms
 static var _top := 0     # FPS, see top_rate()
@@ -237,11 +238,14 @@ static func _photo(file: String) -> Texture2D:
 	return load(p) as Texture2D if ResourceLoader.exists(p) else null
 
 static func _shader(key: String, code: String) -> Shader:
+	_shaders_lock.lock() # regions.gd's thread asks too, also while a scene loads
 	if not _shaders.has(key):
 		var s := Shader.new()
 		s.code = code
 		_shaders[key] = s
-	return _shaders[key]
+	var found: Shader = _shaders[key]
+	_shaders_lock.unlock()
+	return found
 
 # ---------------- Shaders ----------------
 const TERRAIN_SHADER := """

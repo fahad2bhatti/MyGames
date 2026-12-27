@@ -263,6 +263,12 @@ func _toll(k: int) -> void:
 	_bars.append(stand)
 	_shut.append(cs)
 
+func loading(p: Vector3) -> String: # what to tell who comes to a bar that is still down
+	var k := on(p)
+	if k < 0 or _shut[k].disabled or absf(p.z - BORDER[k]) > 300.0:
+		return ""
+	return [["NORTHERN ROAD", "CITY"], ["DESERT", "NORTHERN ROAD"]][k][int(p.z < BORDER[k])] + " IS LOADING..."
+
 func open(k: int) -> void:
 	if _shut[k].disabled:
 		return

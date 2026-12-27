@@ -22,12 +22,14 @@ var _early: Resource
 var _work: Build        # what is being built
 var _shown := {}        # name -> bool
 static var _left := []  # Builds of scenes that have gone
+static var _ahead: Build # for the scene that is loaded next: begun on the page of a FREE ROAM room, or in the drive before
 
 # One region in the making. An object of its own: a reload of the scene frees the node below, and the thread goes on. It knows
 # nothing of the running game, which may be freed at any moment.
 class Build extends RefCounted:
 	const Gfx := preload("res://scripts/gfx.gd")
 	var name := ""
+	var high := Gfx.high() # GRAPHICS it is built for
 	var thread := Thread.new()
 	var other: Node     # the second main.gd
 	var nodes := []     # what the region consists of
@@ -169,6 +171,12 @@ func _process(_delta: float) -> void:
 			w.drop()
 			_left.erase(w)
 			return
+	if _ahead and not (_main.menu and _main.menu.visible): # a drive has begun
+		if _main.roam and _work == null and not built.has(_ahead.name) and _ahead.high == Gfx.high():
+			_work = _ahead
+		else:
+			_left.append(_ahead)
+		_ahead = null
 	if _work and _work.thread.is_started():
 		if not _work.thread.is_alive():
 			_work.thread.wait_to_finish()
@@ -179,15 +187,23 @@ func _process(_delta: float) -> void:
 	elif _main.roam and _left.is_empty():
 		for nm: String in [want] + NEXT[_main.map_name]:
 			if nm != "" and not built.has(nm):
-				_work = Build.new()
-				_work.name = nm
-				_work.other = _main.get_script().new()
-				_work.other.map_name = nm
-				_work.other.roam = true # only free drive builds neighbours: no checkpoint gate on their road
-				_work.other.sfx = _main.Sound.new() # some regions make their own sounds with it
-				_work.other.add_child(_work.other.sfx)
-				_work.thread.start(_work.run.bind(nm == "open" and _main.menu != null and Gfx.traffic()), Thread.PRIORITY_LOW)
+				_work = _begin(nm)
 				return
+
+func _begin(nm: String) -> Build:
+	var w := Build.new()
+	w.name = nm
+	w.other = _main.get_script().new()
+	w.other.map_name = nm
+	w.other.roam = true # only free drive builds neighbours: no checkpoint gate on their road
+	w.other.sfx = _main.Sound.new() # some regions make their own sounds with it
+	w.other.add_child(w.other.sfx)
+	w.thread.start(w.run.bind(nm == "open" and _main.menu != null and Gfx.traffic()), Thread.PRIORITY_LOW)
+	return w
+
+func ahead() -> void: # net_menu.gd, every frame on the page of a FREE ROAM room: the way north is the first one a drive needs
+	if _ahead == null and _work == null and _left.is_empty() and built.size() == 1: # with more regions here the memory is for them
+		_ahead = _begin("north")
 
 func _move() -> void:
 	var from := Time.get_ticks_usec()
@@ -214,11 +230,16 @@ func _ready_now() -> void:
 
 func _exit_tree() -> void: # waiting for the thread here would stop the game: it needs the main thread to draw for it
 	if _work and _work.thread.is_started():
-		_left.append(_work)
+		if _work.name == "north" and _ahead == null: # the next scene may go on with it
+			_ahead = _work
+		else:
+			_left.append(_work)
 	elif _work:
 		_work.drop()
 
 static func _end() -> void: # the game quits, after _exit_tree(): a thread that went on would run into scripts that are gone
+	if _ahead:
+		_left.append(_ahead)
 	Gfx.ending = Semaphore.new()
 	for ms in 3000:
 		if Gfx.stopped or not _left.any(func(w: Build) -> bool: return w.thread.is_alive()):
