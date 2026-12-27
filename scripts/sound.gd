@@ -6,6 +6,7 @@ extends Node
 const MIX := 22050
 const SILENT := 0.002
 const STARTER := 0.8        # s the starter motor turns before the engine catches
+const MUFFLED := {&"ENGINE": [1700.0, 0.0], &"WORLD": [900.0, -4.0]} # bus -> Hz above which a closed car keeps it out, dB
 const IDLE_REF := 1.4      # the idle loop is made near idle speed: a fast loop slowed down is too deep for a phone speaker
 
 # fire: when each cylinder fires, as a share of the two-turn cycle; uneven = the V8 burble and the rally boxer's off-beat.
@@ -42,6 +43,7 @@ const Settings := preload("res://scripts/settings.gd")
 
 var car: VehicleBody3D
 var rain := 0.0             # set by weather.gd
+var cabin := 0.0            # set by main.gd: 0 heard from outside, 1 from a closed car
 var outdoors := false       # valley: breeze and birds
 var spec: Dictionary
 var _rng := RandomNumberGenerator.new()
@@ -60,6 +62,7 @@ var _air := 0.0
 var _prev_v := Vector3.ZERO
 var _prev_p := Vector3.ZERO
 var _bird := 3.0
+var _muffled := 0.0
 var _cool := {}             # name -> s until the same one-shot may play again
 
 func setup(c: VehicleBody3D, open_world: bool) -> void:
@@ -70,6 +73,10 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	if AudioServer.get_bus_effect_count(0) == 0: # the bus outlives a scene reload
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 	Settings.apply_volume()
+	for b: StringName in MUFFLED:
+		if AudioServer.get_bus_effect_count(AudioServer.get_bus_index(b)) == 0:
+			AudioServer.add_bus_effect(AudioServer.get_bus_index(b), AudioEffectLowPassFilter.new())
+	_muffle(0.0)
 	if spec.has("bands"):
 		for k in spec.bands.size():
 			for way in ["on", "off"]:
@@ -111,7 +118,7 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 		_shot("bird", _chirp())
 	for players: Dictionary in [_loops, _shots]:
 		for nm: String in players:
-			players[nm].bus = &"ENGINE" if nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff", "starter"] else &"EFFECTS"
+			players[nm].bus = &"ENGINE" if nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff", "starter"] else &"EFFECTS" if nm in ["gate", "close", "time_up", "click", "respawn"] else &"WORLD"
 	get_tree().node_added.connect(_hook_button)
 	for b in get_tree().root.find_children("*", "BaseButton", true, false):
 		_hook_button(b)
@@ -132,10 +139,20 @@ func one(nm: String, db := -6.0, pitch := 1.0, cooldown := 0.0) -> void:
 	p.pitch_scale = pitch
 	p.play()
 
+func _muffle(how: float) -> void:
+	_muffled = how
+	for b: StringName in MUFFLED:
+		var i := AudioServer.get_bus_index(b)
+		AudioServer.set_bus_effect_enabled(i, 0, how > 0.01)
+		(AudioServer.get_bus_effect(i, 0) as AudioEffectLowPassFilter).cutoff_hz = 20000.0 * pow(MUFFLED[b][0] / 20000.0, how)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(&"WORLD"), MUFFLED[&"WORLD"][1] * how)
+
 # rpm 0..1 is main's needle (idle 0.26, 0 = engine off); squeal 0..1 how hard the tyres slide; dirt = a driven wheel is off the asphalt.
 func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> void:
 	for k in _cool:
 		_cool[k] -= delta
+	if _muffled != cabin:
+		_muffle(move_toward(_muffled, cabin, delta * 5.0))
 	var v := car.linear_velocity
 	var spd := v.length()
 	var kmh := spd * 3.6

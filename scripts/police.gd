@@ -128,7 +128,7 @@ func prepare(traffic: Node3D) -> void: # the slow part; regions.gd has it done o
 		_model(c)
 		c.siren = AudioStreamPlayer3D.new()
 		c.siren.stream = wail
-		c.siren.bus = &"EFFECTS"
+		c.siren.bus = &"WORLD"
 		c.siren.unit_size = 12.0
 		c.siren.max_distance = 260.0
 		c.unit.body.add_child(c.siren)

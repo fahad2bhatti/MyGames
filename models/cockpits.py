@@ -19,6 +19,7 @@ import hypercars as H  # noqa: E402
 from hypercars import PI, TOP, Skin, bar, box, lathe, lettering, loft, mat, obj, plate  # noqa: E402
 from desert_cars import part  # noqa: E402
 
+X = Vector((1, 0, 0))
 HERE = os.path.dirname(os.path.abspath(__file__))
 GLASS_IN = .012  # m the side windows sit inside the outer skin
 STD = Vector((-.36, .22, .955))  # the driver's eye in SHAHEEN: the other cars are moved so that theirs is here too, then moved back
@@ -222,6 +223,57 @@ def side_glass(car, M):  # the car's own side windows, as panes that slide down 
         part("Glass_" + key, mid(True), M, Vector((lean.x, 0, lean.z)), glass=pane)
 
 
+def windscreen(src, M, eye, wide=1.0, start=4, end=100):
+    """The front of the car's own glass: the game draws the rain on it. Wiper_R and Wiper_L swing in a plane before it; its UV are metres on
+    that plane as the driver's eye sees them (to the driver's left, up the glass), so that what is wiped is what the blades went over."""
+    b = bmesh.new()
+    b.from_mesh(src.data)
+    bmesh.ops.triangulate(b, faces=b.faces)
+    b.normal_update()
+    bmesh.ops.delete(b, geom=[f for f in b.faces if (c := f.calc_center_median()) and (not -1.35 < c.y < .10 or abs(f.normal.x) > .66 or abs(f.normal.y) < .12)], context="FACES")
+    for _ in range(3):
+        bmesh.ops.subdivide_edges(b, edges=[e for e in b.edges if e.calc_length() > .15], cuts=1)
+        bmesh.ops.triangulate(b, faces=b.faces)
+    mid = [v.co for v in b.verts if abs(v.co.x) < .45]
+    z0 = min(p.z for p in mid)
+    lean, y0 = np.polyfit([p.z - z0 for p in mid], [p.y for p in mid], 1)  # the plane that fits its middle
+    up, out = Vector((0, lean, 1)).normalized(), Vector((0, -1, lean)).normalized()
+    base = Vector((0, y0, z0)) + out * .015
+
+    def seen(p):
+        d = p - eye
+        q = eye + d * ((base - eye).dot(out) / d.dot(out)) - base
+        return q.x, q.dot(up)
+    lay = b.loops.layers.uv.active or b.loops.layers.uv.new("UVMap")
+    for f in b.faces:
+        for l in f.loops:
+            u, v = seen(l.vert.co)
+            l[lay].uv = (u, 1 - v)  # glTF turns v round
+        f.material_index = 0
+    low = [abs(v.co.x) for v in b.verts if seen(v.co)[1] < .10]
+    half, high = max(low), max(seen(v.co)[1] for v in b.verts if abs(v.co.x) < .3)
+    me = bpy.data.meshes.new("Windscreen")
+    b.to_mesh(me)
+    b.free()
+    me.materials.clear()
+    me.materials.append(M["glass"])
+    o = bpy.data.objects.new("Glass_Front", me)
+    bpy.context.scene.collection.objects.link(o)
+    wipe = []
+    for name, u in (("Wiper_R", -.66 * half), ("Wiper_L", .10 * half)):
+        L = min(.88 * high, .80 * half) * wide
+        at = base + X * u + up * .012
+        P = lambda a, b, h=0.0: at + X * a + up * b + out * h
+        blade, arm = bmesh.new(), bmesh.new()
+        lathe(arm, at, out, [(-.012, .016), (.012, .014), (.016, .008), (.016, 0)], 0, 12)
+        bar(arm, P(0, 0, .010), P(L * .62, 0, .012), .013, .007)
+        bar(blade, P(L * .14, 0, .004), P(L, 0, .004), .010, .012)
+        part(name, at, M, out, gloss=arm, dark=blade)
+        wipe.append([round(u, 4), .012, round(L, 4)])
+    print("  windscreen half %.2f high %.2f lean %.2f" % (half, high, lean), wipe)
+    return dict(wipe=wipe, arc=[math.radians(start), math.radians(end - start)], up=[0, up.z, -up.y])
+
+
 def lining(cabin, sill, M):  # the hollow of the cabin above the doors, covered with cloth
     b = bmesh.new()
     b.from_mesh(cabin.data)
@@ -324,9 +376,11 @@ def shaheen(car, det, M, S):
     up = Vector((0, -.38, .925)).normalized()
     for s in (-1, 1):  # carbon paddles, fixed to the column
         P = lambda x, y, z=-.040: c + Vector((s * x, 0, 0)) + up * y + n * z
-        plate(det["carbon"], [P(x, y) for x, y in ((.050, .012), (.095, .030), (.118, .092), (.140, .104), (.142, .030), (.128, -.040), (.100, -.052), (.060, -.014))], n, .005)
+        blade, word = bmesh.new(), bmesh.new()
+        plate(blade, [P(x, y) for x, y in ((.050, .012), (.095, .030), (.118, .092), (.140, .104), (.142, .030), (.128, -.040), (.100, -.052), (.060, -.014))], n, .005)
+        lettering(word, "+" if s < 0 else "-", .034, lambda u, v: P(.126, .070, -.0365) + Vector((-u, 0, 0)) + up * v)
+        part("Paddle_Up" if s < 0 else "Paddle_Down", P(.050, 0), M, up, carbon=blade, sign=word)
         bar(det["gloss"], P(.02, 0, -.046), P(.075, .005, -.043), .018, .010)
-        lettering(det["sign"], "+" if s < 0 else "-", .034, lambda u, v: P(.126, .070, -.0365) + Vector((-u, 0, 0)) + up * v)
         bar(det["gloss"], P(.03, -.012, -.085), P(.165, .010 * s, -.070), .013, .010)  # stalks
         lathe(det["alu"], P(.165, .010 * s, -.070), (s, 0, 0), [(-.022, .0085), (0, .0085), (.002, 0)], 0, 10)
 
@@ -454,7 +508,7 @@ def shaheen(car, det, M, S):
     strip(det["leather"], [[(.665 * a, y, z) for a in (-1, -.75, -.5, -.25, 0, .25, .5, .75, 1)] for y, z in ((.62, .195), (.63, .45), (.645, .66), (.66, .80), (.70, .93), (.73, 1.06))])
     lining(car["Liner_cabin"], sill, M)
     mirror(det, cabin, Vector((0, -.200, .985)))
-    return dict(HEX, open=False)
+    return dict(HEX, open=False, rim=.168, **windscreen(car["Window"], M, eye))
 
 
 def mirror(det, cabin, c):
@@ -560,7 +614,7 @@ def build(name):
             bm.free()
     e = bpy.data.objects.new("Eye", None)
     e.location = (D, STD.y, STD.z)
-    e["cockpit"] = json.dumps(dict(told, hide=hide))
+    e["cockpit"] = json.dumps(dict(told, hide=hide, accent=S["accent"], glove=S.get("glove", (.100, .094, .088)), sleeve=S.get("sleeve", (.070, .080, .105))))
     bpy.context.scene.collection.objects.link(e)
     inside = [o for o in bpy.data.objects if o not in outside]
     shade()

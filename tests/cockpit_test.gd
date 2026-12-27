@@ -1,7 +1,7 @@
 extends SceneTree
-# The inside of a car and its switches: wheel, pedals, windows, engine, cruise control, the driver's head, the buttons' places.
+# The inside of a car and its switches: wheel, hands, pedals, windows, rain, night, sound, engine, cruise control, the driver's head, the buttons' places.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/cockpit_test.gd [-- cars]
-# "cars": the cabin and the meters of each car; without it the switches, tried in SHAHEEN.
+# "cars": the cabin, the meters, the gear lever and the wipers of each car; without it the switches, tried in SHAHEEN.
 
 const SHAHEEN := 9
 var ok := true
@@ -94,10 +94,14 @@ func _run() -> void:
 	_check(pit._hidden.all(func(n): return n.visible and n.layers & 0xFFFFF), "...but a police camera sees the whole car")
 	await _wheel_and_pedals(pit)
 	await _windows(pit)
+	await _outside(pit)
 	await _head(pit)
 	await _engine()
 	await _cruise()
 	main._show_inside(false)
+	main.cam_mode = 0
+	await _secs(0.5)
+	_check(not AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index(&"ENGINE"), 0) and AudioServer.get_bus_volume_db(AudioServer.get_bus_index(&"WORLD")) == 0.0, "outside nothing is muffled")
 	_check(pit._hidden.all(seen) and not pit.visible, "and back outside")
 	await _places()
 	print("PASS" if ok else "FAIL")
@@ -127,6 +131,13 @@ func _every_car() -> void: # a cabin of its own, with instruments that tell the 
 			bad.append("odometer " + pit._text.odo.text)
 		if pit._panes.size() != (0 if pit.told.open else 2):
 			bad.append("%d windows" % pit._panes.size())
+		bad += _gears(pit)
+		bad += _full_lock(pit)
+		pit.weather(1.0, Color.GRAY, true)
+		pit.update(1.0, 0.4, "4", 100.0, false, main.km)
+		var glass: Node3D = pit.find_child("Glass_Front", true, false)
+		if pit._wipers.size() != (0 if pit.told.open else 2) or (glass != null and glass.visible) == pit.told.open:
+			bad.append("rain on the windscreen")
 		await _frames(2)
 		if main._window_btn.visible == pit.told.open:
 			bad.append("WINDOW button")
@@ -134,9 +145,45 @@ func _every_car() -> void: # a cabin of its own, with instruments that tell the 
 			for s in mi.mesh.get_surface_count():
 				if not pit._hidden.any(func(n): return range(n.mesh.get_surface_count()).any(func(k): return n.get_active_material(k) == mi.get_active_material(s))):
 					bad.append("body in another paint")
-		_check(pit._hidden.size() > 0 and bad.is_empty(), "%s: %s" % [car.spec.name, bad if bad else "a cabin and meters"])
+		_check(pit._hidden.size() > 0 and bad.is_empty(), "%s: %s" % [car.spec.name, bad if bad else "a cabin, meters, %s" % ("a lever" if pit._lever else "paddles")])
 	_check(designs.size() == Car.CARS.size() - 2, "%d designs: only the three F1 cars share one" % designs.size())
 	await _odometer()
+
+func _gears(pit: Node3D) -> Array: # 5th and reverse: a paddle or a lever moves, and no lever without the hand on it
+	var bad := []
+	var moved := 0.0
+	for gear: String in ["5", "R"]:
+		var parts: Array = pit._paddles + ([pit._lever] if pit._lever else [])
+		var before := parts.map(func(n): return n.basis)
+		var hand := INF
+		for k in 14:
+			pit.update(0.05, 0.4, gear, 130.0, false, main.km)
+			var far: float = pit._hands[0].position.distance_to(pit._lever.transform * pit._at(pit.told.lever.grip)) if pit._lever else INF
+			for i in parts.size():
+				var turn := rad_to_deg((parts[i].basis * before[i].inverse()).get_rotation_quaternion().get_angle())
+				moved = maxf(moved, turn)
+				if parts[i] == pit._lever and turn > 1.0:
+					hand = minf(hand, far)
+		if hand != INF and hand > 0.02:
+			bad.append("in %s the lever moves by itself" % gear)
+		if absf(pit._hands[0].position.distance_to(pit._wheel.position) - pit.told.rim) > 0.005:
+			bad.append("the hand does not come back to the wheel")
+	if moved < 5.0:
+		bad.append("nothing moves for a gear")
+	return bad
+
+func _full_lock(pit: Node3D) -> Array: # a round wheel slides through the hands before an arm hides the meters, any other stays in them
+	var held: Vector3 = pit._wheel.basis.inverse() * (pit._hands[1].position - pit._wheel.position)
+	car.steering = car.steer_lock
+	for k in 40:
+		pit.update(0.05, 0.4, "4", 100.0, false, main.km)
+	var hand: Vector3 = pit._hands[1].position - pit._wheel.position
+	var slid := rad_to_deg((pit._wheel.basis.inverse() * hand).angle_to(held))
+	var up := rad_to_deg(atan2(hand.y, -hand.x))
+	car.steering = 0.0
+	if pit.told.get("yoke", false):
+		return [] if slid < 0.5 and pit._turn <= pit.YOKE + 0.01 else ["the hand slides %.0f deg on a wheel that is not round" % slid]
+	return [] if up < 65.0 else ["the arm is over the meters"]
 
 func _odometer() -> void:
 	main._put_car(200, -3.0, 0.0, 30.0)
@@ -164,6 +211,8 @@ func _wheel_and_pedals(pit: Node3D) -> void:
 	for side: float in [1.0, -1.0]:
 		car.steer_override = side
 		await _secs(0.7)
+		var hand: Vector3 = pit._hands[1].position - pit._wheel.position
+		_check(turned.call() * side > 0.9 and absf(hand.length() - pit.told.rim) < 0.002 and hand.y * side > 0.05, "...the hands go with it: the right one %s by %.0f cm" % ["up" if side > 0 else "down", absf(hand.y) * 100.0])
 		_check(turned.call() * side > 0.9, "steering %s turns the wheel %.0f deg" % ["left" if side > 0 else "right", rad_to_deg(turned.call())])
 		var up: Vector3 = (pit._rest[pit._wheel].basis.inverse() * pit._wheel.basis) * Vector3.BACK
 		_check(absf(Vector3.BACK.signed_angle_to(up, Vector3.UP) - wrapf(turned.call(), -PI, PI)) < 0.01, "...and the node really turns round its column")
@@ -196,6 +245,30 @@ func _windows(pit: Node3D) -> void:
 	_button("WINDOW").pressed.emit()
 	await _secs(1.7)
 	_check(range(2).all(func(i): return absf(tops.call()[i] - up[i]) < 0.001), "...and up again")
+
+func _outside(pit: Node3D) -> void: # what is left of the noise, the rain and the light
+	var engine := AudioServer.get_bus_index(&"ENGINE")
+	var world := AudioServer.get_bus_index(&"WORLD")
+	var hz := func(bus: int) -> float: return AudioServer.get_bus_effect(bus, 0).cutoff_hz if AudioServer.is_bus_effect_enabled(bus, 0) else INF
+	_check(hz.call(engine) < 2000.0 and hz.call(world) < 1000.0 and AudioServer.get_bus_effect_count(AudioServer.get_bus_index(&"EFFECTS")) == 0, "closed: the engine up to %.0f Hz, the world up to %.0f, clicks as they are" % [hz.call(engine), hz.call(world)])
+	pit.windows_down = true
+	await _secs(1.7)
+	_check(hz.call(engine) > 7000.0 and hz.call(world) > 5000.0, "windows down: %.0f and %.0f Hz" % [hz.call(engine), hz.call(world)])
+	pit.windows_down = false
+	var glass: Node3D = pit.find_child("Glass_Front", true, false)
+	_check(not glass.visible and not pit._night_light.visible, "a clear day: no drops, no lamp")
+	var parked: Basis = pit._wipers[0].basis
+	main.weather.apply("RAIN")
+	var swing := 0.0
+	for i in 20:
+		await _secs(0.1)
+		swing = maxf(swing, rad_to_deg((pit._wipers[0].basis * parked.inverse()).get_rotation_quaternion().get_angle()))
+	_check(glass.visible and swing > 85.0, "RAIN: drops on the glass, the wipers swing %.0f deg" % swing)
+	main.weather.apply("NIGHT")
+	await _secs(4.0)
+	_check(not glass.visible and (pit._wipers[0].basis * parked.inverse()).get_rotation_quaternion().get_angle() < 0.12, "no more rain: they lie down")
+	_check(pit._night_light.visible, "NIGHT: a lamp over the dashboard")
+	main.weather.apply("CLEAR")
 
 func _head(pit: Node3D) -> void:
 	var free := Vector2(root.size) * Vector2(0.55, 0.6)

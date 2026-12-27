@@ -1,7 +1,8 @@
 extends Node3D
 # The inside of the player's car, seen with the INSIDE camera. models/cockpits.py builds one for each car (assets/cockpits/<car>.glb);
 # a car that has none yet has no INSIDE view. What moves is found by its node's name: SteerWheel, Pedal_Gas, Pedal_Brake, Glass_L and
-# Glass_R, Lamp_Start; Screen_* are displays drawn here, Eye is the driver's head and carries what else is to be known (`told`).
+# Glass_R, Wiper_*, Paddle_*, Lever, Lamp_Start; Screen_* are displays drawn here, Glass_Front is where the rain runs down, Eye is the
+# driver's head and carries what else is to be known (`told`). The driver's hands are one model for all cars (models/hands.py).
 
 const Look := preload("res://scripts/look.gd")
 const DIR := "res://assets/cockpits/"
@@ -11,6 +12,13 @@ const TURN_MIN := deg_to_rad(55.0)   # the wheel turns at least this far for ful
 const PRESS := Vector2(0.24, -0.20)  # rad the gas and the brake pedal go down (one stands on the floor, the other hangs)
 const HEAD := Vector2(2.0, 0.9)      # rad the head turns to a side and down
 const GLASS_TIME := 1.4              # s for the windows to go down
+const HOLD := deg_to_rad(50.0)       # turned further than this the wheel slides through the hands: else an arm covers the meters
+const YOKE := deg_to_rad(65.0)       # a wheel that is not round turns only this far, the hands never leave their places on it
+const GRIP := deg_to_rad(8.0)        # the hands are this much above a quarter to three
+const WRIST := Vector3(0.046, -0.030, -0.112) # in the left hand, as in models/hands.py
+const SHIFT_TIME := 0.5              # s the hand is off the wheel for a gear
+const WIPE := 1.5                    # s a wiper takes there and back
+const NIGHT_LIGHT := 0.6             # of the lamp over the dashboard
 const LAYER := 2                     # no direct sun and no contact shadow of the car in here, see main.gd
 const OUT := 4                       # layer meanwhile of the car's own parts that are in the way: every camera but the driver's still sees it (the police take photos)
 
@@ -33,6 +41,24 @@ var _turn := 0.0
 var _foot := Vector2.ZERO
 var _glass := 0.0
 var _power := 0.0          # 0..1: the displays light up
+var _hands: Array[Node3D] = []
+var _arms: Array[Node3D] = []
+var _lever: Node3D         # none where buttons do it
+var _paddles: Array[Node3D] = [] # up, down
+var _gear := "N"
+var _gear_kmh := 0.0
+var _up := false           # the last change was to a higher gear
+var _busy := 0.0           # s left of a gear change
+var _stick := Vector3.ZERO # where the lever stands: left, turned, forwards
+var _by_hand := false      # this change needs the lever
+var _reach := 0.0          # 0 the left hand is on the wheel .. 1 on the lever
+var _wipers: Array[Node3D] = []
+var _swing := 0.0          # rad, a turn is there and back; it counts on, so that no two wipes leave the same drops
+var _rain := 0.0           # outside, 0..1
+var _wet := 0.0            # on the glass
+var _dark := false
+var _drops: Array[ShaderMaterial] = [] # windscreen, side windows
+var _night_light: SpotLight3D
 
 static func path(spec: Dictionary) -> String:
 	return DIR + str(spec.model).get_file()
@@ -60,7 +86,13 @@ func setup(car: VehicleBody3D) -> void:
 		_rest[mi] = mi.transform
 		for s in mi.mesh.get_surface_count():
 			(mi.mesh.surface_get_material(s) as BaseMaterial3D).metallic_specular = 0.2 # the open sky does not shine in here
-		if str(mi.name).begins_with("Glass_"):
+		if str(mi.name).begins_with("Wiper_"):
+			_wipers.append(mi)
+		elif str(mi.name) == "Glass_Front":
+			mi.visible = false
+			mi.set_surface_override_material(0, _rain_on(told.up, true))
+		elif str(mi.name).begins_with("Glass_"):
+			mi.material_overlay = _rain_on([0, 1, 0], false)
 			_panes[mi] = mi.get_aabb().size.y + 0.012
 		elif str(mi.name).begins_with("Shell"): # an older car's body, with its cabin cut open: it stands in the sun like the rest of the car
 			mi.layers = 1
@@ -74,6 +106,21 @@ func setup(car: VehicleBody3D) -> void:
 	_build_dials(model.find_child("Screen_Cluster", true, false)) # F1: on the wheel
 	if model.has_node("Screen_Centre"):
 		_build_centre(model.get_node("Screen_Centre"), car.spec.name)
+	_lever = model.get_node_or_null("Lever")
+	if model.has_node("Paddle_Up"):
+		_paddles = [model.get_node("Paddle_Up"), model.get_node("Paddle_Down")]
+	_build_hands()
+	_night_light = SpotLight3D.new() # a weak lamp in the roof, in the colour of the dials: it falls on the dashboard, the wheel and the hands
+	_night_light.light_cull_mask = LAYER
+	_night_light.light_energy = 0.0
+	_night_light.light_specular = 0.0
+	_night_light.light_color = _colour(told.tint).lerp(Color(1.0, 0.9, 0.78), 0.75)
+	_night_light.spot_range = 1.6
+	_night_light.spot_angle = 68.0
+	_night_light.spot_angle_attenuation = 0.6
+	_night_light.position = Vector3(eye.x * 0.35, eye.y + 0.06, eye.z + 0.05)
+	_night_light.basis = Basis.looking_at(_wheel.position * Vector3(0.6, 1, 1) - _night_light.position)
+	add_child(_night_light)
 	show_inside(true)
 
 func show_inside(on: bool) -> void:
@@ -87,6 +134,182 @@ func turn_head(by: Vector2) -> void: # rad, as a finger moves over the screen
 
 func head() -> Transform3D: # on the car's body
 	return Transform3D(Basis.from_euler(Vector3(PITCH + look.y, PI + look.x, 0)), eye)
+
+func closed() -> float: # how much of the world's noise the car keeps out
+	return 0.0 if told.open else 1.0 - 0.65 * _glass
+
+# ---------------- the driver's hands ----------------
+func _build_hands() -> void:
+	var model: Node3D = load(DIR + "hands.glb").instantiate()
+	add_child(model)
+	var colours := {Glove = _colour(told.glove).linear_to_srgb(), Glove_Accent = _colour(told.accent).linear_to_srgb(), Sleeve = _colour(told.sleeve).linear_to_srgb()}
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mi.layers = LAYER
+		for s in mi.mesh.get_surface_count():
+			var m: StandardMaterial3D = mi.mesh.surface_get_material(s).duplicate()
+			m.metallic_specular = 0.2
+			m.albedo_color = colours.get(m.resource_name, m.albedo_color)
+			mi.set_surface_override_material(s, m)
+	_hands = [model.get_node("Hand_L"), model.get_node("Hand_R")]
+	_arms = [model.get_node("Arm_L"), model.get_node("Arm_R")]
+
+func _place_hands() -> void:
+	var n: Vector3 = _rest[_wheel].basis.y # to the driver
+	for i in 2:
+		var side := 1.0 - 2.0 * i # the driver's left is +x
+		var turn := Basis(n, (_turn if told.get("yoke", false) else clampf(_turn, -HOLD, HOLD)) - side * GRIP)
+		var at := Transform3D(turn * Basis(Vector3.RIGHT, Vector3.RIGHT.cross(n), -n), _wheel.position + turn * Vector3.RIGHT * side * told.rim)
+		var elbow: Vector3 = _wheel.position + Vector3(side * (told.rim + 0.045), -0.13, -0.40)
+		if i == 0 and _reach > 0.0:
+			var k := smoothstep(0.0, 1.0, _reach)
+			var top := _lever.transform * _at(told.lever.grip)
+			var fist := Basis(Vector3.UP, Vector3.LEFT, Vector3.BACK) if told.lever.palm else Basis() # palm on the knob, or round a stick
+			at = at.interpolate_with(Transform3D(fist, top), k)
+			at.origin.y += 0.03 * sin(PI * k)
+			elbow = elbow.lerp(top + Vector3(-0.10, -0.12, -0.34), k)
+		_hands[i].transform = at
+		var wrist := at * Vector3(WRIST.x * side, WRIST.y, WRIST.z)
+		_arms[i].transform = Transform3D(Basis.looking_at(elbow - wrist), wrist)
+
+static func _at(p: Array) -> Vector3:
+	return Vector3(p[0], p[1], p[2])
+
+# The paddles are pulled, a lever moves with the hand on it: through its gate (gate), back and forth (push), between R, N and D (select, knob).
+func _change_gear(gear: String, kmh: float, delta: float) -> void:
+	if gear != _gear and (not gear.is_valid_int() or not _gear.is_valid_int() or absf(kmh - _gear_kmh) > 4.0): # not at every wink of a speed that hovers there
+		var before := _slot()
+		_up = "RN123456".find(gear) > "RN123456".find(_gear)
+		_gear = gear
+		_gear_kmh = kmh
+		_by_hand = _slot() != before
+		if _by_hand or not _paddles.is_empty():
+			_busy = SHIFT_TIME
+	_busy = maxf(_busy - delta, 0.0)
+	var pull := sin(PI * clampf(_busy / SHIFT_TIME * 2.0 - 1.0, 0.0, 1.0))
+	for i in _paddles.size():
+		_paddles[i].basis = _rest[_paddles[i]].basis * Basis(Vector3.UP, (0.0 if _up == (i == 1) else pull) * (i * 2 - 1) * 0.16)
+	if not _lever:
+		return
+	_reach = move_toward(_reach, float(_busy > 0.16 and _by_hand), delta / 0.16)
+	if _reach > 0.9 or _busy == 0.0:
+		var to := _slot()
+		if told.lever.kind == "push":
+			to = Vector3(0.0, 0.0, -1.0 if _up else 1.0) * sin(PI * clampf((_busy - 0.12) / 0.24, 0.0, 1.0))
+		_stick = _stick.move_toward(to, delta * 14.0)
+	_lever.basis = Basis.from_euler(Vector3(_stick.z * 0.17, _stick.y * 0.35, -_stick.x * 0.20))
+
+func _slot() -> Vector3: # where the lever stands in this gear: left, turned, forwards
+	match str(told.lever.kind) if _lever else "":
+		"gate":
+			var g := 6 if _gear == "R" else int(_gear)
+			return Vector3.ZERO if g == 0 else Vector3(1 - (g - 1) / 2, 0.0, 1.0 if g % 2 else -1.0)
+		"push":
+			return Vector3("RN123456".find(_gear), 0.0, 0.0) # it comes back to the middle, see above
+		"select":
+			return Vector3(0.0, 0.0, {"R": 1.0, "N": 0.5}.get(_gear, 0.0))
+		"knob":
+			return Vector3(0.0, {"R": 2.0, "N": 1.0}.get(_gear, 0.0), 0.0)
+	return Vector3.ZERO
+
+# ---------------- rain ----------------
+# Drops in two sizes on the glass; the wipers take them away and they come back until the next wipe. A plain picture laid over the
+# glass: reading the screen for a real lens would cost a phone too much.
+const RAIN := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
+uniform vec3 up;            // along the glass
+uniform bool front;
+uniform vec4 wiper[2];      // where it turns, its length: metres on the plane of UV
+uniform vec2 arc;           // rad: where it lies, how far it swings
+uniform float swing = 0.0;  // rad, a turn is there and back
+uniform float wet = 0.0;
+uniform float speed = 0.0;  // 0..1: the wind draws the drops out
+uniform vec3 tone : source_color = vec3(0.6);
+varying vec2 at;
+void vertex() {
+	at = vec2(front ? VERTEX.x : VERTEX.z, dot(VERTEX, up));
+}
+vec3 hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yxz + 33.33);
+	return fract((q.xxy + q.yzz) * q.zyx);
+}
+// how long ago a blade went over this place, in wipes (1 = none does), and which wipe that was
+vec2 wiped(vec2 p) {
+	vec2 last = vec2(1.0, 0.0);
+	for (int i = 0; i < 2; i++) {
+		vec2 d = p - wiper[i].xy;
+		float r = length(d) / wiper[i].z;
+		float a = (atan(d.y, d.x) - arc.x) / arc.y;
+		if (r > 0.13 && r < 1.0 && a > 0.0 && a < 1.0) {
+			float out_there = acos(1.0 - 2.0 * a);
+			float ago = min(mod(swing - out_there, TAU), mod(swing + out_there, TAU));
+			if (ago / TAU < last.x) last = vec2(ago / TAU, floor((swing - ago) / PI + 0.5) + 1.0);
+		}
+	}
+	return last;
+}
+vec4 drops(vec2 p, float n, float share, float age, float seed) {
+	vec2 q = p * n;
+	vec2 id = floor(q);
+	vec3 h = hash(id + seed * 17.0);
+	vec3 k = hash(id + 91.0);
+	vec2 d = fract(q) - 0.30 - 0.40 * vec2(h.x, k.x);
+	d.y *= d.y < 0.0 ? 1.0 / (1.0 + 1.6 * speed) : 1.0;
+	float size = 0.12 + 0.17 * k.y;
+	d /= size;
+	float edge = 1.0 - smoothstep(0.75, 1.0, length(d));
+	float there = step(h.z, share * smoothstep(0.0, 1.0, age));
+	float light = 0.45 + 0.75 * smoothstep(0.5, -0.9, d.y) + 0.9 * smoothstep(0.38, 0.1, length(d - vec2(-0.25, 0.42))); // the sky stands on its head in a drop
+	return vec4(vec3(light), edge * there);
+}
+void fragment() {
+	vec2 last = front ? wiped(UV) : vec2(1.0, 0.0);
+	float dry = last.x < 1.0 ? last.x : 1.0;
+	float slow = last.x < 1.0 ? last.y : floor(TIME * 0.4 + hash(floor(at * 20.0)).x); // nobody wipes there: new ones now and then
+	vec4 a = drops(at, 46.0, (last.x < 1.0 ? 0.42 : front ? 0.80 : 0.50) * wet, dry * 1.3, slow);
+	vec4 b = drops(at + 3.7, 20.0, (last.x < 1.0 ? 0.14 : front ? 0.45 : 0.20) * wet, dry * 1.3, last.y);
+	vec4 c = mix(a, b, b.a);
+	float film = last.x < 1.0 ? 0.16 * smoothstep(0.05, 0.0, last.x) : 0.13; // water that stands on the glass, a trace behind the blade
+	ALBEDO = tone * mix(vec3(1.0), c.rgb, c.a);
+	ALPHA = max(c.a * 0.62, film * wet);
+}
+"""
+
+func _rain_on(up: Array, front: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = RAIN
+	m.set_shader_parameter("up", _at(up))
+	m.set_shader_parameter("front", front)
+	if front:
+		m.set_shader_parameter("wiper", told.wipe.map(func(w: Array) -> Vector4: return Vector4(w[0], w[1], w[2], 0.0)))
+		m.set_shader_parameter("arc", Vector2(told.arc[0], told.arc[1]))
+	_drops.append(m)
+	return m
+
+# wet: how hard it rains on the car, 0..1; air: the light outside; dark: the lamps are needed in here
+func weather(wet: float, air: Color, dark: bool) -> void:
+	_rain = wet
+	_dark = dark
+	for m in _drops:
+		m.set_shader_parameter("tone", air)
+
+func _wipe(delta: float) -> void:
+	_wet = move_toward(_wet, _rain, delta * 0.7)
+	if _wipers.is_empty():
+		return
+	if _rain > 0.0 and _power > 0.5 or fmod(_swing, TAU) > 0.1: # they finish their way
+		_swing = fmod(_swing + TAU * delta / WIPE, TAU * 64.0)
+	for w in _wipers:
+		w.basis = _rest[w].basis * Basis(Vector3.UP, told.arc[0] + told.arc[1] * (0.5 - 0.5 * cos(_swing)))
+	for m in _drops:
+		m.set_shader_parameter("wet", _wet)
+		m.set_shader_parameter("swing", _swing)
+		m.set_shader_parameter("speed", clampf(_car.linear_velocity.length() / 45.0, 0.0, 1.0))
+	(get_child(0).get_node("Glass_Front") as Node3D).visible = _wet > 0.01
+	for p: MeshInstance3D in _panes:
+		p.material_overlay = _drops[1] if _wet > 0.01 else null
 
 # ---------------- displays ----------------
 # One quad each; show(p) paints it, p in heights of the display from its middle (right, up). The numbers of a round dial are part of the model.
@@ -251,6 +474,8 @@ func _label(on: Node3D, at: Vector2, height: float, align: HorizontalAlignment, 
 # rpm: main's needle, 0..1, red from 0.88
 func update(delta: float, rpm: float, gear: String, kmh: float, starting: bool, km: float) -> void:
 	var lock := maxf(_car.steer_lock * _car.STEER_WHEEL, TURN_MIN)
+	if told.get("yoke", false):
+		lock = minf(lock, YOKE)
 	_turn = lerpf(_turn, _car.steering / _car.steer_lock * lock, 1.0 - exp(-14.0 * delta))
 	_wheel.basis = _rest[_wheel].basis * Basis(Vector3.UP, _turn)
 	_foot = _foot.move_toward(_car.foot, delta * 7.0)
@@ -260,6 +485,11 @@ func update(delta: float, rpm: float, gear: String, kmh: float, starting: bool, 
 	for p: Node3D in _panes:
 		p.position = _rest[p].origin - _rest[p].basis.y * _panes[p] * smoothstep(0.0, 1.0, _glass)
 	_power = move_toward(_power, float(_car.engine_on or starting), delta * 2.5)
+	_change_gear(gear, kmh, delta)
+	_place_hands()
+	_wipe(delta)
+	_night_light.light_energy = move_toward(_night_light.light_energy, NIGHT_LIGHT if _dark else 0.0, delta)
+	_night_light.visible = _night_light.light_energy > 0.0
 	_dial.set_shader_parameter("rpm", rpm)
 	_dial.set_shader_parameter("kmh", kmh / told.top)
 	_dial.set_shader_parameter("power", _power)

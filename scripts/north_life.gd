@@ -322,7 +322,7 @@ func _waterfall(i: int, side: float, tall: float, ice: bool) -> void:
 	drops.visibility_range_end = 220.0
 	drops.reparent(self, false)
 	var roar := AudioStreamPlayer3D.new()
-	roar.bus = &"EFFECTS"
+	roar.bus = &"WORLD"
 	roar.name = "Roar%d" % i
 	roar.position = here.call(0.0, 18.0, 4.0)
 	roar.unit_size = 14.0
@@ -596,13 +596,13 @@ func _sounds() -> void: # after main.gd has made its own; regions.gd has them ma
 		if p.is_inside_tree():
 			p.play(_rng.randf() * 2.0)
 	_wind = AudioStreamPlayer.new()
-	_wind.bus = &"EFFECTS"
+	_wind.bus = &"WORLD"
 	_wind.stream = _loop(4.0, 520.0, 60.0)
 	_wind.volume_db = -60.0
 	_wind.autoplay = true
 	add_child(_wind)
 	_bird = AudioStreamPlayer.new()
-	_bird.bus = &"EFFECTS"
+	_bird.bus = &"WORLD"
 	_bird.stream = main.sfx._wav(main.sfx._chirp())
 	add_child(_bird)
 

@@ -280,6 +280,12 @@ func _show(look: Dictionary, wet: float) -> void:
 		h.visible = _lamp.visible
 	get_tree().call_group(&"headlights", &"set_headlights", _lamp.visible)
 
+func covered() -> bool: # the car is in a tunnel
+	return _main.city and _main.city.in_tunnel(_main.car.global_position) or _main.borders and _main.borders.inside(_main.car.global_position)
+
+func wet() -> float: # how hard it rains on the car, 0..1
+	return _main.sfx.rain if _rain.visible else 0.0
+
 func _process(delta: float) -> void: # runs after main.gd's, which sets the clear-day sun every frame
 	_weather(delta)
 	if _t < 1.0:
@@ -306,7 +312,7 @@ func _weather(delta: float) -> void:
 		flake.set_shader_parameter("streak", (wind - _main.car.linear_velocity) * 0.012)
 	if _main._ring_mat:
 		_main._ring_mat.set_shader_parameter("haze", look.haze)
-	_rain.visible = _rain.multimesh.visible_instance_count != 0 and (mode == "RAIN" or _main.north != null) and not (_main.city and _main.city.in_tunnel(_main.car.global_position) or _main.borders and _main.borders.inside(_main.car.global_position))
+	_rain.visible = _rain.multimesh.visible_instance_count != 0 and (mode == "RAIN" or _main.north != null) and not covered()
 	var v: Vector3 = _main.car.linear_velocity
 	for i in _spray.size():
 		var w: VehicleWheel3D = _main.car.rear_wheels[i]

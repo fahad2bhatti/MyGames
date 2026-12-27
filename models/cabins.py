@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from cockpits import hexagon, lining, mirror, pedals, screen, seat, side_glass, smooth, strip
+from cockpits import hexagon, islands, lining, mirror, pedals, screen, seat, side_glass, smooth, strip, windscreen
 from desert_cars import part
 from hypercars import PI, TOP, Skin, bar, box, lathe, lettering, loft, mat, obj, plate, spline
 
@@ -318,7 +318,7 @@ def steering(M, c, n, r, badge, shape="round", tube=.0145, spokes=((90, "blade")
     part("SteerWheel", c, M, n, **{k: b for k, b in det.items() if b.faces})
 
 
-def column(det, S, C, c, n, r):  # what holds the wheel, its stalks and paddles
+def column(det, M, S, C, c, n, r):  # what holds the wheel, its stalks and paddles
     n = Vector(n).normalized()
     up = (-X).cross(n).normalized()
     up = -up if up.z < 0 else up
@@ -331,8 +331,10 @@ def column(det, S, C, c, n, r):  # what holds the wheel, its stalks and paddles
             bar(det["gloss"], P(s * .03, -.008, -.085), tip, .013, .010)
             lathe(det["alu"], tip, -X * s, [(-.022, .0085), (0, .0085), (.002, 0)], 0, 10)
         if S.get("paddles"):
-            plate(det[S["paddles"]], [P(s * x, y, -.040 - dish * .4) for x, y in ((.050, .012), (.090, .030), (.112, .080), (.134, .088), (.138, .026), (.124, -.036), (.098, -.048), (.060, -.014))], n, .005)
-            lettering(det["sign"], "+" if s > 0 else "-", .030, lambda a, b: P(s * .120 + a, .056 + b, -.0365 - dish * .4))
+            blade, word = bmesh.new(), bmesh.new()
+            plate(blade, [P(s * x, y, -.040 - dish * .4) for x, y in ((.050, .012), (.090, .030), (.112, .080), (.134, .088), (.138, .026), (.124, -.036), (.098, -.048), (.060, -.014))], n, .005)
+            lettering(word, "+" if s > 0 else "-", .030, lambda a, b: P(s * .120 + a, .056 + b, -.0365 - dish * .4))
+            part("Paddle_Up" if s > 0 else "Paddle_Down", P(s * .050, 0, -.040 - dish * .4), M, up, **{S["paddles"]: blade, "sign": word})
 
 
 # ---------------- air, screens, switches ----------------
@@ -467,7 +469,7 @@ PATHS = dict(high=[(-.470, .662), (-.42, .659), (-.34, .650), (-.26, .642), (-.1
              low=[(-.60, .510), (-.40, .490), (-.20, .465), (.10, .455), (.64, .455)])
 
 
-def console(det, M, C, S):
+def console(det, M, C, S):  # the first stick or selector becomes a node of its own, Lever: C.lever says how it moves and where the hand holds it
     Q = S["console"]
     zf = spline(*zip(*PATHS[Q["path"]]))
     y0, half = PATHS[Q["path"]][0][0], Q.get("half", .100)
@@ -484,6 +486,12 @@ def console(det, M, C, S):
         m = Vector((0, -t.z, t.y))
         return Vector((x, y, zf(y))) + m * h, -t, m  # point, forwards, up
     C.on = on
+    lev = {k: bmesh.new() for k in M}
+
+    def lever(moves, grip, palm=True):
+        q = grip - p
+        C.lever = dict(kind=moves, palm=palm, grip=[round(v, 4) for v in (q.x, q.z, -q.y)])
+        part("Lever", p, M, **{k: b for k, b in lev.items() if b.faces})
     for item in Q["items"]:
         kind, x, y = item[:3]
         p, fw, m = on(x, y)
@@ -497,27 +505,32 @@ def console(det, M, C, S):
             else:
                 lathe(det["alu"], p, m, [(0, .046), (.004, .045), (.005, .040)], 0, 24)
                 lathe(det["leather"], p, m, [(.003, .041), (.018, .034), (.024, .026), (.034, .024), (.042, .015), (.055, .010)], 0, 14)
-            rod(det["alu"], [p, p + m * .06 + Vector((0, .008, 0)), top], .0062)
-            if kind == "tee":
+            rod((det if kind == "tee" else lev)["alu"], [p, p + m * .06 + Vector((0, .008, 0)), top], .0062)
+            if kind == "tee":  # for the slow gears: it stays where it is
                 rod(det["alu"], [top - X * .036, top + X * .036], .010, 12)
             elif kind == "pistol":
-                loft(det["band"], [[top + X * a * .014 + Vector((0, b * .020 + k * .012, k * .10)) for a, b in squircle(1, 1, 3, 12)] for k in (-.45, .0, .5, .72)])
+                loft(lev["band"], [[top + X * a * .014 + Vector((0, b * .020 + k * .012, k * .10)) for a, b in squircle(1, 1, 3, 12)] for k in (-.45, .0, .5, .72)])
+                lever("select", top + Z * .012, False)
             else:
-                ball(det[item[3] if len(item) > 3 else "gloss"], top + Vector((0, 0, .010)), .0225)
+                ball(lev[item[3] if len(item) > 3 else "gloss"], top + Vector((0, 0, .010)), .0225)
+                lever("gate", top + Z * .010)
         elif kind == "auto":  # a short selector dressed in leather
             slab(det["gloss"], p + m * .002, (-X, fw, m), .060, .120, .004, 6)
             for k, w in enumerate("PRND"):
                 lettering(det["sign"], w, .012, lambda a, b: p - X * (a - .020) * 1 + fw * (.036 - k * .024 + b) + m * .0026)
-            rod(det["alu"], [p, p + m * .050 + fw * .002], .009, 10)
-            loft(det["leather"], [[p + m * (.045 + h) + X * a * w + fw * (b * w * 1.35 + .004) for a, b in squircle(1, 1, 3, 14)] for h, w in ((0, .012), (.012, .019), (.034, .021), (.046, .017), (.050, .008))])
-            bar(det["accent"], p + m * .0955 - fw * .012 + fw * .004, p + m * .0955 + fw * .020, .004, .002)
+            rod(lev["alu"], [p, p + m * .050 + fw * .002], .009, 10)
+            loft(lev["leather"], [[p + m * (.045 + h) + X * a * w + fw * (b * w * 1.35 + .004) for a, b in squircle(1, 1, 3, 14)] for h, w in ((0, .012), (.012, .019), (.034, .021), (.046, .017), (.050, .008))])
+            bar(lev["accent"], p + m * .0955 - fw * .012 + fw * .004, p + m * .0955 + fw * .020, .004, .002)
+            lever("select", p + m * .072)
         elif kind == "stub":
             slab(det["gloss"], p + m * .002, (-X, fw, m), .054, .080, .004, 6)
-            loft(det["alu"], [[p + m * h + X * a * .013 + fw * (b * d + e) for a, b in squircle(1, 1, 4, 14)] for h, d, e in ((0, .018, 0), (.022, .015, .002), (.040, .022, .008), (.046, .016, .010))])
+            loft(lev["alu"], [[p + m * h + X * a * .013 + fw * (b * d + e) for a, b in squircle(1, 1, 4, 14)] for h, d, e in ((0, .018, 0), (.022, .015, .002), (.040, .022, .008), (.046, .016, .010))])
+            lever("select", p + m * .030)
         elif kind == "wand":  # sequential, straight up to the hand
             top = Vector((x, y + .03, .735))
-            rod(det["alu"], [p, p.lerp(top, .5), top], .0075)
-            rod(det["accent"], [top - Z * .02, top + Z * .055], .0145, 12)
+            rod(lev["alu"], [p, p.lerp(top, .5), top], .0075)
+            rod(lev["accent"], [top - Z * .04, top + Z * .055], .0145, 12)
+            lever("push", top + Z * .008, False)
             lathe(det["dark"], p, m, [(0, .032), (.010, .028), (.030, .012)], 0, 14)
         elif kind == "hydro":  # hand brake of a drift car
             top = Vector((x, y + .10, .720))
@@ -535,7 +548,10 @@ def console(det, M, C, S):
                 box(det["gloss"], q + m * .003, (.030, .034, .012), 0, .86)
                 lettering(det["sign"], w, .017, lambda a, b: q - X * a + fw * b + m * .0105)
         elif kind == "dial":
-            knob(det, p, m, item[3] if len(item) > 3 else .024, .016)
+            turns = item[4:] == ("gear",)
+            knob(lev if turns else det, p, m, item[3] if len(item) > 3 else .024, .016)
+            if turns:
+                lever("knob", p + m * .020)
         elif kind == "cups":
             for s in (-1, 1):
                 lathe(det["alu"], p + X * s * .042, m, [(0, .037), (.004, .036), (.003, .033)], 0, 24)
@@ -783,11 +799,16 @@ def furnish(car, det, M, S):
     r = W.pop("r", .175)
     c, n = Vector((C.D, W.pop("y", -.235), W.pop("z", .684))), Vector((0, .925, .38)).normalized()
     steering(M, c, n, r, S["badge"], **W)
-    column(det, S, C, c, n, r)
+    column(det, M, S, C, c, n, r)
     if "stack" in S:
         stack(det, M, C, S)
+    told["rim"] = r
+    if S["wheel"].get("shape") == "yoke":
+        told["yoke"] = True
     if "console" in S:
         console(det, M, C, S)
+        if hasattr(C, "lever"):
+            told["lever"] = C.lever
     V = S.get("vents")
     if V:
         for x in V.get("xs", (-(C.W - V["r"] * 1.7), C.W - V["r"] * 1.7)):
@@ -823,7 +844,9 @@ def furnish(car, det, M, S):
     mirror(det, C.shell, Vector((0, -.200, min(1.075, up.z - .062) if up else .985)))
     if "plus" in S:
         S["plus"](det, M, C, S)
-    return dict(told, open=False)
+    if "wipers" in S:
+        no_wipers(car, S["wipers"])
+    return dict(told, open=False, **windscreen(car[S["glass"][0]], M, Vector((C.D, .22, .955))))
 
 
 # ---------------- what only some cars have ----------------
@@ -943,6 +966,15 @@ def scoops(car, C):  # Body_Details without the ends of the air scoops that reac
     shell(b, car["Body_Details"], "Shell_Details")
 
 
+def no_wipers(car, name):  # the car's own stand still: the cockpit has a pair that moves
+    b = bmesh.new()
+    b.from_mesh(car[name].data)
+    own = [f for isle in islands(b) if all(-1.25 < v.co.y < -.45 and abs(v.co.x) < .62 and .60 < v.co.z < 1.02 for f in isle for v in f.verts) for f in isle]
+    assert own, "no wipers"
+    bmesh.ops.delete(b, geom=own, context="FACES")
+    shell(b, car[name], "Shell_" + name)
+
+
 def racer(det, M, C, S):
     overhead(det, C, 4)
 
@@ -986,7 +1018,7 @@ def formula(car, det, M, S):  # the tub of a single-seater
         strip(det["accent"], [[Vector((s * x - .022, y, zz)), Vector((s * x + .022, y, zz))] for x, y, zz in ((.075, .235, .785), (.078, .20, .68), (.085, .14, .56), (.06, .06, .47), (.03, -.02, .45))])
     c, n, W = Vector((0, -.150, .775)), Vector((0, .88, .47)).normalized(), dict(S["wheel"])
     steering(M, c, n, W.pop("r"), "", **W)
-    column(det, S, C, c, n, .10)
+    column(det, M, S, C, c, n, .10)
     v = (-X).cross(n)
     v = -v if v.z < 0 else v
     told = cluster(det, M, C, S, at=c + v * .013 + n * .0105, look=n)
@@ -997,7 +1029,7 @@ def formula(car, det, M, S):  # the tub of a single-seater
     s.matrix_world = m
     pedals(M, .055, -.055, -.72, f)
     lamp(det, M, Vector((-.150, -.196, .793)), -X, Vector((0, -.3, .95)), Vector((0, .95, .3)), .012)
-    return dict(told, open=True)
+    return dict(told, open=True, rim=S["wheel"]["r"], yoke=S["wheel"].get("shape") == "yoke")
 
 
 # ---------------- the cars ----------------
@@ -1024,122 +1056,122 @@ def car(name, base=KIT, **style):
 BLADES = ((90, "blade"), (270, "blade"), (180, "blade"))
 
 # F1: a tub of carbon, a wheel that is the whole dashboard
-car("f1_car", dict(make=formula), D=0, eye=(0, -.03, .765), cowl=.60, tub=(.79, .235, -.60), floor=.355, glass=[], solid=["Monocoque"], hide=["Monocoque", "Helmet"], accent=(.75, .60, .02), leather=(.05, .05, .055), soft=(.035, .035, .04), seat=(.05, .05, .055), glow=(.1, .75, 1.0),
+car("f1_car", dict(make=formula), D=0, eye=(0, -.03, .765), cowl=.60, tub=(.79, .235, -.60), floor=.355, glass=[], solid=["Monocoque"], hide=["Monocoque", "Helmet"], sleeve=(.13, .13, .14), accent=(.75, .60, .02), leather=(.05, .05, .055), soft=(.035, .035, .04), seat=(.05, .05, .055), glow=(.1, .75, 1.0),
     tint=(.15, .8, 1.0), top=380, step=60, revs=13, cluster=dict(kind="race", h=.060, hood="none"), wheel=dict(r=.138, shape="yoke", tube=.0135, spokes=((90, "wide"), (270, "wide")), hub="plate", rim="soft", grip="leather", keys="race"), paddles="carbon", stalks=False)
 
 # SAPPHIRE: a mid-engined car of the nineties made new: dark blue suede, a drilled gate for the lever, a big rev counter
-car("car", pillars=True, base=old("Car_", glass="CanopyGlass", roof=("RoofCap",), more=("InteriorCockpit",)), eye=(-.36, .22, .96), cowl=.79, accent=(.55, .62, .72), leather=(.020, .035, .085), soft=(.022, .026, .040), roof_cloth=(.05, .06, .09), seat=(.022, .045, .125), seat2=(.020, .030, .065), band=((.045, .048, .055), .35, .5), badge="V8",
+car("car", pillars=True, base=old("Car_", glass="CanopyGlass", roof=("RoofCap",), more=("InteriorCockpit",)), eye=(-.36, .22, .96), cowl=.79, sleeve=(.10, .12, .19), accent=(.55, .62, .72), leather=(.020, .035, .085), soft=(.022, .026, .040), roof_cloth=(.05, .06, .09), seat=(.022, .045, .125), seat2=(.020, .030, .065), band=((.045, .048, .055), .35, .5), badge="V8",
     dash="wedge", tint=(.45, .70, 1.0), glow=(.10, .35, 1.0), top=320, step=40, revs=8, cluster=dict(kind="tach", h=.122, z=.722, hood="arch"), wheel=dict(r=.170, shape="flat", spokes=BLADES, hub="round", rim="soft", grip="leather", mark="accent", keys=True), clutch=True,
     stack=dict(top=.752, low=.622, w=.185, yt=-.440, yb=-.425, rows=[("vents", .728), ("knobs", .685, 3, .016), ("keys", .650, 6)]),
     console=dict(path="high", half=.092, skin="band", edge="alu", items=[("start", 0, -.36), ("gate", 0, -.20, "alu"), ("switches", 0, -.075, 4), ("brake", 0, .20)]),
     vents=dict(kind="round", r=.030, z=.690), seats="bucket", belt="accent", door=dict(pull="strap", band="band"))
 
 # STREET COUPE: a small car done up at home: suede wheel, boost gauge on the pillar, a tablet stuck on the dashboard
-car("street_coupe", old("Car_", glass="CanopyGlass", roof=("RoofCap", "WindowFrame"), more=()), eye=(-.36, .22, 1.06), cowl=.86, accent=(.90, .30, .01), leather=(.060, .058, .060), soft=(.045, .044, .047), roof_cloth=(.20, .19, .18), seat=(.055, .053, .055), seat2=(.24, .085, .012), band=((.10, .105, .115), .45, .3), badge="SC",
+car("street_coupe", old("Car_", glass="CanopyGlass", roof=("RoofCap", "WindowFrame"), more=()), eye=(-.36, .22, 1.06), cowl=.86, sleeve=(.16, .16, .17), accent=(.90, .30, .01), leather=(.060, .058, .060), soft=(.045, .044, .047), roof_cloth=(.20, .19, .18), seat=(.055, .053, .055), seat2=(.24, .085, .012), band=((.10, .105, .115), .45, .3), badge="SC",
     dash="roll", tint=(1.0, .55, .15), top=280, step=40, revs=8, cluster=dict(kind="twin", h=.120, z=.716, hood="arch"), wheel=dict(r=.170, dish=.040, spokes=BLADES, hub="round", rim="soft", mark="accent", spoke="gloss"), clutch=True,
     tablet=dict(z=.808, y=-.470, w=.175, h=.098), stack=dict(top=.735, low=.575, w=.180, yt=-.440, yb=-.415, rows=[("vents", .712), ("knobs", .660, 3, .019), ("keys", .615, 5)]),
     console=dict(path="mid", half=.082, skin="soft", items=[("cups", 0, -.33), ("ball", 0, -.13, "alu"), ("start", 0, -.02), ("brake", 0, .20)]),
     vents=dict(kind="round", r=.030, z=.690), seats="bucket", rear="wall", plus=street, door=dict(pull="lever", band="seat2"))
 
 # JDM DRIFT: a cage, a deep wheel, three gauges on the dashboard and the long lever that starts a slide
-car("jdm_drift", old("JDM_"), eye=(-.36, .22, 1.02), cowl=.80, accent=(.70, .03, .28), leather=(.040, .038, .045), soft=(.050, .048, .055), roof_cloth=(.12, .11, .12), seat=(.055, .050, .062), seat2=(.40, .015, .12), band=((.05, .05, .058), .6), badge="D",
+car("jdm_drift", old("JDM_"), eye=(-.36, .22, 1.02), cowl=.80, sleeve=(.060, .055, .070), accent=(.70, .03, .28), leather=(.040, .038, .045), soft=(.050, .048, .055), roof_cloth=(.12, .11, .12), seat=(.055, .050, .062), seat2=(.40, .015, .12), band=((.05, .05, .058), .6), badge="D",
     dash="brow", tint=(1.0, .30, .55), glow=(1.0, .10, .45), top=280, step=40, revs=9, cluster=dict(kind="tach", h=.118, z=.712, hood="arch"), wheel=dict(r=.172, dish=.070, spokes=((60, "slot"), (300, "slot"), (180, "slot")), hub="round", rim="soft", mark="accent", spoke="accent"), clutch=True, stalks=True,
     stack=dict(top=.735, low=.580, w=.180, yt=-.440, yb=-.420, rows=[("radio", .706), ("knobs", .655, 3, .016), ("switches", .608, 5)]),
     console=dict(path="mid", half=.078, skin="band", items=[("start", 0, -.34), ("ball", 0, -.16, "accent"), ("hydro", -.01, -.06)]),
     vents=dict(kind="round", r=.030, z=.685), seats="bucket", belt="accent", plus=drift, door=dict(pull="strap", band="band", speaker=None))
 
 # MUSCLE GT: black vinyl, an upright dashboard with deep round dials, a white ball on a long lever
-car("muscle_gt", old("Muscle_"), eye=(-.36, .40, 1.07), cowl=.87, accent=(.62, .03, .02), leather=(.055, .052, .05), soft=(.04, .038, .037), roof_cloth=(.09, .085, .08), seat=(.06, .055, .052), seat2=(.045, .042, .04), band=((.03, .03, .032), .8), badge="GT",
+car("muscle_gt", old("Muscle_"), eye=(-.36, .40, 1.07), cowl=.87, sleeve=(.075, .11, .20), accent=(.62, .03, .02), leather=(.055, .052, .05), soft=(.04, .038, .037), roof_cloth=(.09, .085, .08), seat=(.06, .055, .052), seat2=(.045, .042, .04), band=((.03, .03, .032), .8), badge="GT",
     dash="panel", tint=(1.0, .62, .25), top=320, step=40, revs=7, cluster=dict(kind="twin", h=.130, z=.692, hood="tubes"), wheel=dict(r=.182, dish=.045, spokes=((90, "holes"), (270, "holes"), (180, "holes")), hub="round", spoke="alu"), clutch=True,
     stack=dict(top=.745, low=.585, w=.190, yt=-.455, yb=-.445, skin="band", edge="alu", rows=[("vents", .722), ("radio", .672), ("knobs", .612, 3, .016)]),
     console=dict(path="mid", half=.080, skin="soft", edge="alu", items=[("gauges", 0, -.36), ("ball", 0, -.14, "ivory"), ("start", 0, -.02), ("brake", .0, .20)]),
     vents=dict(kind="round", r=.032, z=.690), seats="chair", quilt="flutes", door=dict(pull="crank", band="soft", top="leather"))
 
 # WRC RALLY: nothing that is not needed: bare panels, cage, a display with shift lights, the lever by the wheel, the co-driver's trip meter
-car("wrc_rally", old("WRC_", more=("Interior", "WingFlap")), eye=(-.36, .22, 1.12), cowl=.87, accent=(.75, .62, .02), leather=(.075, .078, .085), soft=(.030, .030, .033), roof_cloth=(.34, .35, .37), seat=(.030, .032, .040), seat2=(.012, .06, .26), band=((.020, .021, .024), .42), badge="R",
+car("wrc_rally", old("WRC_", more=("Interior", "WingFlap")), eye=(-.36, .22, 1.12), cowl=.87, sleeve=(.045, .13, .42), glove=(.16, .16, .17), accent=(.75, .62, .02), leather=(.075, .078, .085), soft=(.030, .030, .033), roof_cloth=(.34, .35, .37), seat=(.030, .032, .040), seat2=(.012, .06, .26), band=((.020, .021, .024), .42), badge="R",
     dash="panel", seam=False, tint=(.55, .85, 1.0), glow=(1.0, .35, .02), top=260, step=20, revs=9, cluster=dict(kind="race", h=.088, z=.712, hood="box", rim=None), wheel=dict(r=.170, dish=.030, spokes=BLADES, hub="hex", rim="soft", mark="accent", spoke="alu", keys="race"), clutch=True,
     stack=dict(top=.748, low=.590, w=.220, yt=-.455, yb=-.445, skin="carbon", rows=[("switches", .722, 6), ("keys", .680, 5), ("knobs", .642, 3, .015), ("start", .605)]),
     console=dict(path="low", half=.070, skin="carbon", side="carbon", items=[("wand", -.085, -.22), ("hydro", -.02, -.12)]),
     vents=dict(kind="round", r=.026, z=.690), seats="bucket", belt="accent", plus=rally, door=dict(pull="strap", band="carbon", low="carbon", rest=False, speaker=None))
 
 # RETRO GT: 1985: a slab of a dashboard, green bars for the revs, a cassette radio and burgundy velour
-car("retro_gt", old("", roof=("Roof", "Body_Sails"), more=("Trim",)), eye=(-.36, .22, .93), cowl=.75, hide=["Body$", "Body_Sails", "Glass", "Roof"], accent=(.45, .08, .06), leather=(.13, .030, .030), soft=(.075, .022, .022), roof_cloth=(.26, .20, .17), seat=(.20, .040, .038), seat2=(.13, .028, .028), band=((.020, .020, .022), .5), badge="8T",
+car("retro_gt", old("", roof=("Roof", "Body_Sails"), more=("Trim",)), eye=(-.36, .22, .93), cowl=.75, hide=["Body$", "Body_Sails", "Glass", "Roof", "Trim"], wipers="Trim", sleeve=(.30, .27, .22), glove=(.16, .080, .038), accent=(.45, .08, .06), leather=(.13, .030, .030), soft=(.075, .022, .022), roof_cloth=(.26, .20, .17), seat=(.20, .040, .038), seat2=(.13, .028, .028), band=((.020, .020, .022), .5), badge="8T",
     dash="slab", seam=False, tint=(.15, 1.0, .45), glow=(.15, 1.0, .40), top=280, step=40, revs=8, cluster=dict(kind="bars", h=.105, z=.716, hood="box", rim=None), wheel=dict(r=.174, spokes=((100, "wide"), (260, "wide")), hub="pad", spoke="gloss", tube=.0125), clutch=True,
     stack=dict(top=.735, low=.572, w=.190, yt=-.442, yb=-.425, rows=[("radio", .702), ("vents", .656), ("keys", .618, 6), ("knobs", .592, 3, .011)]),
     console=dict(path="mid", half=.085, skin="soft", items=[("start", 0, -.34), ("ball", 0, -.15, "gloss"), ("brake", 0, .18)]),
     vents=dict(kind="slats", r=.028, z=.680), seats="chair", quilt="flutes", door=dict(pull="crank", band="seat", rest=True))
 
 # SULTAN W16: a grand tourer with an engine twice the usual size: cognac leather, a polished spine, one great speedometer
-car("sultan", scoops=True, hide=["Body_Cabin", "Body_Details", "Liner", "Window", "Interior", "Trim"], eye=(-.36, .22, 1.00), cowl=.86, accent=(.70, .55, .38), leather=(.30, .135, .055), soft=(.045, .042, .045), roof_cloth=(.16, .13, .11), seat=(.34, .155, .062), seat2=(.30, .135, .055), band=((.62, .63, .66), .28, .9), badge="W16",
+car("sultan", scoops=True, hide=["Body_Cabin", "Body_Details", "Liner", "Window", "Interior", "Trim"], eye=(-.36, .22, 1.00), cowl=.86, sleeve=(.09, .09, .10), glove=(.17, .085, .040), accent=(.70, .55, .38), leather=(.30, .135, .055), soft=(.045, .042, .045), roof_cloth=(.16, .13, .11), seat=(.34, .155, .062), seat2=(.30, .135, .055), band=((.62, .63, .66), .28, .9), badge="W16",
     dash="wave", tint=(1.0, .80, .50), top=480, step=60, revs=7, cluster=dict(kind="speedo", h=.128, z=.722, hood="arch", skin="leather"), wheel=dict(r=.172, shape="flat", spokes=((90, "wide"), (270, "wide"), (180, "pair")), hub="round", spoke="alu", keys=True), paddles="alu",
     stack=dict(top=.765, low=.575, w=.135, yt=-.436, yb=-.400, skin="band", edge="gloss", rows=[("clock", .735), ("knobs", .680, 1, .024), ("knobs", .625, 1, .024)]),
     console=dict(path="high", half=.088, skin="band", edge="gloss", items=[("start", .0, -.330), ("stub", .0, -.200), ("dial", .0, -.06, .022)], rest="leather"),
     vents=dict(kind="bullseye", r=.034, z=.705), seats="chair", quilt="flutes", door=dict(pull="lever", band="band"))
 
 # SEHRA 4X4: sand coloured canvas, a flat dashboard with a handle to hold on to, two levers
-car("sehra", eye=(-.36, .22, 1.42), cowl=1.20, floor=.155, hide=["Body_Cabin", "Liner", "Window", "Interior", "Trim", "SteerWheel"], accent=(.70, .22, .03), leather=(.16, .13, .085), soft=(.050, .048, .042), roof_cloth=(.27, .23, .16), seat=(.27, .205, .12), seat2=(.10, .085, .055), band=((.24, .19, .115), .7), badge="4X4",
+car("sehra", eye=(-.36, .22, 1.42), cowl=1.20, floor=.155, hide=["Body_Cabin", "Liner", "Window", "Interior", "Trim", "SteerWheel", "Frame"], wipers="Frame", sleeve=(.30, .24, .14), glove=(.19, .13, .070), accent=(.70, .22, .03), leather=(.16, .13, .085), soft=(.050, .048, .042), roof_cloth=(.27, .23, .16), seat=(.27, .205, .12), seat2=(.10, .085, .055), band=((.24, .19, .115), .7), badge="4X4",
     dash="slab", seam=False, tint=(1.0, .72, .35), top=240, step=40, revs=6, cluster=dict(kind="twin", h=.122, z=.716, hood="box"), wheel=dict(r=.182, spokes=((90, "wide"), (270, "wide"), (180, "holes")), hub="pad", spoke="gloss"), clutch=True,
     stack=dict(top=.735, low=.575, w=.200, yt=-.440, yb=-.425, skin="soft", edge="gloss", rows=[("radio", .704), ("switches", .660, 6), ("knobs", .612, 3, .020)]),
     console=dict(path="mid", half=.085, skin="soft", items=[("start", 0, -.36), ("ball", -.028, -.20, "gloss"), ("tee", .035, -.10), ("cups", 0, .05), ("brake", 0, .24)]),
     vents=dict(kind="round", r=.032, z=.690), seats="chair", quilt="flutes", plus=desert4x4, door=dict(pull="grab", band="band", low="soft"))
 
 # BAGOLA BUGGY: pipes, a bare floor, two buckets and everything open to the sand
-car("bagola", eye=(-.31, .22, 1.22), D=-.31, cowl=1.0, tub=(.58, .585, -.62), floor=.205, glass=[], solid=["Body", "Liner"], hide=["Interior", "SteerWheel"], accent=(.85, .38, .01), leather=(.070, .068, .066), soft=(.040, .040, .040), seat=(.045, .045, .048), seat2=(.55, .23, .01), band=((.10, .10, .11), .5, .5), badge="B",
+car("bagola", eye=(-.31, .22, 1.22), D=-.31, cowl=1.0, tub=(.58, .585, -.62), floor=.205, glass=[], solid=["Body", "Liner"], hide=["Interior", "SteerWheel"], sleeve=(.22, .19, .13), accent=(.85, .38, .01), leather=(.070, .068, .066), soft=(.040, .040, .040), seat=(.045, .045, .048), seat2=(.55, .23, .01), band=((.10, .10, .11), .5, .5), badge="B",
     dash="panel", seam=False, tint=(1.0, .60, .10), glow=(1.0, .35, .02), top=220, step=20, revs=9, cluster=dict(kind="race", h=.084, z=.715, hood="box", rim=None), wheel=dict(r=.168, dish=.030, spokes=((90, "holes"), (270, "holes"), (180, "holes")), hub="round", rim="soft", mark="accent", spoke="accent"), clutch=True,
     stack=dict(top=.745, low=.600, w=.170, yt=-.455, yb=-.448, skin="band", edge="gloss", rows=[("switches", .718, 5), ("knobs", .675, 3, .014), ("start", .630)]),
     console=dict(path="low", half=.060, skin="soft", side="soft", items=[("wand", .0, -.27), ("hydro", .0, -.13)]),
     seats="bucket", rear="none", belt="accent", plus=buggy, door=dict(pull="strap", band="band", low="band", top="soft", rest=False, speaker=None))
 
 # SARDAR V8: a chief's car: cream leather in diamonds, dark walnut, a wide screen
-car("sardar", eye=(-.36, .22, 1.55), cowl=1.30, floor=.13, accent=(.62, .42, .20), leather=(.44, .38, .29), soft=(.050, .040, .034), roof_cloth=(.42, .39, .34), seat=(.50, .44, .34), seat2=(.46, .40, .31), wood=((.20, .085, .030), (.075, .028, .010)), badge="V8", dash="tier", light=True, glow=(1.0, .62, .25),
+car("sardar", eye=(-.36, .22, 1.55), cowl=1.30, floor=.13, sleeve=(.62, .60, .56), glove=(.11, .055, .028), accent=(.62, .42, .20), leather=(.44, .38, .29), soft=(.050, .040, .034), roof_cloth=(.42, .39, .34), seat=(.50, .44, .34), seat2=(.46, .40, .31), wood=((.20, .085, .030), (.075, .028, .010)), badge="V8", dash="tier", light=True, glow=(1.0, .62, .25),
     tint=(1.0, .78, .45), top=240, step=40, revs=7, cluster=dict(kind="twin", h=.120, z=.722, hood="box", skin="soft"), wheel=dict(r=.184, spokes=((90, "wide"), (270, "wide"), (155, "blade"), (205, "blade")), hub="pad", rim="soft", grip="band", spoke="soft", keys=True, ink="alu"),
     tablet=dict(z=.826, y=-.444, w=.250, h=.105), stack=dict(top=.735, low=.580, w=.200, yt=-.440, yb=-.405, skin="gloss", edge="alu", rows=[("vents", .708), ("knobs", .655, 3, .019), ("keys", .608, 6)]),
     console=dict(path="high", half=.105, skin="band", edge="alu", items=[("start", .0, -.37), ("auto", .0, -.20), ("cups", 0, -.04), ("dial", 0, .08, .026)], rest="seat"),
     vents=dict(kind="chrome", r=.030, z=.700), seats="chair", quilt="diamond", rear="bench", door=dict(pull="lever", low="seat", light=True))
 
 # FAULAD 4X4: a steel box: turbine vents, a wide sheet of glass, orange stitching, a handle for the passenger
-car("faulad", eye=(-.36, .22, 1.56), cowl=1.30, floor=.13, accent=(.80, .20, .01), leather=(.052, .054, .050), soft=(.040, .041, .040), roof_cloth=(.10, .10, .10), seat=(.060, .062, .058), seat2=(.050, .066, .042), band=((.055, .072, .045), .45, .3), badge="F",
+car("faulad", eye=(-.36, .22, 1.56), cowl=1.30, floor=.13, sleeve=(.085, .10, .065), accent=(.80, .20, .01), leather=(.052, .054, .050), soft=(.040, .041, .040), roof_cloth=(.10, .10, .10), seat=(.060, .062, .058), seat2=(.050, .066, .042), band=((.055, .072, .045), .45, .3), badge="F",
     dash="slab", light=True, glow=(1.0, .30, .02), tint=(1.0, .50, .12), top=280, step=40, revs=7, cluster=dict(kind="arcs", h=.115, z=.738, hood="tablet", rim=None), wheel=dict(r=.180, shape="flat", spokes=((90, "wide"), (270, "wide"), (180, "pair")), hub="shield", rim="leather", grip="soft", spoke="gloss", keys=True), paddles="alu",
     tablet=dict(z=.790, y=-.452, w=.215, h=.115), stack=dict(top=.725, low=.580, w=.215, yt=-.440, yb=-.420, skin="band", edge="alu", rows=[("switches", .625, 4), ("keys", .595, 6)]),
     console=dict(path="high", half=.105, skin="carbon", edge="alu", items=[("start", .0, -.37), ("stub", .0, -.22), ("dial", -.035, -.09, .020), ("dial", .035, -.09, .020), ("cups", 0, .04)], rest="leather"),
     vents=dict(kind="jet", r=.036, z=.690, xs=(-.055, .055, -.545, .545)), seats="chair", quilt="flutes", rear="bench", plus=boxy, door=dict(pull="grab", band="band"))
 
 # NAWAB S: a quiet saloon: pale leather, open-pored wood, an upright tablet, displays instead of dials
-car("nawab", eye=(-.36, .22, 1.25), cowl=1.10, floor=.17, accent=(.50, .36, .18), leather=(.36, .33, .29), soft=(.045, .046, .055), roof_cloth=(.36, .34, .31), seat=(.42, .385, .33), seat2=(.38, .35, .30), wood=((.105, .075, .052), (.050, .034, .024)), badge="N", dash="tier", light=True, glow=(.45, .62, 1.0),
+car("nawab", eye=(-.36, .22, 1.25), cowl=1.10, floor=.17, sleeve=(.13, .14, .17), glove=(.060, .056, .054), accent=(.50, .36, .18), leather=(.36, .33, .29), soft=(.045, .046, .055), roof_cloth=(.36, .34, .31), seat=(.42, .385, .33), seat2=(.38, .35, .30), wood=((.105, .075, .052), (.050, .034, .024)), badge="N", dash="tier", light=True, glow=(.45, .62, 1.0),
     tint=(.60, .78, 1.0), top=300, step=50, revs=7, cluster=dict(kind="arcs", h=.112, z=.732, hood="tablet", rim=None), wheel=dict(r=.180, spokes=((90, "pair"), (270, "pair"), (180, "blade")), hub="pad", rim="leather", spoke="alu", tube=.0135, keys=True), paddles="alu",
     tablet=dict(z=.705, y=-.392, w=.150, h=.185, tilt=.42), console=dict(path="high", half=.100, skin="band", edge="alu", items=[("start", .045, -.31), ("dial", -.03, -.31, .017), ("cups", 0, -.18), ("auto", 0, -.03)], rest="leather"),
     vents=dict(kind="chrome", r=.028, z=.705, xs=(-.16, .16, -.57, .57)), seats="chair", quilt="flutes", rear="bench", door=dict(pull="lever", low="leather", light=True))
 
 # BADSHAH V12: a palace: white leather and burr wood, ivory dials, a clock, stars in the roof
-car("badshah", eye=(-.36, .22, 1.36), cowl=1.18, floor=.15, accent=(.30, .02, .05), leather=(.24, .022, .040), soft=(.24, .022, .040), roof_cloth=(.055, .058, .085), seat=(.60, .56, .49), seat2=(.55, .51, .44), wood=((.26, .10, .030), (.085, .030, .010)), badge="B", dash="wave", pale=True, face=(.72, .69, .60), glow=(.85, .88, 1.0),
+car("badshah", eye=(-.36, .22, 1.36), cowl=1.18, floor=.15, sleeve=(.60, .58, .56), glove=(.15, .022, .035), accent=(.30, .02, .05), leather=(.24, .022, .040), soft=(.24, .022, .040), roof_cloth=(.055, .058, .085), seat=(.60, .56, .49), seat2=(.55, .51, .44), wood=((.26, .10, .030), (.085, .030, .010)), badge="B", dash="wave", pale=True, face=(.72, .69, .60), glow=(.85, .88, 1.0),
     tint=(.62, .02, .04), top=320, step=40, revs=6, cluster=dict(kind="twin", h=.124, z=.722, hood="box", skin="leather", ink="gloss"), wheel=dict(r=.190, spokes=((90, "thin"), (270, "thin"), (180, "thin")), hub="round", rim="leather", spoke="alu", tube=.0115, keys=True, ink="alu"),
     stack=dict(top=.760, low=.580, w=.200, yt=-.436, yb=-.405, skin="band", edge="alu", rows=[("clock", .728), ("vents", .676), ("knobs", .632, 3, .015), ("keys", .598, 6)]),
-    console=dict(path="high", half=.105, skin="band", edge="alu", items=[("start", .0, -.36), ("dial", .0, -.24, .028), ("cups", 0, -.10), ("dial", 0, .05, .018)], rest="seat"),
+    console=dict(path="high", half=.105, skin="band", edge="alu", items=[("start", .0, -.36), ("dial", .0, -.24, .028, "gear"), ("cups", 0, -.10), ("dial", 0, .05, .018)], rest="seat"),
     vents=dict(kind="bullseye", r=.034, z=.700), seats="chair", quilt="diamond", rear="bench", plus=stars, door=dict(pull="lever", low="seat", arm="seat", light=False))
 
 # SHAHANSHAH GT: a long bonnet and red leather: wings on both sides of a high tunnel, turbine vents
-car("shahanshah", eye=(-.36, .42, 1.12), cowl=.99, accent=(.78, .76, .72), leather=(.050, .050, .054), soft=(.045, .045, .048), roof_cloth=(.10, .10, .105), seat=(.36, .022, .020), seat2=(.30, .018, .016), band=((.016, .017, .02), .30, .2), badge="GT",
+car("shahanshah", eye=(-.36, .42, 1.12), cowl=.99, sleeve=(.10, .10, .11), accent=(.78, .76, .72), leather=(.050, .050, .054), soft=(.045, .045, .048), roof_cloth=(.10, .10, .105), seat=(.36, .022, .020), seat2=(.30, .018, .016), band=((.016, .017, .02), .30, .2), badge="GT",
     dash="wing", tint=(1.0, .22, .12), glow=(1.0, .08, .04), light=True, top=360, step=40, revs=8, cluster=dict(kind="tach", h=.122, z=.724, hood="arch"), wheel=dict(r=.174, shape="flat", spokes=((90, "slot"), (270, "slot"), (180, "pair")), hub="round", rim="leather", grip="soft", mark="red", spoke="alu", keys=True), paddles="carbon",
     stack=dict(top=.758, low=.625, w=.225, yt=-.436, yb=-.420, rows=[("screen", .704, .190, .086), ("keys", .642, 7)]),
     console=dict(path="high", half=.105, skin="carbon", edge="alu", items=[("start", .0, -.36), ("stub", .0, -.23), ("dial", -.040, -.23, .014), ("dial", .040, -.23, .014), ("cups", 0, -.06)], rest="seat"),
     vents=dict(kind="jet", r=.034, z=.695), seats="chair", quilt="diamond", door=dict(pull="lever", band="carbon", low="seat", light=True))
 
 # TOOFAN: a saloon in a hurry: dark alcantara with blue, two arcs of light, hexagons for the air
-car("toofan", cut=True, back=1.4, hide=["Body$", "Body_Cabin", "Liner", "Window", "Interior", "Trim"], eye=(-.36, .22, 1.16), cowl=1.02, accent=(.02, .20, .80), leather=(.046, .048, .055), soft=(.038, .040, .046), roof_cloth=(.055, .058, .065), seat=(.050, .053, .062), seat2=(.012, .070, .28), band=((.016, .017, .02), .35), badge="T",
+car("toofan", cut=True, back=1.4, hide=["Body$", "Body_Cabin", "Liner", "Window", "Interior", "Trim"], eye=(-.36, .22, 1.16), cowl=1.02, sleeve=(.060, .085, .17), accent=(.02, .20, .80), leather=(.046, .048, .055), soft=(.038, .040, .046), roof_cloth=(.055, .058, .065), seat=(.050, .053, .062), seat2=(.012, .070, .28), band=((.016, .017, .02), .35), badge="T",
     dash="brow", light=True, tint=(.20, .60, 1.0), glow=(.05, .35, 1.0), top=350, step=50, revs=8, cluster=dict(kind="arcs", h=.118, z=.716, hood="arch", rim=None), wheel=dict(r=.174, shape="flat", spokes=((90, "wide"), (270, "wide"), (180, "slot")), hub="hex", rim="soft", grip="leather", mark="accent", spoke="gloss", keys=True), paddles="carbon",
     tablet=dict(z=.812, y=-.428, w=.215, h=.112), stack=dict(top=.728, low=.575, w=.200, yt=-.440, yb=-.415, skin="carbon", rows=[("vents", .704), ("knobs", .655, 2, .018), ("keys", .612, 6)]),
     console=dict(path="high", half=.100, skin="carbon", items=[("start", .0, -.36), ("pistol", .0, -.20), ("dial", 0, -.09, .020), ("cups", 0, .04)], rest="leather"),
     vents=dict(kind="hex", r=.034, z=.690), seats="chair", quilt="diamond", rear="bench", door=dict(pull="lever", band="carbon", low="seat2", light=True))
 
 # NAFEES GT: made by hand: tan leather over dark green, a wooden rim on thin drilled spokes, five chrome dials
-car("nafees", eye=(-.36, .34, 1.07), cowl=.95, accent=(.62, .45, .20), leather=(.012, .060, .040), soft=(.014, .050, .034), roof_cloth=(.30, .25, .18), seat=(.40, .22, .10), seat2=(.35, .19, .085), wood=((.24, .10, .032), (.10, .038, .012)), badge="N",
+car("nafees", eye=(-.36, .34, 1.07), cowl=.95, sleeve=(.20, .14, .080), glove=(.24, .125, .055), accent=(.62, .45, .20), leather=(.012, .060, .040), soft=(.014, .050, .034), roof_cloth=(.30, .25, .18), seat=(.40, .22, .10), seat2=(.35, .19, .085), wood=((.24, .10, .032), (.10, .038, .012)), badge="N",
     dash="wave", tint=(1.0, .82, .50), top=400, step=50, revs=8, cluster=dict(kind="twin", h=.128, z=.712, hood="tubes"), wheel=dict(r=.182, spokes=((90, "holes"), (270, "holes"), (180, "holes")), hub="round", rim="band", spoke="alu", tube=.0120), clutch=True,
     stack=dict(top=.755, low=.585, w=.190, yt=-.438, yb=-.412, skin="band", edge="alu", rows=[("clock", .722), ("switches", .668, 5), ("knobs", .620, 3, .016)]),
     console=dict(path="high", half=.088, skin="seat", side="seat", edge="alu", items=[("start", .0, -.36), ("gate", .0, -.20, "band"), ("dial", 0, -.06, .020)], rest="seat"),
     vents=dict(kind="bullseye", r=.030, z=.695), seats="chair", quilt="diamond", door=dict(pull="lever", low="seat", arm="seat"))
 
 # BAAZ R: for the track: bare carbon, a yoke with paddles, a small display, a slim bridge between two shells
-car("baaz", cut=True, scoops=True, hide=["Body$", "Body_Details", "Chrome", "Body_Cabin", "Liner", "Window", "Interior", "Trim"], eye=(-.33, .22, .93), D=-.33, cowl=.76, accent=(.75, .025, .015), leather=(.045, .045, .048), soft=(.035, .035, .038), roof_cloth=(.055, .055, .06), seat=(.045, .045, .050), seat2=(.42, .012, .010), band=((.016, .017, .02), .35), badge="R",
+car("baaz", cut=True, scoops=True, hide=["Body$", "Body_Details", "Chrome", "Body_Cabin", "Liner", "Window", "Interior", "Trim"], eye=(-.33, .22, .93), D=-.33, cowl=.76, sleeve=(.17, .025, .022), accent=(.75, .025, .015), leather=(.045, .045, .048), soft=(.035, .035, .038), roof_cloth=(.055, .055, .06), seat=(.045, .045, .050), seat2=(.42, .012, .010), band=((.016, .017, .02), .35), badge="R",
     dash="wing", seam=True, tint=(1.0, .16, .08), glow=(1.0, .10, .03), top=400, step=50, revs=10, cluster=dict(kind="race", h=.092, z=.768, hood="tablet", rim=None), wheel=dict(r=.158, shape="yoke", spokes=((90, "wide"), (270, "wide")), hub="hex", rim="soft", grip="leather", mark="accent", spoke="carbon", keys=True), paddles="carbon", stalks=False,
     stack=dict(top=.745, low=.600, w=.120, yt=-.445, yb=-.415, skin="carbon", rows=[("start", .715), ("switches", .668, 3), ("knobs", .628, 2, .014)]),
     console=dict(path="low", half=.060, skin="carbon", side="carbon", items=[("keys", 0, -.26), ("dial", 0, -.16, .018)]),

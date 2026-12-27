@@ -603,6 +603,7 @@ func _update_fx(delta: float) -> void:
 	for w in car.rear_wheels:
 		if w.is_in_contact() and not _on_dirt(w):
 			screech = maxf(screech, maxf(clampf((lat - 3.0) / 9.0, 0.0, 1.0), 0.8 if hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45 else 0.0))
+	sfx.cabin = cockpit.closed() if CAM_MODES[cam_mode] == "INSIDE" else 0.0
 	sfx.update(delta, _rpm, _gear_n(absf(fwd_v) * 3.6), screech, dirt_n > 0)
 	dust.emitting = dirt_n > 0 and spd > 4.0
 	if dust.emitting:
@@ -1386,6 +1387,7 @@ func _process(delta: float) -> void:
 	if CAM_MODES[cam_mode] == "INSIDE":
 		if _look_finger < 0:
 			cockpit.look = cockpit.look.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta)) # eyes back on the road
+		cockpit.weather(weather.wet(), _env.fog_light_color, weather.mode == "NIGHT" or weather.covered())
 		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
 		cam.fov = cockpit.FOV
 		cam.global_transform = seen * car.body.transform * cockpit.head()

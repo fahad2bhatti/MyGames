@@ -69,10 +69,10 @@ static func set_show_fps(on: bool) -> void:
 	_fps = on
 	_write("show_fps", on)
 
-static func apply_volume() -> void: # also makes the two buses; they outlive a scene reload
-	for b: Array in [[&"ENGINE", _engine], [&"EFFECTS", _effects]]:
+static func apply_volume() -> void: # also makes the buses; they outlive a scene reload
+	for b: Array in [[&"ENGINE", _engine, &"Master"], [&"EFFECTS", _effects, &"Master"], [&"WORLD", 1.0, &"EFFECTS"]]: # WORLD: those effects that a closed car keeps out, see sound.gd
 		if AudioServer.get_bus_index(b[0]) < 0:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, b[0])
-			AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, b[2])
 		AudioServer.set_bus_volume_linear(AudioServer.get_bus_index(b[0]), b[1])
