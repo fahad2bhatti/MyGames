@@ -70,4 +70,4 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - Gate timing: gates 660 m door hain, shuru mein 60 s, har gate par +18 s. Chapter 4 (10 gates) ke liye 222 s mein 6.6 km, yani average kam az kam 107 km/h. Har car se ye mumkin rehna chahiye.
 
 ## Maloom test failures
-Test list mein koi nahi: har FAIL naya bug hai. Ek khami jo list mein nahi aati: STREET COUPE STAGE 3 (sab upgrades) valley ke pul ke paas (sample 456-472) rail se halki takkar par ulat ya phans jati hai (`barrier_test`, car 4 + `highway_test` ki tuning); 2026-12-25 ko `main` par bhi thi.
+Test list mein koi nahi: har FAIL naya bug hai. Valley ke pul ki thos deewar 5.22 m par hai: `GUARD_BRIDGE` (main.gd) us se andar rakho, warna gaari us ke sire se takra kar ulat jati hai.

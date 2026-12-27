@@ -27,7 +27,7 @@ func _run(main: Node) -> void:
 	var widest := 0.0
 	var n: int = main._trk.size()
 	var starts := range(0, n, 24)
-	starts.append_array(range(460, 510, 6)) # bridge approach: the deep drops
+	starts.append_array(range(444, 510, 4)) # bridge approach: the deep drops, and the end of its parapet
 	for s: int in starts:
 		for side: float in [1.0, -1.0]:
 			for hit: Array in [[0.15, 60.0], [0.4, 45.0], [0.9, 30.0]]: # angle (rad), speed (m/s)

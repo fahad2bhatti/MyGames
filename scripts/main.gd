@@ -52,7 +52,7 @@ const GATE_HALF := 6.0     # trigger radius: the asphalt, not the dirt shoulder
 const OFF_ROAD := 16.0     # lateral distance that counts as lost
 const OFF_TIME := 3.0
 const GUARD_OFF := 8.0     # valley road: guardrail face, just inside the roadside poles
-const GUARD_BRIDGE := 6.0  # ...narrowing to the bridge's own railing
+const GUARD_BRIDGE := 5.15 # ...narrowing to just inside the solid parapet of the bridge (5.22): cars ran into its end
 const GUARD_BACK := 0.6
 const FALL_DEPTH := 5.0    # this far below the road = fell off: put straight back on it
 var _cp_next := 1
