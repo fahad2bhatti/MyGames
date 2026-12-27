@@ -68,6 +68,7 @@ var free_cam := false
 var speed_label: Label
 var rpm_bar: Control
 var map_ctl: Control
+var _map_t := 0.0 # s since the small map was drawn
 var speed_fx: ColorRect
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
@@ -170,8 +171,8 @@ func _set_up() -> void:
 		add_child(regions)
 	_build_sky()
 	Gfx.apply(self)
-
 	Gfx.ask_rate()
+
 	car = load("res://scripts/car.gd").new()
 	car.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON
 	add_child(car)
@@ -795,6 +796,21 @@ func _draw_rpm() -> void:
 	rpm_bar.draw_rect(Rect2(0, 0, sz.x * clampf(_rpm, 0.0, 1.0), sz.y), col)
 	rpm_bar.draw_rect(Rect2(sz.x * 0.88 - 1.0, 0, 2.0, sz.y), Color(1.0, 0.3, 0.2))
 
+# The pieces of a road, `step` points long, that lie within `far` m of `me`: from and to by turns.
+static func _near_lines(l: PackedVector2Array, last: int, step: int, me: Vector2, far: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var a := l[0]
+	var a_near := a.distance_to(me) < far
+	for i in range(step, last + step, step):
+		var b := l[mini(i, last) % l.size()]
+		var b_near := b.distance_to(me) < far
+		if a_near and b_near:
+			out.append(a)
+			out.append(b)
+		a = b
+		a_near = b_near
+	return out
+
 func _draw_map() -> void:
 	var sz := map_ctl.size.x
 	var c := Vector2(sz, sz) * 0.5
@@ -805,17 +821,17 @@ func _draw_map() -> void:
 		var kk := (sz * 0.5 - 8.0) / 500.0
 		var me := Vector2(car.global_position.x, car.global_position.z)
 		map_ctl.draw_circle(c, sz * 0.5, Color(0.04, 0.05, 0.07, 0.55))
-		for i in range(0, _trk.size(), 3):
-			var a := (_trk[i] - me) * kk
-			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
-			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
-				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
+		var far := (sz * 0.5 - 4.0) / kk
+		map_ctl.draw_set_transform(c - me * kk, 0.0, Vector2.ONE * kk) # the roads in metres
+		var ring := _near_lines(_trk, _trk.size(), 3, me, far)
+		if ring:
+			map_ctl.draw_multiline(ring, Color(0.8, 0.84, 0.92, 0.85), 4.0 / kk)
+		var roads := PackedVector2Array()
 		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []):
-			for i in range(0, l.size() - 1, 2):
-				var a := (l[i] - me) * kk
-				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
-				if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
-					map_ctl.draw_line(c + a, c + b, Color(1.0, 0.86, 0.6, 0.85), 4.0)
+			roads.append_array(_near_lines(l, l.size() - 1, 2, me, far))
+		if roads:
+			map_ctl.draw_multiline(roads, Color(1.0, 0.86, 0.6, 0.85), 4.0 / kk)
+		map_ctl.draw_set_transform(Vector2.ZERO)
 		var gv := (_trk[_target()] - me) * kk
 		if gv.length() > sz * 0.5 - 8.0:
 			gv = gv.normalized() * (sz * 0.5 - 8.0)
@@ -1049,6 +1065,8 @@ func _restart() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and car and _pause_ui:
 		_set_paused(true) # leaving the app pauses the race
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		Gfx.ask_rate(true)
 
 func _fmt_time(t: float) -> String:
 	if t < 0.0:
@@ -1065,8 +1083,6 @@ func _lap_advance(f: float) -> bool:
 	return true
 
 func _lap_update(delta: float) -> void:
-	elif what == NOTIFICATION_APPLICATION_RESUMED:
-		Gfx.ask_rate(true)
 	var v := car.linear_velocity.length()
 	if not _lap_run and car.gear != 0:
 		_lap_run = true
@@ -1187,6 +1203,9 @@ func _process(delta: float) -> void:
 		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp(-9.0 * delta))
 		if Engine.max_fps != 30 or Engine.get_process_frames() % 2: # LOW is held at 30: 2.5 ms on a Mali-G52 phone, every other frame is enough
 			rpm_bar.queue_redraw()
+		_map_t += delta
+		if _map_t > 0.04: # a third of the processor's work when drawn every frame; the car needs 4 m to move it by a pixel
+			_map_t = 0.0
 			map_ctl.queue_redraw()
 		if open_world or race:
 			_race_update(delta)
