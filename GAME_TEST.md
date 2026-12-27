@@ -6,13 +6,27 @@ Likha: 2026-12-27 subah 4 baje, kamzor phone (Redmi) ke kaam ke beech. User ne k
 
 ## Nayi session: yahan se shuru karo
 
-**Haal:** `all-maps` ka sara kaam `main` mein hai aur push ho chuka. Police (branch `police`, doosri session) `main` mein NAHI: pehle user Pixel par `junoon_police.apk` chala kar haan kahe. Pixel par us se pehle kuch install mat karo.
+**Haal:** `all-maps` ka sara kaam `main` mein hai aur push ho chuka. Police (branch `police`) `main` mein NAHI: user ne abhi haan nahi kaha. Pixel par 2026-12-27 15:51 se `build/junoon_test_1227.apk` hai (`main` + police, user ke kehne par lagi).
 
 **2026-12-27 ko hua**
 1. Naya icon aur opening; multiplayer: northern road ke race maps, DESERT laps, takkar ke do fix (`fdd11b3`, `bb532cf`).
 2. Redmi par game 77 ki jagah 27 s mein khulti hai (`80ecfa0`, pipeline cache). Install ke baad pehli dafa ab bhi ~77 s.
 3. GRAPHICS: AUTO / HIGH / LOW (`f3233cd`). AUTO: `Gfx.weak()` chip aur processor dekhta hai, phir `main._watch_fps`.
 4. LOW halka kiya (`d46ed5f`; HIGH waisa hi): qareeb ke darakhton ke khaane 160 ki jagah 40 m (`fantasy_trees.gd` `CHUNK_LOW`; pehle 1300 model chip se guzarte the, nazar 24 aate the), 3D darakht 48-60 m tak, zameen 9 ki jagah 4 textures (`land.gd` `ROCK_LOW`), decal ki jagah sada saaya, chhota map har doosre frame.
+
+**Pixel ka test, 2026-12-27 15:51-16:01** (`junoon_test_1227.apk`, SHAHEEN, HIGH, 1080, TRAFFIC ON, phone ki had 45 FPS). User ne beech mein rok diya. Crash 0, script error 0; 10 minute GPU crash ke theek hone ka saboot nahi.
+
+| Jagah | FPS | 41 ms se lambe frames |
+|---|---|---|
+| shehar (police test) | 42-43 | nahi naape |
+| highway, tunnel se pehle, ghane darakht | 30-36 | 15-37 % |
+| northern highway, pahar ka shuru (kuch waqt gaari khari thi) | 44-45 | 0.3-3 % |
+
+- Police: report, "2800 if caught" aur 90 s ki ghari chalte dekhe; report par SCORE nahi kata.
+- Northern road par jate hi police hat jati hai: design hai (doosra ilaqa aur TRAFFIC OFF use khatam karte hain). User se poocha ke wahan bhi peecha kare ya nahi: jawab baqi.
+- Dobara monitor: `bash build/phone_test/watch.sh` (git mein nahi; saves ka backup, log, crash, FPS; kuch install nahi karta).
+- Milawat `/home/fahad/games/my-game-test` mein hai (detached, kisi branch mein nahi). Us par police, gfx, settings, menu, intro tests PASS; poora suite nahi chala.
+- Install `adb install --no-incremental -r` se karo: cable tootti hai, aur incremental install file baad mein bhejta rehta hai.
 
 **Adhoora kaam: LOW par "smooth aur clear" (user ki maang, agla kadam yahi hai)**
 
@@ -98,6 +112,7 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein sirf purane commit `3d4f82c` se numbers ke muqable wali list baqi hai.
 
 ## Phone par
+- [ ] police: pakre jana (jurmana SCORE se zyada ho to kya hota hai), officer ka card, bach nikalna, highway camera aur photo, siren
 - [ ] Redmi, GRAPHICS LOW: gaari ke neeche ka naya saaya (dhalan, chhalang, raat), darakhton ka 3D se card banna, chattan ki lakeerein
 - [ ] do phones: takkar ab kaisi lagti hai (user ne abhi raaye nahi di)
 - [ ] DESERT: user ne kaha "sahi nahi chal raha"; poocho kya: atakta hai, band hota hai, ya gaari?
@@ -105,11 +120,12 @@ Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein si
 - [ ] darakht raat ko aur GRAPHICS LOW mein
 - [ ] race track (story chapter 5 aur 6) ke darakht
 - [ ] van ko aahista dhakka (TRAFFIC ON, gas dabaye rakho): chhoot jati hai
-- [ ] 8 nayi gaariyan: garage mein aur chala kar
-- [ ] FPS: valley ka jangal, shehar, barf wala pahar, SEHRABAD
+- [ ] 8 nayi gaariyan: garage mein aur chala kar (2026-12-27 ko sirf SHAHEEN chali, wo in 8 mein nahi)
+- [ ] FPS, TRAFFIC OFF: valley ka jangal, shehar, SHEESHA, barf wala pahar, SEHRABAD
 
 ## Abhi khuli khamiyan
-- [ ] northern road ke shuru mein atkao (chalte hue 30 FPS)
+- [ ] **highway, tunnel se pehle: 30-36 FPS** (Pixel, HIGH). Wajah nahi maloom: darakht, traffic ya police. Pehle wahi hissa TRAFFIC OFF par naapo (police bhi hat jati hai)
+- [ ] northern road ke shuru mein atkao (chalte hue 30 FPS): 2026-12-27 ko numbers mein nahi aaya (43-45), ek dafa aur dekho
 - [ ] northern road par draws 755, had 600 se upar
 - [ ] chhoti ghaas aur patthar door par (140-180 m) achanak aate hain
 - [ ] Antigravity ne dhund aur roshni har map par badli (`gfx.gd`, `main.gd`, `weather.gd`): user ki raaye baqi
