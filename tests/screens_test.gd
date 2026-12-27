@@ -20,6 +20,7 @@ func _out(page: Control) -> Array:
 	return page.find_children("*", "Control", true, false).filter(func(c): return (c is Button or c is Label) and c.is_visible_in_tree() and not screen.encloses(c.get_global_rect())).map(func(c): return c.text)
 
 func _run() -> void:
+	load("res://scripts/gfx.gd")._top = 90 # a phone with a fast screen: SETTINGS has one row more
 	for size: Vector2i in [Vector2i(800, 480), Vector2i(1024, 768), Vector2i(1280, 720), Vector2i(1600, 720), Vector2i(2520, 1080)]:
 		root.size = size
 		change_scene_to_file("res://scenes/main.tscn")

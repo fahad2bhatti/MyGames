@@ -62,6 +62,7 @@ func _gold(title: String) -> Array: # what the SETTINGS page shows as chosen
 func _settings(menu: Node) -> Node:
 	var Settings: GDScript = menu.SettingsMenu.Settings
 	var Gfx: GDScript = menu.Gfx
+	_check(not menu.settings_menu.rows.has("FRAME RATE"), "a 60 Hz screen has no FRAME RATE row")
 	menu._settings_btn.pressed.emit()
 	await _frames(3)
 	var page: Node = menu.settings_menu

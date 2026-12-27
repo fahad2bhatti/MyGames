@@ -39,7 +39,14 @@ func setup(menu: CanvasLayer) -> void:
 	right.add_child(menu._gap())
 	_row(right, "EFFECTS VOLUME", PERCENT, Settings.effects_volume, Settings.set_effects_volume) # heard in the button's own click
 	right.add_child(menu._gap())
-	_row(right, "SHOW FPS", {"ON": true, "OFF": false}, Settings.show_fps, Settings.set_show_fps)
+	var last: BoxContainer = menu._stack(false, 14)
+	right.add_child(last)
+	_row(_side(last), "SHOW FPS", {"ON": true, "OFF": false}, Settings.show_fps, Settings.set_show_fps)
+	if Gfx.top_rate() > 60: # beside it: a fourth row does not fit
+		_row(_side(last), "FRAME RATE", {"NORMAL": false, "%d FPS" % Gfx.top_rate(): true}, Gfx.fast, func(on: bool):
+			Gfx.set_fast(on)
+			Gfx.apply(menu.main)
+			Gfx.ask_rate())
 
 func show_page(p: String) -> void:
 	page.visible = p == "settings"

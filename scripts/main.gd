@@ -88,7 +88,7 @@ var _close_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
-const GOOD_FPS := 42.0 # less than this: AUTO resolution goes one size down. Not 45: that is all Android gives a game on a 90 Hz screen, and the picture fell to 480 lines
+const GOOD_FPS := 0.95 # of Gfx.goal(), less than this: AUTO resolution goes one size down. Not 1: the picture fell to 480 lines
 const SLOW_FPS := 30.0 # less than this over 10 s of driving: the phone gets GFX LOW, unless the player chose
 var _fps_t := 0.0
 var _fps_n := 0
@@ -171,6 +171,7 @@ func _set_up() -> void:
 	_build_sky()
 	Gfx.apply(self)
 
+	Gfx.ask_rate()
 	car = load("res://scripts/car.gd").new()
 	car.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON
 	add_child(car)
@@ -1064,6 +1065,8 @@ func _lap_advance(f: float) -> bool:
 	return true
 
 func _lap_update(delta: float) -> void:
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		Gfx.ask_rate(true)
 	var v := car.linear_velocity.length()
 	if not _lap_run and car.gear != 0:
 		_lap_run = true
@@ -1151,7 +1154,7 @@ func _watch_fps(delta: float) -> void:
 	_fps_n += 1
 	if _fps_t < 15.0:
 		return
-	if Gfx.high() and _fps_n / 10.0 < GOOD_FPS:
+	if Gfx.high() and _fps_n / 10.0 < GOOD_FPS * Gfx.goal():
 		if _fps_n / 10.0 < SLOW_FPS and not Gfx.chosen():
 			Gfx.too_slow()
 		else:

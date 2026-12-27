@@ -11,7 +11,7 @@ extends RefCounted
 # RESOLUTION is a choice of its own: 480p, 720p, 1080p or AUTO.
 
 const GFX_FILE := "user://gfx.cfg"
-const HEIGHTS: Array[int] = [480, 720, 1080]
+const HEIGHTS: Array[int] = [480, 720, 900, 1080]
 const SLOW_LOOP := 12.0 # ms; the Redmi (Helio G85 class) needs 8, and its chip is on the list. shortcut: only far slower processors count, lower it with more phones measured
 const TEX_DIR := "res://assets/textures/"
 const WATER_Y := 40.4
@@ -24,6 +24,8 @@ static var _bump: ImageTexture
 static var _shaders := {}
 static var _rested := 0 # ms
 static var _loop := -1.0 # ms
+static var _top := 0     # FPS, see top_rate()
+static var _asked := 0.0 # FPS
 static var ending: Semaphore # the game quits: the thread stops at its next rest(), see regions.gd
 static var stopped := false
 
@@ -95,7 +97,8 @@ static func next_resolution(screen: int) -> void: # AUTO, then each size this sc
 
 static func slower() -> void: # AUTO only: one size down
 	if resolution() == 0:
-		_write("auto_lines", HEIGHTS[maxi(HEIGHTS.find(lines()) - 1, 0)])
+		var least := 1 if fast() else 0 # at 90 FPS and 480 lines the far road is a blur
+		_write("auto_lines", HEIGHTS[maxi(HEIGHTS.find(lines()) - 1, least)])
 
 static func resolution_name() -> String:
 	return ("AUTO (%dp)" if resolution() == 0 else "%dp") % lines()
@@ -103,14 +106,59 @@ static func resolution_name() -> String:
 static func scale(screen: Vector2i) -> float: # of the 3D picture; the UI stays crisp
 	return clampf(float(lines()) / mini(screen.x, screen.y), 0.25, 1.0)
 
+# FRAME RATE. Android holds a game at 60 FPS, which is 45 on a 90 Hz screen, until it asks for more.
+static func fast() -> bool:
+	return top_rate() > 60 and _read("fast", false)
+
+static func set_fast(on: bool) -> void:
+	_write("fast", on)
+	_write("res", 0) # a size chosen for 45 FPS would hold it back
+	_write("auto_lines", HEIGHTS[-1])
+
+static func top_rate() -> int: # the most this phone's screen can show; 60 where the game cannot ask for it
+	if _top == 0:
+		_top = 60
+		if _surface():
+			for m: Variant in _view().getDisplay().getSupportedModes():
+				_top = maxi(_top, roundi(m.getRefreshRate()))
+	return _top
+
+static func goal() -> float: # FPS the phone gives the game at this moment
+	var hz := DisplayServer.screen_get_refresh_rate()
+	return 45.0 if hz <= 0.0 else hz if fast() else minf(hz, 60.0)
+
+static func _view() -> Variant:
+	return Engine.get_singleton("AndroidRuntime").getActivity().getGodot().getRenderView().getView()
+
+static func _surface() -> Variant: # null: not Android, or older than Android 11
+	if not Engine.has_singleton("AndroidRuntime"):
+		return null
+	var s: Variant = _view().getHolder().getSurface()
+	return s if s and s.has_java_method("setFrameRate") else null
+
+static func ask_rate(again := false) -> void: # again: Android has made the surface anew
+	var hz := float(top_rate()) if fast() else 0.0 # 0: as the system likes
+	if hz == _asked and not (again and hz > 0.0):
+		return
+	var s: Variant = _surface()
+	if s == null:
+		return
+	_asked = hz
+	s.setFrameRate(hz, 0)
+	var tree: SceneTree = Engine.get_main_loop()
+	await tree.create_timer(0.5).timeout
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED) # Godot's frame pacing keeps the old rate until the swapchain is made anew
+	await tree.process_frame
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED) # see main.gd _ready()
+
 # On a phone that manages 24 FPS, frames cover 2 or 3 physics steps by turns and the road jerks past. At a steady 30 each covers 2.
 static func apply(main: Node) -> void:
 	var on := high()
 	var vp: Viewport = main.get_viewport()
 	vp.scaling_3d_scale = scale(main.get_window().size)
-	vp.msaa_3d = Viewport.MSAA_2X if on else Viewport.MSAA_DISABLED # 0.3 ms on a Pixel 7a
-	main._sun.shadow_enabled = on
-	if not on:
+	vp.msaa_3d = Viewport.MSAA_2X if on and not fast() else Viewport.MSAA_DISABLED # 0.3 ms on a Pixel 7a
+	main._sun.shadow_enabled = on and not fast() # 64 -> 80 FPS on a Pixel 7a
+	if not on and not fast():
 		Engine.max_fps = 30
 	elif Engine.max_fps == 30:
 		Engine.max_fps = 0
