@@ -2,7 +2,9 @@
 #   blender -b --factory-startup -P models/cockpits.py [-- shaheen ...] [preview <folder>]
 # Writes assets/cockpits/<name>.glb. Blender front = -Y (Godot +Z), right-hand drive: the driver sits at x < 0.
 # What the game moves is a node of its own: SteerWheel, Pedal_Gas, Pedal_Brake, Glass_L, Glass_R, Lamp_Start; Screen_* are its displays,
-# Eye is the driver's head.
+# Eye is the driver's head and carries what the game has to know (a JSON text): which parts of the car are in the way, how the dials look.
+# Shell is a copy of an older car's body, which is closed at belt height, with the cabin cut open. SHAHEEN is here, the others in cabins.py.
+import json
 import math
 import os
 import sys
@@ -19,6 +21,8 @@ from desert_cars import part  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GLASS_IN = .012  # m the side windows sit inside the outer skin
+STD = Vector((-.36, .22, .955))  # the driver's eye in SHAHEEN: the other cars are moved so that theirs is here too, then moved back
+HIDE = ["Body_Cabin", "Liner", "Window", "Interior", "Trim"]  # parts of the car's model that are in the way of its cockpit: names begin so; Name$ is just that one
 
 
 def glow(name, color, strength):
@@ -28,15 +32,27 @@ def glow(name, color, strength):
     return m
 
 
-def materials(name, accent):
-    M = dict(soft=mat("Cockpit_Soft", (.10, .088, .078), .95), roof=mat("Cockpit_Roof", (.24, .215, .19), .95), leather=mat("Cockpit_Leather", (.17, .150, .132), .62), carbon=mat("Mat_ExposedCarbon", (.016, .017, .02), .42),
+def materials(name, accent, S):
+    leather, soft, roof = (S.get(k, v) for k, v in (("leather", (.17, .150, .132)), ("soft", (.10, .088, .078)), ("roof_cloth", (.24, .215, .19))))
+    M = dict(soft=mat("Cockpit_Soft", soft, .95), roof=mat("Cockpit_Roof", roof, .95), leather=mat("Cockpit_Leather", leather, .62), carbon=mat("Mat_ExposedCarbon", (.016, .017, .02), .42),
              accent=mat("Cockpit_Accent", accent, .6), alu=mat("Cockpit_Alu", (.55, .56, .59), .34, .85), gloss=mat("Cockpit_Black", (.012, .011, .010), .35), trim=mat("Mat_TrimDark", (.01, .01, .011), .5), dark=mat("Cockpit_Dark", (.004, .004, .005), .95),
-             red=mat("Cockpit_Red", (.55, .012, .01), .35), glow=glow("Cockpit_Glow", accent, 1.6), sign=glow("Cockpit_Sign", (.75, .78, .8), .7), lamp=glow("Cockpit_Lamp", (.9, .03, .02), 2.0),
-             glass=mat("Cockpit_Glass", (.02, .03, .04), .05), screen=mat("Cockpit_Screen", (.004, .005, .007), .2), mirror=mat("Cockpit_Mirror", (.42, .46, .50), .08, 1.0))
+             red=mat("Cockpit_Red", (.55, .012, .01), .35), glow=glow("Cockpit_Glow", S.get("glow", accent), 1.6), sign=glow("Cockpit_Sign", (.75, .78, .8), .7), lamp=glow("Cockpit_Lamp", (.9, .03, .02), 2.0),
+             glass=mat("Cockpit_Glass", (.02, .03, .04), .05), screen=mat("Cockpit_Screen", (.004, .005, .007), .2), mirror=mat("Cockpit_Mirror", (.42, .46, .50), .08, 1.0),
+             ivory=mat("Cockpit_Ivory", (.70, .67, .60), .3), band=mat("Cockpit_Band", *S.get("band", ((.016, .017, .02), .42))), seat=mat("Cockpit_Seat", S.get("seat", leather), .75), seat2=mat("Cockpit_Seat2", S.get("seat2", soft), .85))
     H.texture(M["carbon"], name + "_weave", H.weave() * 1.7)
+    if "wood" in S:
+        H.texture(M["band"], name + "_wood", grain(*S["wood"]))
     next(n for n in M["glass"].node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Alpha"].default_value = .16
     M["glass"].surface_render_method = "BLENDED"
     return M
+
+
+def grain(light, dark):  # wood: 64 x 256, it repeats
+    v, u = np.mgrid[0:64, 0:256] / np.array([64, 256]).reshape(2, 1, 1) * 2 * PI
+    k = .5 + .5 * np.sin(5 * v + 1.5 * np.sin(u + v) + .7 * np.sin(3 * u + 1) + .4 * np.sin(2 * v - 2 * u))
+    k = k ** 1.5 * .8 + .2 * np.random.default_rng(3).random((64, 1))
+    lin = np.dstack([k * a + (1 - k) * b for a, b in zip(light, dark)])
+    return np.where(lin < .0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - .055)
 
 
 # ---------------- tools ----------------
@@ -190,8 +206,8 @@ def side_glass(car, M):  # the car's own side windows, as panes that slide down 
     b.from_mesh(car["Window"].data)
     panes = {}
     for isle in islands(b):
-        x = middle(isle).x
-        if abs(x) > .45:
+        x, y, _ = middle(isle)
+        if abs(x) > .45 and -.9 < y < .8:  # not the glass of the lamps, nor the rear doors'
             panes.setdefault("R" if x < 0 else "L", []).extend(isle)
     for key, faces in panes.items():
         s = -1 if key == "R" else 1
@@ -215,13 +231,15 @@ def lining(cabin, sill, M):  # the hollow of the cabin above the doors, covered 
         bmesh.ops.subdivide_edges(b, edges=long, cuts=1)
         bmesh.ops.triangulate(b, faces=b.faces)
     bmesh.ops.delete(b, geom=[f for f in b.faces if max(v.co.z for v in f.verts) < sill(f.calc_center_median().y) - .012], context="FACES")
+    for v in b.verts:  # no teeth hang down over the door
+        v.co.z = max(v.co.z, sill(v.co.y) - .02)
     mid = Vector((0, .1, .85))
     for v in b.verts:
         v.co += (mid - v.co).normalized() * .004
     obj("Lining", b, M["roof"])
 
 
-def seat(det, x, z0):  # a carbon bucket with bolsters, open shoulders and a harness
+def seat(det, x, z0, soft="soft", flank="leather", shell="carbon", belt="accent"):  # a bucket with bolsters, open shoulders and a harness
     spine = [(-.17, .405, .200, .020), (-.10, .385, .215, .035), (.02, .345, .225, .050), (.14, .325, .230, .060), (.24, .345, .235, .070), (.32, .42, .235, .085), (.385, .52, .235, .095),
              (.44, .62, .230, .095), (.485, .71, .220, .080), (.52, .79, .190, .050), (.545, .86, .135, .030), (.565, .93, .115, .022), (.575, .97, .100, .015)]
     rows, back = [], []
@@ -234,25 +252,25 @@ def seat(det, x, z0):  # a carbon bucket with bolsters, open shoulders and a har
         rows.append([Vector((x + u * w, y, z + z0)) + n * lift(u) for u in us])
         back.append([Vector((x + u * w * 1.03, y, z + z0)) + n * (lift(u) - .035) for u in us])
     cut = lambda R, i, j: [r[i:j] for r in R]
-    strip(det["soft"], cut(rows, 4, 10))
-    strip(det["leather"], cut(rows, 0, 5))
-    strip(det["leather"], cut(rows, 9, 14))
-    strip(det["carbon"], back)
+    strip(det[soft], cut(rows, 4, 10))
+    strip(det[flank], cut(rows, 0, 5))
+    strip(det[flank], cut(rows, 9, 14))
+    strip(det[shell], back)
     for i in (0, -1):
-        strip(det["carbon"], [[a[i], b[i]] for a, b in zip(rows, back)])
-    strip(det["carbon"], [rows[0], back[0]])
-    strip(det["carbon"], [rows[-1], back[-1]])
+        strip(det[shell], [[a[i], b[i]] for a, b in zip(rows, back)])
+    strip(det[shell], [rows[0], back[0]])
+    strip(det[shell], [rows[-1], back[-1]])
     for i in (4, 9):  # piping
         for a, b in zip(rows, rows[1:]):
             bar(det["accent"], a[i], b[i], .006, .006)
     for s in (-1, 1):  # harness
         q = [rows[k][6 if s < 0 else 7] + Vector((s * .035, -.006, .004)) for k in (10, 9, 8, 7, 6, 5)]
         for a, b in zip(q, q[1:]):
-            strip(det["accent"], [[a - Vector((.022, 0, 0)), a + Vector((.022, 0, 0))], [b - Vector((.022, 0, 0)), b + Vector((.022, 0, 0))]])
+            strip(det[belt], [[a - Vector((.022, 0, 0)), a + Vector((.022, 0, 0))], [b - Vector((.022, 0, 0)), b + Vector((.022, 0, 0))]])
 
 
 # ---------------- the cars ----------------
-def shaheen(car, det, M):
+def shaheen(car, det, M, S):
     """SHAHEEN V12: a fighter's cockpit. Everything is a hexagon or a wedge; START sits under a red flap on the bridge between the seats."""
     D, eye = -.36, Vector((-.36, .22, .955))
     body, cabin = Skin([car["Body"]]), Skin([car["Liner_cabin"]])
@@ -435,7 +453,11 @@ def shaheen(car, det, M):
         seat(det, s * .36, 0.0)
     strip(det["leather"], [[(.665 * a, y, z) for a in (-1, -.75, -.5, -.25, 0, .25, .5, .75, 1)] for y, z in ((.62, .195), (.63, .45), (.645, .66), (.66, .80), (.70, .93), (.73, 1.06))])
     lining(car["Liner_cabin"], sill, M)
-    c = Vector((0, -.200, .985))  # mirror
+    mirror(det, cabin, Vector((0, -.200, .985)))
+    return dict(HEX, open=False)
+
+
+def mirror(det, cabin, c):
     n = Vector((-.42, 1, -.08)).normalized()
     u = Vector((0, 0, 1)).cross(n).normalized()
     v = n.cross(u)
@@ -445,8 +467,8 @@ def shaheen(car, det, M):
     bar(det["gloss"], c - n * .02, c + Vector((0, .030, .075)), .016, .012)
     for s in (-1, 1):  # sun visors
         pts = [cabin.tree.ray_cast(Vector((s * x, y, .9)), Vector((0, 0, 1)))[0] for x, y in ((.15, .08), (.48, .10), (.46, .20), (.15, .19))]
-        plate(det["leather"], [p - Vector((0, 0, .022)) for p in pts], (0, 0, 1), .014)
-    return eye
+        if all(pts):
+            plate(det["leather"], [p - Vector((0, 0, .022)) for p in pts], (0, 0, 1), .014)
 
 
 def smooth(a, b, x):
@@ -454,7 +476,10 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-CARS = {"shaheen": (shaheen, (.80, .23, .006))}
+# How the game draws the instruments (scripts/cockpit.gd). Places are in heights of the display, from its middle: right, up; then the size of
+# the letters. Side: -1 the text begins there, 0 is centred, 1 ends there.
+HEX = dict(dial="hex", top=440, tint=(1.0, .45, .05), text=dict(gear=(0, -.20, .36, 0), speed=(-.36, -.13, .30, 1), unit=(-.38, -.38, .12, 1), cruise=(.36, -.13, .14, -1), note=(.36, -.41, .10, -1), odo=(.36, -.27, .10, -1)))
+CARS = {"shaheen": dict(make=shaheen, accent=(.80, .23, .006))}
 
 
 # ---------------- build ----------------
@@ -499,39 +524,63 @@ def shade():  # what lies deep between other parts gets darker: the phone's own 
 
 
 def build(name):
-    make, accent = CARS[name]
+    S = CARS[name]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "..", "assets", name + ".glb"))
     outside = [o for o in bpy.data.objects]
-    car = {}
+    eye = Vector(S.get("eye", STD))
+    D = S.get("D", STD.x)
+    shift = Matrix.Translation((0, STD.y - eye.y, STD.z - eye.z))
+    car, hide = {}, S.get("hide", HIDE)
+    place = {o: o.matrix_world.copy() for o in outside}
     for o in outside:
+        if o.type != "MESH":
+            continue
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        o.data.transform(shift @ place[o])
+        o.parent, o.matrix_world = None, Matrix()
         k = o.name.split(".")[0]
-        if k == "Liner":
-            k = "Liner_cabin" if min(v.co.z for v in o.data.vertices) > .3 else "Liner_body"
-        car[k] = o
-        o.hide_render = k.startswith(("Liner", "Window", "Interior", "Body_Cabin", "Trim"))  # what cockpit.gd hides too
-    M = materials(name, accent)
+        if k == "Liner" and k in car:  # the one of the body and the one of the cabin
+            a, b = sorted((o, car.pop(k)), key=lambda o: min(v.co.z for v in o.data.vertices))
+            car["Liner_body"], car["Liner_cabin"] = a, b
+        else:
+            car[k] = o
+        o.hide_render = any(k == h[:-1] if h.endswith("$") else k.startswith(h) for h in hide)
+        o.name = "was " + o.name  # the names are for the new parts
+    M = materials(name, S["accent"], S)
     det = {k: bmesh.new() for k in M}
-    eye = make(car, det, M)
+    told = S["make"](car, det, M, S)
+    assert told["open"] or {"Glass_L", "Glass_R"} <= {o.name for o in bpy.data.objects}
     for k, bm in det.items():
         if bm.faces:
-            obj("In_" + k.capitalize(), bm, M[k])
+            along = lambda f: [(v.co.y * 5, v.co.x * 12) if abs(f.normal.z) > .6 else (v.co.x * 5, v.co.z * 12) for v in f.verts]
+            obj("In_" + k.capitalize(), bm, M[k], uv=along if k == "band" and "wood" in S else None)
         else:
             bm.free()
     e = bpy.data.objects.new("Eye", None)
-    e.location = eye
+    e.location = (D, STD.y, STD.z)
+    e["cockpit"] = json.dumps(dict(told, hide=hide))
     bpy.context.scene.collection.objects.link(e)
     inside = [o for o in bpy.data.objects if o not in outside]
     shade()
+    back = Vector((0, eye.y - STD.y, eye.z - STD.z))
+    for o in inside:
+        if o.parent is None:
+            o.location += back
+    bpy.context.view_layer.update()
     tris = {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in inside if o.type == "MESH"}
     print("COCKPIT %s tris=%d" % (name, sum(tris.values())), tris)
-    assert sum(tris.values()) < 45000 and {"SteerWheel", "Pedal_Gas", "Pedal_Brake", "Glass_L", "Glass_R", "Screen_Cluster"} <= set(tris)
+    assert sum(tris.values()) < 45000 and {"SteerWheel", "Pedal_Gas", "Pedal_Brake", "Screen_Cluster"} <= set(tris)
     bpy.ops.object.select_all(action="DESELECT")
     for o in inside:
         o.select_set(True)
     os.makedirs(os.path.join(HERE, "..", "assets", "cockpits"), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "..", "assets", "cockpits", name + ".glb"), export_format="GLB", use_selection=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False)
-    return eye
+    bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "..", "assets", "cockpits", name + ".glb"), export_format="GLB", use_selection=True, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_extras=True)
+    for o in outside:
+        if o.type == "MESH":
+            o.location += back  # for the pictures
+    return Vector((D, eye.y, eye.z))
 
 
 VIEWS = dict(front=((0, -1, -.17), 64), down=((0, -.75, -.62), 64), left=((.85, -.62, -.25), 64), right=((-.9, -.40, -.16), 64), back=((.8, .45, -.10), 70))
@@ -552,7 +601,7 @@ def pictures(name, out, eye, views):
     sc.collection.objects.link(co)
     cam.sensor_fit, cam.clip_start = "VERTICAL", .03
     sc.camera, sc.render.engine, sc.cycles.samples, sc.cycles.use_denoising = co, "CYCLES", 5, True
-    sc.render.resolution_x, sc.render.resolution_y = 860, 387
+    sc.render.resolution_x, sc.render.resolution_y = 760, 342
     for k in views:
         d, fov = VIEWS[k]
         co.location, co.rotation_euler, cam.angle_y = eye, Vector(d).to_track_quat("-Z", "Y").to_euler(), math.radians(fov)
@@ -561,6 +610,8 @@ def pictures(name, out, eye, views):
 
 
 if __name__ == "__main__":
+    import cabins
+    CARS.update(cabins.CARS)
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for car in [a for a in args if a in CARS] or CARS:
         eye = build(car)

@@ -67,6 +67,8 @@ const MAP_FILE := "user://map.cfg"
 const CAM_MODES := ["CHASE", "HIGH", "HOOD", "INSIDE", "FREE"] # INSIDE only for a car that has an inside, see cockpit.gd
 const Cockpit := preload("res://scripts/cockpit.gd")
 var cockpit: Node3D          # built the first time the player looks
+var km := 0.0                # on the clock of this car, see _save_km
+var _km_of := 0              # whose clock: the garage picks the next car before this scene ends
 var _look_finger := -1       # the finger that turns the driver's head
 var _starting: Tween         # the starter motor is running
 var _engine_btn: Button
@@ -186,6 +188,8 @@ func _set_up() -> void:
 	car = load("res://scripts/car.gd").new()
 	car.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON
 	add_child(car)
+	_km_of = Car.pick()
+	km = Car.Tuning.km(_km_of)
 	if open_world:
 		car.guard = own.guard if own else _guard_at
 	_place_car_at_road_start()
@@ -204,6 +208,7 @@ func _set_up() -> void:
 	cam.fov = 65.0
 	cam.near = 0.1
 	cam.far = 5000.0 if open_world else 1400.0 # from FALCON PASS to the mountains at the far end
+	cam.cull_mask &= ~(Cockpit.OUT | 512) # 512: city_light.gd puts it on every part of the car at night
 	add_child(cam)
 
 	_build_touch_ui()
@@ -844,7 +849,7 @@ func _show_switches() -> void:
 	_engine_btn.visible = race == null or roam # not in a race, where a slip of the thumb would cost it
 	_cruise_btn.text = "CRUISE\n" + (str(roundi(car.cruise * 3.6)) if car.cruise > 0.0 else "OFF")
 	_cruise_btn.set_pressed_no_signal(car.cruise > 0.0)
-	_window_btn.visible = CAM_MODES[cam_mode] == "INSIDE"
+	_window_btn.visible = CAM_MODES[cam_mode] == "INSIDE" and not cockpit.told.open
 	if _window_btn.visible:
 		_window_btn.text = "WINDOW\n" + ("UP" if cockpit.windows_down else "DOWN") # what a press does
 		_window_btn.set_pressed_no_signal(cockpit.windows_down)
@@ -1038,7 +1043,8 @@ func _set_paused(on: bool) -> void:
 		world_map.close()
 	get_tree().paused = on and race == null # the others drive on
 	_pause_ui.visible = on
-	if on: # pedals held into the pause are off until pressed again
+	if on: # pedals held into the pause are off until pressed again; the app may not come back
+		_save_km()
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
 
 func _target() -> int: # road sample of the next gate, or of the delivery
@@ -1278,8 +1284,16 @@ func _watch_fps(delta: float) -> void:
 	_fps_t = 5.0
 	_fps_n = 0
 
+func _exit_tree() -> void:
+	_save_km()
+
+func _save_km() -> void:
+	if car:
+		Car.Tuning.set_km(_km_of, km)
+
 func _process(delta: float) -> void:
 	_watch_fps(delta)
+	km += car.linear_velocity.length() * delta / 1000.0
 	if open_world and _sun:
 		# slow day arc (~6 min): sun drifts from high noon to a warm low sun and back
 		_day += delta / 360.0 * TAU
@@ -1372,7 +1386,7 @@ func _process(delta: float) -> void:
 	if CAM_MODES[cam_mode] == "INSIDE":
 		if _look_finger < 0:
 			cockpit.look = cockpit.look.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta)) # eyes back on the road
-		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running())
+		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
 		cam.fov = cockpit.FOV
 		cam.global_transform = seen * car.body.transform * cockpit.head()
 		return

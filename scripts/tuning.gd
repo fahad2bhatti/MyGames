@@ -3,6 +3,7 @@ extends RefCounted
 # Parts come from models/parts.py (assets/parts/<model>.glb). Everything is unlocked for now; prices belong in PARTS (plan step 3.5).
 
 const FILE := "user://tuning.cfg"
+const ODO := "user://odo.cfg" # km driven, apart: it is written often, and a phone that dies meanwhile must not take the upgrades along
 const PARTS := { # option 0 is always the car as it was built
 	engine = ["STOCK", "STAGE 1", "STAGE 2", "STAGE 3"],
 	brakes = ["STOCK", "STAGE 1", "STAGE 2", "STAGE 3"],
@@ -32,6 +33,17 @@ static func fit(car: int, part: String, option: int) -> void:
 	c.load(FILE)
 	c.set_value("cars", str(car), pack(tune))
 	c.save(FILE)
+
+static func km(car: int) -> float: # driven since it was new
+	var c := ConfigFile.new()
+	c.load(ODO)
+	return float(c.get_value("km", str(car), 0.0))
+
+static func set_km(car: int, driven: float) -> void:
+	var c := ConfigFile.new()
+	c.load(ODO)
+	c.set_value("km", str(car), driven)
+	c.save(ODO)
 
 # One number, four bits a part: for the file and for the other phones.
 static func pack(tune: Dictionary) -> int:

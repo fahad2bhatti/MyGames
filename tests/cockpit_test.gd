@@ -1,6 +1,7 @@
 extends SceneTree
 # The inside of a car and its switches: wheel, pedals, windows, engine, cruise control, the driver's head, the buttons' places.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/cockpit_test.gd
+#   godot --headless --fixed-fps 60 --path . --script res://tests/cockpit_test.gd [-- cars]
+# "cars": the cabin and the meters of each car; without it the switches, tried in SHAHEEN.
 
 const SHAHEEN := 9
 var ok := true
@@ -23,12 +24,12 @@ func _secs(s: float) -> void:
 		await physics_frame
 
 func _load(pick: int, size := Vector2i(1200, 540)) -> void:
+	load("res://scripts/car.gd").set_pick(pick) # the garage does it before the old scene ends too
 	if main:
 		main.queue_free()
 		await _frames(2)
 	root.size = size
 	DisplayServer.window_set_size(size)
-	load("res://scripts/car.gd").set_pick(pick)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await _frames(3)
@@ -72,11 +73,14 @@ func _views() -> Array: # what the CAM button goes through
 
 func _run() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("map", "name", "open")
+	var cars := "cars" in OS.get_cmdline_user_args()
+	cfg.set_value("map", "name", "circuit" if cars else "open")
 	cfg.save("user://map.cfg")
-	await _load(0)
-	_check(_views() == ["CHASE", "HIGH", "HOOD", "FREE"], "a car without an inside has no INSIDE view")
-	car.frozen = false
+	if cars:
+		await _every_car()
+		print("PASS" if ok else "FAIL")
+		quit()
+		return
 	await _load(SHAHEEN)
 	_check(_views() == ["CHASE", "HIGH", "HOOD", "INSIDE", "FREE"], "SHAHEEN has one")
 	car.frozen = false
@@ -84,17 +88,76 @@ func _run() -> void:
 	main.cam_mode = 3
 	main._show_inside(true)
 	var pit: Node3D = main.cockpit
-	_check(pit._hidden.size() > 5 and pit._hidden.all(func(n): return not n.visible), "the car's own cabin is out of the way inside")
+	var seen := func(n: MeshInstance3D) -> bool: return n.visible and n.layers & main.cam.cull_mask != 0
+	main.city.light.turn(true) # at night it adds a layer to every part of the car
+	_check(pit._hidden.size() > 5 and not pit._hidden.any(seen) and seen.call(pit._wheel), "the car's own cabin is out of the way inside, at night too")
+	_check(pit._hidden.all(func(n): return n.visible and n.layers & 0xFFFFF), "...but a police camera sees the whole car")
 	await _wheel_and_pedals(pit)
 	await _windows(pit)
 	await _head(pit)
 	await _engine()
 	await _cruise()
 	main._show_inside(false)
-	_check(pit._hidden.all(func(n): return n.visible) and not pit.visible, "and back outside")
+	_check(pit._hidden.all(seen) and not pit.visible, "and back outside")
 	await _places()
 	print("PASS" if ok else "FAIL")
 	quit()
+
+func _every_car() -> void: # a cabin of its own, with instruments that tell the truth
+	var Car := load("res://scripts/car.gd")
+	var designs := {}
+	for i in Car.CARS.size():
+		await _load(i)
+		var bad := []
+		main.km = 1234.56
+		main.cam_mode = 3
+		main._show_inside(true)
+		var pit: Node3D = main.cockpit
+		for k in 4: # the display goes on with the engine
+			pit.update(0.5, 0.4, "4", 100.0, false, main.km)
+		designs[pit.path(car.spec)] = true
+		if pit.told.has("g"):
+			if absf(pit._dial.get_shader_parameter("kmh") * pit.told.top - 100.0) > 0.1:
+				bad.append("the needle does not show 100 km/h")
+			if pit.told.top < car.spec.top_kmh * Car.Tuning.TOP[-1]:
+				bad.append("faster than its scale")
+		elif pit._text.speed.text != "100":
+			bad.append("speed " + pit._text.speed.text)
+		if pit._text.odo.text != "01234.6 km" or not pit._text.odo.visible:
+			bad.append("odometer " + pit._text.odo.text)
+		if pit._panes.size() != (0 if pit.told.open else 2):
+			bad.append("%d windows" % pit._panes.size())
+		await _frames(2)
+		if main._window_btn.visible == pit.told.open:
+			bad.append("WINDOW button")
+		for mi: MeshInstance3D in pit.find_children("Shell*", "MeshInstance3D", true, false):
+			for s in mi.mesh.get_surface_count():
+				if not pit._hidden.any(func(n): return range(n.mesh.get_surface_count()).any(func(k): return n.get_active_material(k) == mi.get_active_material(s))):
+					bad.append("body in another paint")
+		_check(pit._hidden.size() > 0 and bad.is_empty(), "%s: %s" % [car.spec.name, bad if bad else "a cabin and meters"])
+	_check(designs.size() == Car.CARS.size() - 2, "%d designs: only the three F1 cars share one" % designs.size())
+	await _odometer()
+
+func _odometer() -> void:
+	main._put_car(200, -3.0, 0.0, 30.0)
+	car.throttle_override = 0.0
+	var from: float = main.km
+	var last := car.global_position
+	var way := 0.0
+	for i in 60:
+		await physics_frame
+		way += car.global_position.distance_to(last)
+		last = car.global_position
+	_check(way > 20.0 and absf((main.km - from) * 1000.0 - way) < 1.5, "the odometer counts %.1f m on a way of %.1f m" % [(main.km - from) * 1000.0, way])
+	main._set_paused(true)
+	paused = false
+	var pick: int = load("res://scripts/car.gd").pick()
+	var stood: float = main.km
+	await _load(pick)
+	_check(absf(main.km - stood) < 0.01, "...and still knows it the next time (%.2f km)" % main.km)
+	main.km = 777.0
+	await _load(0)
+	_check(load("res://scripts/tuning.gd").km(pick) == 777.0 and absf(main.km - 1234.56) < 0.1, "...each car its own (%.1f and %.1f km)" % [load("res://scripts/tuning.gd").km(pick), main.km])
 
 func _wheel_and_pedals(pit: Node3D) -> void:
 	var turned := func() -> float: return pit._turn
