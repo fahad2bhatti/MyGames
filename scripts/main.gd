@@ -1387,7 +1387,7 @@ func _process(delta: float) -> void:
 	if CAM_MODES[cam_mode] == "INSIDE":
 		if _look_finger < 0:
 			cockpit.look = cockpit.look.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta)) # eyes back on the road
-		cockpit.weather(weather.wet(), _env.fog_light_color, weather.mode == "NIGHT" or weather.covered())
+		cockpit.weather(weather.wet(), weather.air, weather.mode == "NIGHT" or weather.covered())
 		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
 		cam.fov = cockpit.FOV
 		cam.global_transform = seen * car.body.transform * cockpit.head()

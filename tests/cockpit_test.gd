@@ -258,12 +258,15 @@ func _outside(pit: Node3D) -> void: # what is left of the noise, the rain and th
 	var glass: Node3D = pit.find_child("Glass_Front", true, false)
 	_check(not glass.visible and not pit._night_light.visible, "a clear day: no drops, no lamp")
 	var parked: Basis = pit._wipers[0].basis
+	main._day = PI # the clear sky's sunset: its orange must not get into the drops
 	main.weather.apply("RAIN")
 	var swing := 0.0
 	for i in 20:
 		await _secs(0.1)
 		swing = maxf(swing, rad_to_deg((pit._wipers[0].basis * parked.inverse()).get_rotation_quaternion().get_angle()))
 	_check(glass.visible and swing > 85.0, "RAIN: drops on the glass, the wipers swing %.0f deg" % swing)
+	var tone: Color = pit._drops[0].get_shader_parameter("tone")
+	_check(tone.is_equal_approx(main._env.fog_light_color) and tone.b > tone.r, "at sunset too the drops are as grey as the rain: %s, the air %s" % [tone, main._env.fog_light_color])
 	main.weather.apply("NIGHT")
 	await _secs(4.0)
 	_check(not glass.visible and (pit._wipers[0].basis * parked.inverse()).get_rotation_quaternion().get_angle() < 0.12, "no more rain: they lie down")

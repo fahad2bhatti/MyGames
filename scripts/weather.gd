@@ -78,6 +78,7 @@ void fragment() {
 """
 
 var mode := "CLEAR"
+var air := Color.GRAY       # what the haze has come to in the end; main.gd's own is the clear day's until _process has run
 var _main: Node
 var _sky: ShaderMaterial
 var _rain: MultiMeshInstance3D
@@ -290,6 +291,7 @@ func _process(delta: float) -> void: # runs after main.gd's, which sets the clea
 	_weather(delta)
 	if _t < 1.0:
 		_blend(delta)
+	air = _main._env.fog_light_color
 
 func _weather(delta: float) -> void:
 	if mode == "CLEAR":
