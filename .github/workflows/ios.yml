@@ -1,0 +1,58 @@
+# Builds an unsigned IPA. It is signed on the laptop with the owner's Apple ID, so no secrets are needed here.
+name: iOS
+
+on:
+  push:
+    branches: [ios-export]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot 4.8 and its iOS template
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/4.8-stable
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o godot.zip "$base/Godot_v4.8-stable_macos.arm64.zip" & a=$!
+          curl -fsSL --retry 3 -o templates.tpz "$base/Godot_v4.8-stable_export_templates.tpz" & b=$!
+          wait $a
+          wait $b
+          shasum -a 256 -c <<'EOF'
+          dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a  godot.zip
+          b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.tpz
+          EOF
+          unzip -q godot.zip -d godot
+          dir="$HOME/Library/Application Support/Godot/export_templates/4.8.stable"
+          mkdir -p "$dir"
+          unzip -qj templates.tpz templates/ios.zip templates/version.txt -d "$dir"
+          echo "GODOT=$(find "$PWD/godot" -path '*Contents/MacOS/*' -type f | head -1)" >> "$GITHUB_ENV"
+
+      - name: Export the Xcode project
+        run: |
+          mkdir -p build/ios
+          "$GODOT" --headless --path . --import
+          "$GODOT" --headless --path . --export-release iOS build/ios/JunoonRoad.ipa
+
+      - name: Build without signing
+        run: |
+          xcodebuild -project build/ios/JunoonRoad.xcodeproj -scheme JunoonRoad \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd INFOPLIST_KEY_CFBundleDisplayName='Junoon Road' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/JunoonRoad.app Payload/
+          test -f Payload/JunoonRoad.app/JunoonRoad
+          test -f Payload/JunoonRoad.app/JunoonRoad.pck
+          zip -qry JunoonRoad.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JunoonRoad-ipa
+          path: JunoonRoad.ipa
+          retention-days: 7
