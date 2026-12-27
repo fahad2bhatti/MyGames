@@ -239,6 +239,8 @@ func _town(p: Vector3, deck: bool, kmh: float, delta: float) -> void:
 	if _fast == 1.0 and (not rows.has("speed") or _worst.x > rows.speed[3] + 1.0):
 		_zone = int(_worst.y)
 		report("speed", "SPEEDING  %.0f in a %.0f zone" % [_worst.x, _worst.y], FINES.speed, "%.0f in a %.0f zone." % [_worst.x, _worst.y], _worst.x)
+	elif _fast == 1.0: # he goes on and on
+		clock = LAST
 	if _fast == 0.0:
 		_worst = Vector2.ZERO
 	if deck:
@@ -364,6 +366,8 @@ func _police(p: Vector3, kmh: float, delta: float) -> void:
 				_send(c, p)
 		elif _gate: # the player comes by
 			_stand(c, delta)
+			if not _way.is_empty() and _way[-1].distance_to(c.unit.body.global_position) < _way[c.at].distance_to(c.unit.body.global_position):
+				c.at = _way.size() - 1 # if he turns round before the gate, it takes up his way from here
 			if (p - c.unit.body.global_position).dot(c.unit.body.global_basis.z) > 4.0:
 				_gate = false
 				c.at = maxi(_way.size() - 2, 0)
@@ -389,7 +393,7 @@ func _police(p: Vector3, kmh: float, delta: float) -> void:
 		else:
 			_car.brake_override = 1.0
 	_still = _still + delta if kmh < 4.0 and d < 18.0 else 0.0
-	if kmh > 15.0:
+	if kmh >= 4.0:
 		_count = maxf(_count - delta, 0.0)
 		fled = fled or _count == 0.0
 	if _still > 1.5:
@@ -430,6 +434,7 @@ func _wait_at_gate(c: Cop) -> void: # beside the way in from the highway
 	var l = city.links[0]
 	var s: float = l.length - 26.0
 	_put(c, city.point(l, s, 1.4 - city._wide(l, s)), city.dir_at(l, s))
+	c.at = 0 # not that of an older chase
 
 func _send(c: Cop, p: Vector3) -> void: # on the way the player came, where he does not see it appear
 	var far := maxf(70.0 + _wait * 2.0, 30.0)

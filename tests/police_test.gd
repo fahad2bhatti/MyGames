@@ -1,7 +1,7 @@
 extends SceneTree
 # Speed limits, cameras and the police: each offence is reported once and costs nothing by itself, only being caught does;
 # the police car comes, stops behind the player and touches nobody; a report runs out; outside free drive there is none of it.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/police_test.gd [-- rules|caught|gate|crowd|fast|many|screens]
+#   godot --headless --fixed-fps 60 --path . --script res://tests/police_test.gd [-- rules|caught|gate|escape|crowd|fast|many|screens]
 const Plan := preload("res://scripts/city_plan.gd")
 const Signals := preload("res://scripts/city_signals.gd")
 var main: Node
@@ -53,6 +53,8 @@ func _run() -> void:
 		await _caught()
 	if parts.is_empty() or "gate" in parts:
 		await _gate()
+	if parts.is_empty() or "escape" in parts:
+		await _escape()
 	if parts.is_empty() or "fast" in parts:
 		await _fast()
 	if parts.is_empty() or "many" in parts:
@@ -245,6 +247,39 @@ func _gate() -> void: # flashed on the way to the city: they wait at its gate
 	_check("the police wait at the gate", seen and pol.rows.has("camera"), str(pol.rows.keys()))
 	await _drive([Vector2(78, 145), Vector2(78, 3), Vector2(222, 3), Vector2(400, 3)], 45, 14.0)
 	_check("and come after the player", pol.out and not pol._gate and pol.asked, "%.0f m behind" % (pol._off(pol.nearest()) if pol.out else INF))
+
+# Ways to get off without a ticket that must not work.
+func _escape() -> void:
+	await _go(-150, 3, Vector2.RIGHT)
+	pol.report("light", "RED LIGHT", 300, "")
+	var x := -150.0
+	while not pol.asked and x < 200.0:
+		await _drive([Vector2(x, 3), Vector2(x + 6.0, 3)], 45)
+		x = car.global_position.x - traffic.global_position.x
+	await _drive([Vector2(x, 3), Vector2(x + 60.0, 3)], 12, pol.ASK + 2.0)
+	_check("creeping on at 12 km/h is not stopping", pol.asked and pol.fled, "%.1f s left" % pol._count)
+
+	await _go(-360, 3, Vector2.RIGHT)
+	await _drive([Vector2(-360, 3), Vector2(0, 3)], 90, 3.3) # the next light is still ahead
+	pol.clock = 20.0
+	x = car.global_position.x - traffic.global_position.x
+	await _drive([Vector2(x, 3), Vector2(0, 3)], 90, 0.7)
+	_check("a report does not run out while he goes on speeding", pol.rows.has("speed") and pol.clock > pol.LAST - 1.0, "%.0f s left" % pol.clock)
+
+	_reset() # flashed on the way in, they wait at the gate, and he turns round and is flashed on the way out
+	pol.cops[0].at = 400 # from a chase before this one
+	var l = main.city.links[0]
+	var s: float = main.city.CAMERAS[0][0] - 30.0
+	var back := false
+	var left := 0.0
+	while left < 15.0 and not paused:
+		s += (-1.0 if back else 1.0) * 140.0 / 3.6 / 60.0
+		main._set_car(main.city.point(l, s, 5.4 if back else -5.4), main.city.dir_at(l, s) * (-1.0 if back else 1.0), 140.0 / 3.6)
+		car._prev_h = car.linear_velocity
+		await physics_frame
+		back = back or s > l.length - 90.0 # they stand 26 m before its end
+		left += 1.0 / 60.0 if back and s < main.city.CAMERAS[1][0] else 0.0
+	_check("they come after him from the gate as well", pol.out and not pol._gate and pol._off(pol.nearest()) < 120.0, "%.0f m behind, %.0f km/h" % [pol._off(pol.nearest()), pol.nearest().unit.speed * 3.6] if pol.out else "nobody")
 
 # In full traffic: the same tour several times, by the clock of the report.
 func _crowd() -> void:
