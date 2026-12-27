@@ -101,7 +101,7 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 
 **Jaan kar aisa hai**
 - SHAHEEN stock 400; engine STAGE 3 ke sath 427. User se abhi nahi poocha gaya ke 400 hi had ho ya nahi.
-- Nayi gaariyon ki awaaz mojooda recordings se hai (revs badal kar), nayi recording nahi.
+- 2026-12-27 se har car ki awaaz asli engine ki nayi recording se hai (`tools/recordings/SOURCES.md`). SAPPHIRE aur SHAHEEN ek hi V10 par hain, RETRO, FAULAD aur SHAHANSHAH ek V8 par, SARDAR aur NAWAB ek V8 par, JDM aur TOOFAN ek six par: rpm aur zor alag. Phone par sunna baqi.
 - Garage ka km/h ab `menu.gd` mein drag ke formula se aata hai, 0.935 wale andaze se nahi.
 - SUVs ki `cab` hull alag hai aur `awd` (TOOFAN bhi `awd`).
 

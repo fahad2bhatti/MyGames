@@ -12,32 +12,32 @@ const IDLE_REF := 1.4      # the idle loop is made near idle speed: a fast loop 
 # fire: when each cylinder fires, as a share of the two-turn cycle; uneven = the V8 burble and the rally boxer's off-beat.
 # tone: exhaust resonances in Hz at `ref` rpm. rough: noise in each bang. turbo / pops: 0..1 loudness.
 # soft: treble cut in Hz at `ref` rpm, for engines whose 2-5 kHz rasp hurt the ears on a phone (0 = none).
-const V10 := {file = "f1", bands = [4286.0, 7141.0, 8048.0], idle = 3900.0, red = 11800.0, db = -1.5, turbo = 0.0, pops = 0.3, soft = 700.0} # the three F1s
+const V10 := {file = "f1", bands = [4200.0, 6814.0, 8696.0, 11000.0], idle = 3900.0, red = 11800.0, db = -1.5, turbo = 0.0, pops = 0.3, soft = 700.0} # the three F1s
 const V8 := {fire = [0.0, 0.105, 0.25, 0.395, 0.5, 0.605, 0.77, 0.875], idle = 650.0, red = 6400.0, ref = 3200.0,
 	tone = [85.0, 230.0, 620.0], ring = 0.012, rough = 0.3, db = -6.0, turbo = 0.0, pops = 0.5, soft = 0.0} # big V8
 # Those with `file` are real recordings held at the engine speeds in `bands` (rpm), made by tools/make_engines.py; the others are computed at start-up.
 const ENGINES := {
-	"SAPPHIRE": {file = "sapphire", bands = [1087.0, 1657.0, 4342.0], idle = 900.0, red = 6700.0, db = -1.0, turbo = 0.35, pops = 0.3, soft = 900.0}, # turbo five: warbling growl
+	"SAPPHIRE": {file = "v10", bands = [1221.0, 3092.0, 5060.0, 7228.0], idle = 900.0, red = 6700.0, db = -1.0, turbo = 0.35, pops = 0.3, soft = 900.0}, # turbo five: one half of the V10
 	"STREET COUPE": {file = "coupe", bands = [1000.0, 2560.0, 6210.0], idle = 850.0, red = 6800.0, db = -3.5, turbo = 0.0, pops = 0.0, soft = 1200.0}, # small four: smooth and quiet
-	"JDM DRIFT": {file = "jdm", bands = [757.0, 1419.0, 3530.0, 7037.0], idle = 850.0, red = 7900.0, db = -1.0, turbo = 0.45, pops = 0.5, soft = 1000.0}, # turbo straight six
+	"JDM DRIFT": {file = "s6", bands = [757.0, 1419.0, 3370.0, 4518.0, 7734.0], idle = 850.0, red = 7900.0, db = -1.0, turbo = 0.45, pops = 0.5, soft = 1000.0}, # turbo straight six
 	"MUSCLE GT": V8,
-	"RETRO GT": {file = "retro", bands = [805.0, 1444.0, 2265.0, 6478.0], idle = 720.0, red = 6300.0, db = -2.0, turbo = 0.0, pops = 0.5, soft = 0.0}, # old V8: an uneven burble
+	"RETRO GT": {file = "v8d", bands = [805.0, 2157.0, 3416.0, 6178.0], idle = 720.0, red = 6300.0, db = -2.0, turbo = 0.0, pops = 0.5, soft = 0.0}, # big V8 on a dyno: an uneven burble
 	"WRC RALLY": {fire = [0.0, 0.21, 0.5, 0.71], idle = 1100.0, red = 7600.0, ref = 4400.0, # turbo boxer
 		tone = [150.0, 480.0, 1400.0], ring = 0.008, rough = 0.26, db = -7.0, turbo = 0.8, pops = 1.0, soft = 0.0},
-	"SHAHEEN V12": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1300.0, red = 8000.0, db = -1.0, turbo = 0.0, pops = 0.7, soft = 900.0},
-	"SULTAN W16": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 850.0, red = 6600.0, db = -2.5, turbo = 0.7, pops = 0.3, soft = 1000.0},
-	"SEHRA 4X4": {file = "sehra", bands = [757.0, 1419.0, 2209.0, 3530.0], idle = 700.0, red = 5200.0, db = -1.5, turbo = 0.3, pops = 0.0, soft = 900.0}, # big slow six
-	"BAGOLA BUGGY": {file = "bagola", bands = [1610.0, 3314.0, 4530.0, 6300.0], idle = 1100.0, red = 7400.0, db = -1.5, turbo = 0.0, pops = 0.7, soft = 1000.0}, # open pipes
-	# The luxury cars share the recordings above, each at its own revs.
-	"SARDAR V8": {file = "sehra", bands = [757.0, 1419.0, 2209.0, 3530.0], idle = 650.0, red = 5800.0, db = -2.0, turbo = 0.3, pops = 0.0, soft = 700.0},
-	"FAULAD 4X4": {file = "retro", bands = [805.0, 1444.0, 2265.0, 6478.0], idle = 640.0, red = 5700.0, db = -1.5, turbo = 0.25, pops = 0.4, soft = 500.0},
-	"NAWAB S": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 700.0, red = 6000.0, db = -5.0, turbo = 0.3, pops = 0.0, soft = 1800.0},
-	"BADSHAH V12": {file = "sultan", bands = [1036.0, 2265.0, 4669.0, 6478.0], idle = 650.0, red = 5600.0, db = -6.0, turbo = 0.2, pops = 0.0, soft = 2000.0},
-	"SHAHANSHAH GT": {file = "retro", bands = [805.0, 1444.0, 2265.0, 6478.0], idle = 850.0, red = 7000.0, db = -1.0, turbo = 0.0, pops = 0.6, soft = 0.0},
-	"TOOFAN": {file = "jdm", bands = [757.0, 1419.0, 3530.0, 7037.0], idle = 800.0, red = 7300.0, db = -1.5, turbo = 0.35, pops = 0.6, soft = 1100.0},
-	"NAFEES GT": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1000.0, red = 7100.0, db = -1.5, turbo = 0.0, pops = 0.8, soft = 900.0},
-	"BAAZ R": {file = "shaheen", bands = [1602.0, 3735.0, 5713.0], idle = 1400.0, red = 8600.0, db = -0.5, turbo = 0.4, pops = 0.9, soft = 900.0},
-	"SHIKRA F6": {file = "jdm", bands = [757.0, 1419.0, 3530.0, 7037.0], idle = 900.0, red = 8400.0, db = -1.0, turbo = 0.2, pops = 0.7, soft = 1100.0},
+	"SHAHEEN V12": {file = "v10", bands = [1221.0, 3092.0, 5060.0, 7228.0], idle = 1300.0, red = 8000.0, db = -1.0, turbo = 0.0, pops = 0.7, soft = 900.0},
+	"SULTAN W16": {file = "w16", bands = [602.0, 2157.0, 3416.0, 6178.0], idle = 850.0, red = 6600.0, db = -2.5, turbo = 0.7, pops = 0.3, soft = 1000.0},
+	"SEHRA 4X4": {file = "i6", bands = [757.0, 1419.0, 2964.0, 5000.0], idle = 700.0, red = 5200.0, db = -1.5, turbo = 0.3, pops = 0.0, soft = 900.0}, # big slow six
+	"BAGOLA BUGGY": {file = "box4", bands = [1200.0, 2396.0, 3881.0, 7093.0], idle = 1100.0, red = 7400.0, db = -1.5, turbo = 0.0, pops = 0.7, soft = 1000.0}, # open pipes
+	# Cars with the same `file` share an engine, each at its own revs.
+	"SARDAR V8": {file = "v8c", bands = [602.0, 2028.0, 3856.0, 6200.0], idle = 650.0, red = 5800.0, db = -2.0, turbo = 0.3, pops = 0.0, soft = 700.0},
+	"FAULAD 4X4": {file = "v8d", bands = [805.0, 2157.0, 3416.0, 6178.0], idle = 640.0, red = 5700.0, db = -1.5, turbo = 0.25, pops = 0.4, soft = 500.0},
+	"NAWAB S": {file = "v8c", bands = [602.0, 2028.0, 3856.0, 6200.0], idle = 700.0, red = 6000.0, db = -5.0, turbo = 0.3, pops = 0.0, soft = 1800.0},
+	"BADSHAH V12": {file = "v12", bands = [966.0, 2770.0, 5200.0], idle = 650.0, red = 5600.0, db = -6.0, turbo = 0.2, pops = 0.0, soft = 2000.0},
+	"SHAHANSHAH GT": {file = "v8d", bands = [805.0, 2157.0, 3416.0, 6178.0], idle = 850.0, red = 7000.0, db = -1.0, turbo = 0.0, pops = 0.6, soft = 0.0},
+	"TOOFAN": {file = "s6", bands = [757.0, 1419.0, 3370.0, 4518.0, 7734.0], idle = 800.0, red = 7300.0, db = -1.5, turbo = 0.35, pops = 0.6, soft = 1100.0},
+	"NAFEES GT": {file = "v8a", bands = [723.0, 2204.0, 3856.0, 7190.0], idle = 1000.0, red = 7100.0, db = -1.5, turbo = 0.0, pops = 0.8, soft = 900.0},
+	"BAAZ R": {file = "v8p", bands = [1089.0, 1630.0, 2761.0, 3700.0, 7000.0], idle = 1400.0, red = 8600.0, db = -0.5, turbo = 0.4, pops = 0.9, soft = 900.0},
+	"SHIKRA F6": {file = "flat6", bands = [1195.0, 2374.0, 3392.0, 6800.0], idle = 900.0, red = 8400.0, db = -1.0, turbo = 0.2, pops = 0.7, soft = 1100.0},
 }
 
 const Settings := preload("res://scripts/settings.gd")
