@@ -13,6 +13,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hypercars as H  # noqa: E402
@@ -289,6 +290,74 @@ def lining(cabin, sill, M):  # the hollow of the cabin above the doors, covered 
     for v in b.verts:
         v.co += (mid - v.co).normalized() * .004
     obj("Lining", b, M["roof"])
+
+
+def slim(eye, k=.40):
+    """The pillar beside the windscreen, as the car's outside shapes it, hides half the road from so near. It keeps its form, but as the
+    driver sees it, it is drawn in to k of its width, towards the windscreen: cloth, trim and pane together. The door's edge and the post behind the door stay."""
+    bpy.context.view_layer.update()
+    cloth = bpy.data.objects["Lining"].data
+    b = bmesh.new()  # small faces, so that it bends without folds
+    b.from_mesh(cloth)
+    for _ in range(2):
+        bmesh.ops.subdivide_edges(b, edges=[e for e in b.edges if e.calc_length() > .05 and max(v.co.y for v in e.verts) < .15], cuts=1)
+        bmesh.ops.triangulate(b, faces=b.faces)
+    b.to_mesh(cloth)
+    b.free()
+    tree = BVHTree.FromPolygons([v.co for v in cloth.vertices], [p.vertices for p in cloth.polygons])
+    ups, sides = np.radians(np.arange(-50, 50, 1.0)), np.radians(np.arange(0, 125, .5))
+    even = lambda q, by=np.mean: (np.array(q)[:, 0], by(np.lib.stride_tricks.sliding_window_view(np.pad(np.array(q)[:, 1], 3, "edge"), 7), axis=1))
+    seen = {}
+    for s in (-1, 1):  # what he sees on each side: the windscreen, the pillar, the window
+        hits = [[tree.ray_cast(eye, Vector((s * math.sin(a) * math.cos(u), -math.cos(a) * math.cos(u), math.sin(u))))[0] for a in sides] for u in ups]
+        shut = np.array([[h is not None and (h.x * s > .30 or a > 1.2) for h, a in zip(row, sides)] for row in hits])
+        window, foot = np.zeros_like(shut), []
+        for i, a in enumerate(sides):  # from the roof down to the cloth on the door's edge: what is open below that is the door
+            top = next((j for j in range(len(ups) - 1, 0, -1) if not shut[j, i]), 0)
+            low = next((j for j in range(top, -1, -1) if shut[j, i]), None)
+            if low is not None:
+                window[low + 1:top + 1, i] = True
+                foot.append((a, ups[low + 1]))
+        near, far, dist, rear = [], [], [], []
+        for i, u in enumerate(ups):
+            j = int(np.argmax(shut[i]))
+            w = j + int(np.argmax(window[i][j:]))
+            if j > 8 and w > j and sides[w] < 1.9:
+                near.append((u, sides[j]))
+                far.append((u, sides[w]))
+                dist.append((u, (hits[i][j] - eye).length))
+                rear.append((u, sides[w + int(np.argmax(shut[i][w:]))] if shut[i][w:].any() else 2.2))
+        assert len(near) > 5, "no pillar"
+        lean = np.array(near[len(near) * 7 // 20:len(near) * 3 // 4 + 1])  # a straight line up its middle: not round the windscreen's corners
+        near = np.poly1d(np.polyfit(lean[:, 0], lean[:, 1], 1))
+        lo, hi = far[0][0], far[-1][0]
+        foot = [q for q in foot if q[0] >= min(v for _, v in far) + .07]  # past the window's front corner
+        seen[s] = (lambda u, f=near, lo=lo, hi=hi: f(min(hi, max(lo, u)))), even(far), even(dist), even(rear, np.min), even(foot, np.max)
+        print("  pillar", "R" if s < 0 else "L", "up %d..%d" % (math.degrees(lo), math.degrees(hi)), "wide", [int(round(math.degrees(np.interp(u, *seen[s][1]) - seen[s][0](u)))) for u in np.radians((-5, 0, 5, 10, 15))])
+    for name in ("Lining", "In_Trim", "Shell_Chrome", "Glass_L", "Glass_R"):
+        o = bpy.data.objects.get(name)
+        if not o:
+            continue
+        back, still = o.matrix_world.inverted(), set()
+        if name in ("In_Trim", "Shell_Chrome"):  # only what frames the windows, not the mirrors
+            b = bmesh.new()
+            b.from_mesh(o.data)
+            for isle in islands(b):
+                own = {v for f in isle for v in f.verts}
+                if any(not tree.find_nearest(v.co, .08)[0] for v in own):
+                    still |= {v.index for v in own}
+            b.free()
+        for v in o.data.vertices:
+            p = o.matrix_world @ v.co
+            s, d = -1 if p.x < 0 else 1, p - eye
+            near, far, dist, rear, foot = seen[s]
+            a, u = math.atan2(d.x * s, -d.y), math.asin(d.z / d.length)
+            a0, a1, f = near(u), np.interp(u, *far), np.interp(a, *foot)
+            if a <= a0 or v.index in still:
+                continue
+            w = (1 - k) * (1 - smooth(a1, min(a1 + .7, max(a1 + .1, np.interp(u, *rear) - .03)), a)) * smooth(f, f + .06, u) * (1 - smooth(.8, 1.2, u))
+            a, r = a + (a0 - a) * w, d.length + (np.interp(u, *dist) - d.length) * w
+            v.co = back @ (eye + Vector((s * math.sin(a) * math.cos(u), -math.cos(a) * math.cos(u), math.sin(u))) * r)
 
 
 def seat(det, x, z0, soft="soft", flank="leather", shell="carbon", belt="accent"):  # a bucket with bolsters, open shoulders and a harness
@@ -605,6 +674,8 @@ def build(name):
     M = materials(name, S["accent"], S)
     det = {k: bmesh.new() for k in M}
     told = S["make"](car, det, M, S)
+    if "Liner_cabin" in car and not told["open"]:
+        slim(Vector((D, STD.y, STD.z)))
     assert told["open"] or {"Glass_L", "Glass_R"} <= {o.name for o in bpy.data.objects}
     for k, bm in det.items():
         if bm.faces:

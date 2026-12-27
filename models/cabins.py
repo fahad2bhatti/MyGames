@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from cockpits import hexagon, islands, lining, mirror, pedals, screen, seat, side_glass, smooth, strip, windscreen
+from cockpits import HIDE, hexagon, islands, lining, mirror, pedals, screen, seat, side_glass, smooth, strip, windscreen
 from desert_cars import part
 from hypercars import PI, TOP, Skin, bar, box, lathe, lettering, loft, mat, obj, plate, spline
 
@@ -846,6 +846,10 @@ def furnish(car, det, M, S):
             scoops(car, C)
         lining(car["Liner_cabin"], lambda y: C.sill(y) - .07 * smooth(-.35, -.50, y), M)
         side_glass(car, M)
+        if S.get("bright"):  # the window's bright frame goes with the pillar, see slim()
+            b = bmesh.new()
+            b.from_mesh(car["Chrome"].data)
+            shell(b, car["Chrome"], "Shell_Chrome")
     up = C._ray(C.shell, 0, -.20, .90, (0, 0, 1)) or C._ray(C.shell, 0, -.05, .90, (0, 0, 1))
     mirror(det, C.shell, Vector((0, -.200, min(1.075, up.z - .062) if up else .985)))
     if "plus" in S:
@@ -874,7 +878,7 @@ def cage(det, C, key):  # roll cage: a hoop behind the seats, bars along the win
     hoop = [(C.width(.5) - .05, hoop_y, C.floor), (C.width(.5) - .05, hoop_y, C.sill(.5)), (x2, hoop_y, top(x2, hoop_y) - .01)]
     for s in (-1, 1):
         for line in (front + [(x2, hoop_y, top(x2, hoop_y) - .01)], hoop, [(C.width(-.4) - .04, -.44, C.floor + .12), (C.width(.5) - .05, hoop_y - .02, C.sill(.5) - .10)], [(C.width(-.4) - .04, -.44, C.sill(-.4) - .10), (C.width(.5) - .05, hoop_y - .02, C.floor + .16)]):
-            rod(det[key], [(s * x, y, z) for x, y, z in line], .0165)
+            rod(det[key], [(s * x, y, z) for x, y, z in line], .012)  # thin: it runs close by the driver's eyes
     for a, b in (((-x1, y1), (x1, y1)), ((-x2, hoop_y), (x2, hoop_y))):
         rod(det[key], [(*a, top(a[0], a[1]) - .004), (*b, top(b[0], b[1]) - .004)], .0165)
     rod(det[key], [(-x2, hoop_y, top(x2, hoop_y) - .01), (C.width(.5) - .05, hoop_y, C.sill(.5) - .05)], .0165)
@@ -1021,6 +1025,17 @@ def formula(car, det, M, S):  # the tub of a single-seater
     bmesh.ops.delete(b, geom=lid, context="FACES")
     z = lambda x, y: C.under(x, y)
     shell(b, car["Monocoque"])
+    for k in ("HaloArc1", "HaloArc-1"):  # the ring over his head, thinner than it is; its post would stand in the middle of the road
+        b = bmesh.new()
+        b.from_mesh(car[k].data)
+        b.normal_update()
+        bmesh.ops.triangulate(b, faces=b.faces)
+        for v, n in [(v, v.normal.copy()) for v in b.verts]:
+            v.co -= n * .013
+        me = bpy.data.meshes.new("t")
+        b.to_mesh(me)
+        b.free()
+        det["soft"].from_mesh(me)
     rim = [Vector((x, y, z(x, y))) for x, y in edge]
     mid = Vector((0, (y0 + y1) / 2, 0))
     lip = lambda k, h: [Vector((p.x * k, mid.y + (p.y - mid.y) * k, p.z + h)) for p in rim]
@@ -1072,7 +1087,7 @@ def car(name, base=KIT, **style):
 BLADES = ((90, "blade"), (270, "blade"), (180, "blade"))
 
 # F1: a tub of carbon, a wheel that is the whole dashboard
-car("f1_car", dict(make=formula), D=0, eye=(0, -.03, .765), cowl=.60, tub=(.79, .235, -.60), floor=.355, glass=[], solid=["Monocoque"], hide=["Monocoque", "Helmet"], sleeve=(.13, .13, .14), accent=(.75, .60, .02), leather=(.05, .05, .055), soft=(.035, .035, .04), seat=(.05, .05, .055), glow=(.1, .75, 1.0),
+car("f1_car", dict(make=formula), D=0, eye=(0, -.03, .765), cowl=.60, tub=(.79, .235, -.60), floor=.355, glass=[], solid=["Monocoque"], hide=["Monocoque", "Helmet", "Halo"], sleeve=(.13, .13, .14), accent=(.75, .60, .02), leather=(.05, .05, .055), soft=(.035, .035, .04), seat=(.05, .05, .055), glow=(.1, .75, 1.0),
     tint=(.15, .8, 1.0), top=380, step=60, revs=13, cluster=dict(kind="race", h=.060, hood="none"), wheel=dict(r=.138, shape="yoke", tube=.0135, spokes=((90, "wide"), (270, "wide")), hub="plate", rim="soft", grip="leather", keys="race"), paddles="carbon", stalks=False)
 
 # SAPPHIRE: a mid-engined car of the nineties made new: dark blue suede, a drilled gate for the lever, a big rev counter
@@ -1153,13 +1168,13 @@ car("faulad", eye=(-.36, .22, 1.56), cowl=1.30, floor=.13, sleeve=(.085, .10, .0
     vents=dict(kind="jet", r=.036, z=.690, xs=(-.055, .055, -.545, .545)), seats="chair", quilt="flutes", rear="bench", plus=boxy, door=dict(pull="grab", band="band"))
 
 # NAWAB S: a quiet saloon: pale leather, open-pored wood, an upright tablet, displays instead of dials
-car("nawab", eye=(-.36, .22, 1.25), cowl=1.10, floor=.17, sleeve=(.13, .14, .17), glove=(.060, .056, .054), accent=(.50, .36, .18), leather=(.36, .33, .29), soft=(.045, .046, .055), roof_cloth=(.36, .34, .31), seat=(.42, .385, .33), seat2=(.38, .35, .30), wood=((.105, .075, .052), (.050, .034, .024)), badge="N", dash="tier", light=True, glow=(.45, .62, 1.0),
+car("nawab", bright=True, hide=HIDE + ["Chrome"], eye=(-.36, .22, 1.25), cowl=1.10, floor=.17, sleeve=(.13, .14, .17), glove=(.060, .056, .054), accent=(.50, .36, .18), leather=(.36, .33, .29), soft=(.045, .046, .055), roof_cloth=(.36, .34, .31), seat=(.42, .385, .33), seat2=(.38, .35, .30), wood=((.105, .075, .052), (.050, .034, .024)), badge="N", dash="tier", light=True, glow=(.45, .62, 1.0),
     tint=(.60, .78, 1.0), top=300, step=50, revs=7, cluster=dict(kind="arcs", h=.112, z=.732, hood="tablet", rim=None), wheel=dict(r=.180, spokes=((90, "pair"), (270, "pair"), (180, "blade")), hub="pad", rim="leather", spoke="alu", tube=.0135, keys=True), paddles="alu",
     tablet=dict(z=.705, y=-.392, w=.150, h=.185, tilt=.42), console=dict(path="high", half=.100, skin="band", edge="alu", items=[("start", .045, -.31), ("dial", -.03, -.31, .017), ("cups", 0, -.18), ("auto", 0, -.03)], rest="leather"),
     vents=dict(kind="chrome", r=.028, z=.705, xs=(-.16, .16, -.57, .57)), seats="chair", quilt="flutes", rear="bench", door=dict(pull="lever", low="leather", light=True))
 
 # BADSHAH V12: a palace: white leather and burr wood, ivory dials, a clock, stars in the roof
-car("badshah", eye=(-.36, .22, 1.36), cowl=1.18, floor=.15, sleeve=(.60, .58, .56), glove=(.15, .022, .035), accent=(.30, .02, .05), leather=(.24, .022, .040), soft=(.24, .022, .040), roof_cloth=(.055, .058, .085), seat=(.60, .56, .49), seat2=(.55, .51, .44), wood=((.26, .10, .030), (.085, .030, .010)), badge="B", dash="wave", pale=True, face=(.72, .69, .60), glow=(.85, .88, 1.0),
+car("badshah", bright=True, hide=HIDE + ["Chrome"], eye=(-.36, .22, 1.36), cowl=1.18, floor=.15, sleeve=(.60, .58, .56), glove=(.15, .022, .035), accent=(.30, .02, .05), leather=(.24, .022, .040), soft=(.24, .022, .040), roof_cloth=(.055, .058, .085), seat=(.60, .56, .49), seat2=(.55, .51, .44), wood=((.26, .10, .030), (.085, .030, .010)), badge="B", dash="wave", pale=True, face=(.72, .69, .60), glow=(.85, .88, 1.0),
     tint=(.62, .02, .04), top=320, step=40, revs=6, cluster=dict(kind="twin", h=.124, z=.722, hood="box", skin="leather", ink="gloss"), wheel=dict(r=.190, spokes=((90, "thin"), (270, "thin"), (180, "thin")), hub="round", rim="leather", spoke="alu", tube=.0115, keys=True, ink="alu"),
     stack=dict(top=.760, low=.580, w=.200, yt=-.436, yb=-.405, skin="band", edge="alu", rows=[("clock", .728), ("vents", .676), ("knobs", .632, 3, .015), ("keys", .598, 6)]),
     console=dict(path="high", half=.105, skin="band", edge="alu", items=[("start", .0, -.36), ("dial", .0, -.24, .028, "gear"), ("cups", 0, -.10), ("dial", 0, .05, .018)], rest="seat"),
@@ -1180,7 +1195,7 @@ car("toofan", cut=True, back=1.4, hide=["Body$", "Body_Cabin", "Liner", "Window"
     vents=dict(kind="hex", r=.034, z=.690), seats="chair", quilt="diamond", rear="bench", door=dict(pull="lever", band="carbon", low="seat2", light=True))
 
 # NAFEES GT: made by hand: tan leather over dark green, a wooden rim on thin drilled spokes, five chrome dials
-car("nafees", eye=(-.36, .34, 1.07), cowl=.95, sleeve=(.20, .14, .080), glove=(.24, .125, .055), accent=(.62, .45, .20), leather=(.012, .060, .040), soft=(.014, .050, .034), roof_cloth=(.30, .25, .18), seat=(.40, .22, .10), seat2=(.35, .19, .085), wood=((.24, .10, .032), (.10, .038, .012)), badge="N",
+car("nafees", bright=True, hide=HIDE + ["Chrome"], eye=(-.36, .34, 1.07), cowl=.95, sleeve=(.20, .14, .080), glove=(.24, .125, .055), accent=(.62, .45, .20), leather=(.012, .060, .040), soft=(.014, .050, .034), roof_cloth=(.30, .25, .18), seat=(.40, .22, .10), seat2=(.35, .19, .085), wood=((.24, .10, .032), (.10, .038, .012)), badge="N",
     dash="wave", tint=(1.0, .82, .50), top=400, step=50, revs=8, cluster=dict(kind="twin", h=.128, z=.712, hood="tubes"), wheel=dict(r=.182, spokes=((90, "holes"), (270, "holes"), (180, "holes")), hub="round", rim="band", spoke="alu", tube=.0120), clutch=True,
     stack=dict(top=.755, low=.585, w=.190, yt=-.438, yb=-.412, skin="band", edge="alu", rows=[("clock", .722), ("switches", .668, 5), ("knobs", .620, 3, .016)]),
     console=dict(path="high", half=.088, skin="seat", side="seat", edge="alu", items=[("start", .0, -.36), ("gate", .0, -.20, "band"), ("dial", 0, -.06, .020)], rest="seat"),
