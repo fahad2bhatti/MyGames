@@ -64,7 +64,7 @@ static func path(spec: Dictionary) -> String:
 	return DIR + str(spec.model).get_file()
 
 static func has(spec: Dictionary) -> bool:
-	return ResourceLoader.exists(path(spec))
+	return spec.style == "BIKE" or ResourceLoader.exists(path(spec))
 
 func setup(car: VehicleBody3D) -> void:
 	_car = car

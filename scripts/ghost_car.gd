@@ -191,6 +191,8 @@ func advance(now: float, delta: float) -> void:
 			_tail_glow.albedo_color.a = 1.0 if braking else 0.22
 	for l in _rev_lights:
 		l.visible = a[5] & 2
+	if front_rotor:
+		pose_bike(a[3].dot(global_basis.z), a[6], a[4], delta)
 	_roll += a[3].dot(global_basis.z) * delta
 	for w: VehicleWheel3D in _hubs:
 		var turn := Basis(Vector3.UP, a[4] if w.use_as_steering else 0.0)

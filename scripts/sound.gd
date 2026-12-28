@@ -16,7 +16,12 @@ const V10 := {file = "f1", bands = [4200.0, 6814.0, 8696.0, 11000.0], idle = 390
 const V8 := {fire = [0.0, 0.105, 0.25, 0.395, 0.5, 0.605, 0.77, 0.875], idle = 650.0, red = 6400.0, ref = 3200.0,
 	tone = [85.0, 230.0, 620.0], ring = 0.012, rough = 0.3, db = -6.0, turbo = 0.0, pops = 0.5, soft = 0.0} # big V8
 # Those with `file` are real recordings held at the engine speeds in `bands` (rpm), made by tools/make_engines.py; the others are computed at start-up.
+const FOUR := {fire = [0.0, 0.25, 0.5, 0.75], idle = 1450.0, red = 14100.0, ref = 7100.0,
+	tone = [320.0, 860.0, 1960.0], ring = 0.005, rough = 0.14, db = -7.0, turbo = 0.0, pops = 0.45, soft = 1350.0}
 const ENGINES := {
+	"NINJA H2R": FOUR, "BMW S 1000 RR": FOUR, "HAYABUSA": FOUR,
+	"PANIGALE V4": {fire = [0.0, 0.125, 0.40, 0.525], idle = 1500.0, red = 13800.0, ref = 6800.0,
+		tone = [230.0, 590.0, 1550.0], ring = 0.006, rough = 0.23, db = -7.0, turbo = 0.0, pops = 0.6, soft = 1300.0},
 	"SAPPHIRE": {file = "v10", bands = [1221.0, 3092.0, 5060.0, 7228.0], idle = 900.0, red = 6700.0, db = -1.0, turbo = 0.35, pops = 0.3, soft = 900.0}, # turbo five: one half of the V10
 	"STREET COUPE": {file = "coupe", bands = [1000.0, 2560.0, 6210.0], idle = 850.0, red = 6800.0, db = -3.5, turbo = 0.0, pops = 0.0, soft = 1200.0}, # small four: smooth and quiet
 	"JDM DRIFT": {file = "s6", bands = [757.0, 1419.0, 3370.0, 4518.0, 7734.0], idle = 850.0, red = 7900.0, db = -1.0, turbo = 0.45, pops = 0.5, soft = 1000.0}, # turbo straight six
