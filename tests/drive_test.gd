@@ -109,6 +109,7 @@ func _target_test() -> void:
 	if car.spec.drift > 0.0:
 		await _drift_test()
 	await _brake_test()
+	await _reverse_test()
 	road.queue_free()
 	car.guard = guard
 	var want: Array = TARGETS[car.spec.name]
@@ -143,6 +144,28 @@ func _brake_test() -> void:
 	car.brake_override = 0.0
 	var dist := car.global_position.z - z0
 	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, f / 60.0])
+
+func _reverse_test() -> void:
+	car.global_position.z += 20.0
+	car.linear_velocity = Vector3(0, 0, 10)
+	car.throttle_override = -1.0
+	var stopped_drive := true
+	var saw_brake := false
+	var reversed := false
+	for i in 360:
+		main._off_t = 0.0
+		main._cp_t = 60.0
+		await physics_frame
+		if car.brake > 0.0:
+			saw_brake = true
+		if car.engine_force < 0.0 and (car.brake > 0.0 or car.gear != -1 or not car._rev_on):
+			stopped_drive = false
+		if car.linear_velocity.z < -0.5:
+			reversed = car.gear == -1 and car.engine_force < 0.0
+			break
+	car.throttle_override = 0.0
+	_check("REV brakes before applying reverse power", saw_brake and stopped_drive and reversed,
+		"braked=%s synchronized=%s reversed=%s" % [saw_brake, stopped_drive, reversed])
 
 # A drift car must slide while the button is held, hold that angle instead of spinning, and straighten on release.
 func _drift_test() -> void:

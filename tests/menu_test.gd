@@ -221,6 +221,17 @@ func _run() -> void:
 	menu.open("menu")
 	menu._net_btn.pressed.emit()
 	_check(menu.page == "mp" and root.gui_get_focus_owner() == menu.net_menu.host_btn, "MULTIPLAYER opens its page")
+	var finder = menu.net_menu._finder
+	finder.found = {"TEST": ["127.0.0.1", 1, ["TEST", 1, "HOST", 1, true]]}
+	menu.net_menu._fill_list()
+	var first_button = menu.net_menu.list.get_child(-1)
+	finder.found["TEST"][1] = 2
+	menu.net_menu._fill_list()
+	_check(first_button == menu.net_menu.list.get_child(-1), "heartbeat keeps the room button")
+	finder.found["TEST"][0] = "127.0.0.2"
+	menu.net_menu._fill_list()
+	var new_button = menu.net_menu.list.get_child(-1)
+	_check(new_button.pressed.get_connections().any(func(c): return c.callable.get_bound_arguments() == ["127.0.0.2"]), "join follows the latest host address")
 	menu.net_menu.host_btn.pressed.emit()
 	var room = menu.Room.current
 	for s in range(2, 9):

@@ -136,7 +136,8 @@ func join(address: String, port := Net.PORT) -> void:
 
 func _fill_list() -> void:
 	var rooms: Dictionary = _finder.found
-	var now := str(rooms.keys(), rooms.values().map(func(f): return f[2]))
+	# The join button binds the IP. Refresh it on address changes, but ignore heartbeat times.
+	var now := str(rooms.keys(), rooms.values().map(func(f): return [f[0], f[2]]))
 	if now == _seen:
 		return
 	_seen = now

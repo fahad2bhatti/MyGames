@@ -406,19 +406,20 @@ func is_braking() -> bool:
 func _physics_process(delta: float) -> void:
 	var fv := linear_velocity.dot(global_transform.basis.z) # + forward / - backward
 	var t := throttle_override if throttle_override != 0.0 else Input.get_axis(&"ui_down", &"ui_up")
-	var braking := is_braking() or (t < 0.0 and fv > 1.5) # REV while rolling forward brakes first
+	# REV brakes until the transmission can engage R. Never drive against the brake.
+	var braking := is_braking() or (t < 0.0 and fv >= 0.5)
 	foot = Vector2(0.0 if t < 0.0 and braking else absf(t), float(braking))
 	if cruise > 0.0:
 		if braking or t < 0.0 or not engine_on or fv < cruise * 0.6: # the driver ends it, or a crash or a hill that is too steep
 			cruise = 0.0
 		elif t == 0.0:
 			t = clampf((cruise - fv) * 3.0, 0.0, 1.0)
-	if not engine_on:
+	if not engine_on or (t < 0.0 and braking):
 		t = 0.0
 	throttle = t
 	# Transmission state (not signed velocity, so a spinning car sliding backwards never reads R): R is selected by
 	# pulling reverse while stopped/rolling back, D by any throttle, N once it has come to rest.
-	if t < 0.0 and fv < 0.5:
+	if t < 0.0:
 		gear = -1
 	elif t > 0.0:
 		gear = 1
