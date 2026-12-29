@@ -36,10 +36,13 @@ var _hidden: Array[MeshInstance3D] = []
 var _lamp: StandardMaterial3D
 var _dial: ShaderMaterial
 var _text := {}            # name -> Label3D
-var _labels: Array[Label3D] = []
+var _labels: Array[GeometryInstance3D] = [] # what goes dark with the displays
 var _turn := 0.0
 var _foot := Vector2.ZERO
 var _glass := 0.0
+var _centre: ShaderMaterial
+var _road: MeshInstance3D   # the roads on the map of the centre screen, null without one
+var _road_at := Vector2.INF # where they were last looked up
 var _power := 0.0          # 0..1: the displays light up
 var _hands: Array[Node3D] = []
 var _arms: Array[Node3D] = []
@@ -442,18 +445,140 @@ func _build_dials(at: MeshInstance3D) -> void:
 static func _colour(c: Array) -> Color:
 	return Color(c[0], c[1], c[2])
 
+# The centre screen: a map of the roads round the car that turns with it, what is switched on beside it (below it on an upright screen).
+const CENTRE := """
+shader_type spatial;
+render_mode unshaded, shadows_disabled;
+uniform vec2 size;   // m
+uniform vec4 map;    // middle, half size: m from the middle of the display
+uniform vec4 info;
+uniform vec3 tint : source_color = vec3(1.0);
+uniform float power = 0.0;
+float tile(vec2 p, vec4 t, float r) { vec2 q = abs(p - t.xy) - t.zw + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+void fragment() {
+	vec2 p = (UV - 0.5) * vec2(size.x, -size.y);
+	float h = min(size.x, size.y);
+	float w = fwidth(p.y);
+	vec3 c = mix(vec3(0.010, 0.013, 0.020), vec3(0.018, 0.026, 0.042), UV.y);
+	float m = tile(p, map, h * 0.05);
+	vec2 b = abs(fract((p - map.xy) / (h * 0.17)) - 0.5);
+	c = mix(c, vec3(0.020, 0.042, 0.066) + vec3(0.010, 0.016, 0.020) * step(0.46, max(b.x, b.y)), smoothstep(w, -w, m));
+	float i = tile(p, info, h * 0.05);
+	c = mix(c, vec3(0.028, 0.036, 0.050), smoothstep(w, -w, i));
+	c += tint * 0.5 * smoothstep(w * 1.5, 0.0, abs(i));
+	// the row of keys along the bottom
+	float x = p.x / (h * 0.17);
+	float n = clamp(floor(x + 0.5), -2.0, 2.0);
+	float k = tile(p, vec4(n * h * 0.17, -size.y * 0.5 + h * 0.075, h * 0.045, h * 0.045), h * 0.014);
+	vec3 col = n < -1.5 ? vec3(0.05, 0.50, 0.16) : n < -0.5 ? vec3(0.04, 0.22, 0.70) : n < 0.5 ? vec3(0.45, 0.48, 0.55) : n < 1.5 ? vec3(0.70, 0.28, 0.03) : vec3(0.55, 0.05, 0.10);
+	c = mix(c, col, smoothstep(w, -w, k));
+	c = mix(c, vec3(0.9), smoothstep(w, -w, abs(length(p - vec2(n * h * 0.17, -size.y * 0.5 + h * 0.075)) - h * 0.018) - h * 0.005));
+	ALBEDO = mix(vec3(0.004, 0.005, 0.006), c, power);
+}
+"""
+const ROADS := """
+shader_type spatial;
+render_mode unshaded, shadows_disabled, cull_disabled;
+uniform vec4 map;
+uniform vec2 me;     // where the car is, m in the world (x, z)
+uniform vec2 ahead;  // where it points
+uniform float scale; // m on the display for a metre of road
+varying vec2 at;
+void vertex() {
+	vec2 d = VERTEX.xz - me;
+	at = vec2(dot(d, vec2(-ahead.y, ahead.x)), dot(d, ahead) - map.w * 0.35 / scale) * scale;
+	VERTEX = vec3(map.xy + at, 0.0);
+}
+void fragment() {
+	if (abs(at.x) > map.z || abs(at.y) > map.w) discard;
+	ALBEDO = COLOR.rgb;
+}
+"""
+const MAP_SEES := 260.0 # m from the lower to the upper edge
+
 func _build_centre(at: MeshInstance3D, car_name: String) -> void:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(0.014, 0.017, 0.022)
-	at.set_surface_override_material(0, m)
 	var size := at.get_aabb().size
-	size.y = minf(size.y, size.x / 1.7)
-	_text.title = _label(at, Vector2(0.0, 0.34) * size.y, 0.17 * size.y, HORIZONTAL_ALIGNMENT_CENTER, _colour(told.tint))
+	var h := minf(size.x, size.y)
+	var gap := h * 0.04
+	var foot := h * 0.15 # the row of keys
+	var room := Rect2(-size.x * 0.5 + gap, -size.y * 0.5 + foot, size.x - gap * 2.0, size.y - foot - gap)
+	var upright := size.x < size.y * 1.25
+	var share := 0.55
+	var map := Rect2(room.position + (Vector2(0, room.size.y * (1.0 - share)) if upright else Vector2.ZERO), room.size * (Vector2(1.0, share) if upright else Vector2(share, 1.0)))
+	var info := Rect2(room.position + (Vector2.ZERO if upright else Vector2(room.size.x * share + gap, 0)), room.size * (Vector2(1.0, 1.0 - share) if upright else Vector2(1.0 - share, 1.0)) - (Vector2(0, gap) if upright else Vector2(gap, 0)))
+	var four := func(q: Rect2) -> Vector4: return Vector4(q.get_center().x, q.get_center().y, q.size.x * 0.5, q.size.y * 0.5)
+	_centre = _shader(CENTRE)
+	_centre.set_shader_parameter("size", Vector2(size.x, size.y))
+	_centre.set_shader_parameter("map", four.call(map))
+	_centre.set_shader_parameter("info", four.call(info))
+	_centre.set_shader_parameter("tint", _colour(told.tint))
+	at.set_surface_override_material(0, _centre)
+	_road = MeshInstance3D.new()
+	_road.material_override = _shader(ROADS)
+	(_road.material_override as ShaderMaterial).set_shader_parameter("map", four.call(map))
+	(_road.material_override as ShaderMaterial).set_shader_parameter("scale", map.size.y / MAP_SEES)
+	_road.custom_aabb = at.get_aabb().grow(0.01) # its points are metres of the world until they are drawn
+	_on_screen(at, _road, 0.0008)
+	var arrow := MeshInstance3D.new()
+	var tri := ImmediateMesh.new()
+	tri.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var q := map.get_center() - Vector2(0, map.size.y * 0.175)
+	for p: Vector2 in [Vector2(0, 1), Vector2(0.72, -0.8), Vector2(0, -0.4), Vector2(0, 1), Vector2(0, -0.4), Vector2(-0.72, -0.8)]:
+		tri.surface_add_vertex(Vector3(q.x + p.x * h * 0.055, q.y + p.y * h * 0.055, 0.0))
+	tri.surface_end()
+	arrow.mesh = tri
+	var blue := StandardMaterial3D.new()
+	blue.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	blue.albedo_color = Color(0.25, 0.85, 1.0)
+	arrow.material_override = blue
+	_on_screen(at, arrow, 0.0016)
+	var big := minf(info.size.y * 0.15, info.size.x * 0.13)
+	var line := minf(info.size.y * 0.125, info.size.x * 0.105)
+	var mid := info.get_center()
+	_text.title = _label(at, Vector2(mid.x, info.end.y - big * 1.1), big, HORIZONTAL_ALIGNMENT_CENTER, _colour(told.tint).lerp(Color.WHITE, 0.3))
 	_text.title.text = car_name
-	_text.keys = _label(at, Vector2(-size.x * 0.43, -0.12 * size.y), 0.15 * size.y, HORIZONTAL_ALIGNMENT_LEFT, Color(0.6, 0.65, 0.7))
+	_text.keys = _label(at, Vector2(info.position.x + gap, mid.y - big * 0.8), line, HORIZONTAL_ALIGNMENT_LEFT, Color(0.6, 0.65, 0.7))
 	_text.keys.text = "ENGINE\nCRUISE\nWINDOWS"
-	_text.values = _label(at, Vector2(size.x * 0.43, -0.12 * size.y), 0.15 * size.y, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text.values = _label(at, Vector2(info.end.x - gap, mid.y - big * 0.8), line, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text.clock = _label(at, Vector2(map.position.x + gap, map.end.y - h * 0.09), h * 0.11, HORIZONTAL_ALIGNMENT_LEFT)
+
+func _on_screen(at: MeshInstance3D, what: MeshInstance3D, lift: float) -> void:
+	what.position.z = lift
+	what.layers = LAYER
+	what.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	at.add_child(what)
+	_labels.append(what)
+
+static func _shader(code: String) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = code
+	return m
+
+func wants_roads() -> bool: # the car has come so far that the map needs new ones
+	return _road != null and _road_at.distance_squared_to(_here()) > 90.0 * 90.0
+
+func _here() -> Vector2:
+	return Vector2(_car.global_position.x, _car.global_position.z)
+
+func set_roads(main_road: PackedVector2Array, others: PackedVector2Array) -> void: # pairs of points, m in the world (x, z)
+	_road_at = _here()
+	var mesh := ImmediateMesh.new()
+	_road.mesh = mesh
+	if main_road.is_empty() and others.is_empty():
+		return
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for lot: Array in [[others, Color(0.20, 0.25, 0.32), 5.0], [main_road, Color(0.95, 0.62, 0.16), 6.5]]:
+		mesh.surface_set_color(lot[1])
+		var l: PackedVector2Array = lot[0]
+		for i in range(0, l.size() - 1, 2):
+			var along := (l[i + 1] - l[i]).normalized() * float(lot[2])
+			var side := along.orthogonal()
+			var a := l[i] - along * 0.5
+			var b := l[i + 1] + along * 0.5
+			for p: Vector2 in [a - side, b - side, b + side, a - side, b + side, a + side]:
+				mesh.surface_add_vertex(Vector3(p.x, 0.0, p.y))
+	mesh.surface_end()
 
 func _label(on: Node3D, at: Vector2, height: float, align: HorizontalAlignment, col := Color(0.92, 0.95, 1.0)) -> Label3D:
 	var l := Label3D.new()
@@ -502,6 +627,12 @@ func update(delta: float, rpm: float, gear: String, kmh: float, starting: bool, 
 	_write("values", "%s\n%s\n%s" % ["STARTING" if starting else "ON" if _car.engine_on else "OFF", "%d km/h" % roundi(_car.cruise * 3.6) if _car.cruise > 0.0 else "OFF", "DOWN" if windows_down else "UP"])
 	for l in _labels:
 		l.visible = _power > 0.5
+	if _road:
+		_centre.set_shader_parameter("power", _power)
+		var m := _road.material_override as ShaderMaterial
+		m.set_shader_parameter("me", _here())
+		m.set_shader_parameter("ahead", Vector2(_car.global_basis.z.x, _car.global_basis.z.z).normalized())
+		_text.clock.text = Time.get_time_string_from_system().left(5)
 
 func _write(what: String, words: String) -> void: # not every dashboard shows everything
 	if _text.has(what):
