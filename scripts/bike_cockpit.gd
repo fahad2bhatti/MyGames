@@ -5,11 +5,12 @@ const MIRROR := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 uniform sampler2D view_tex : source_color, filter_linear;
+uniform vec4 glass = vec4(.43, 1.149, .19, .088); // of one mirror: how far out, how high, width, height
 varying vec3 local;
 void vertex(){ local = VERTEX; }
 void fragment(){
 	float side = sign(local.x);
-	vec2 q = vec2((local.x - side*.43)/.19, (1.149-local.y)/.088);
+	vec2 q = vec2((local.x - side*glass.x)/glass.z, (glass.y-local.y)/glass.w);
 	vec2 sample_at = vec2(.5 + side*.227 + q.x*.49, .50 + q.y*.86);
 	ALBEDO = texture(view_tex,sample_at).rgb * vec3(.83,.91,1.);
 }
@@ -101,6 +102,12 @@ func setup(car: VehicleBody3D) -> void:
 	for i in _shell.mesh.get_surface_count():
 		if _shell.get_active_material(i).resource_name.begins_with("Iridium"):
 			_mirror_surface = i
+			var box := AABB()
+			for v: Vector3 in _shell.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]:
+				if v.x > 0.0:
+					box = AABB(v, Vector3.ZERO) if box.position.x == 0.0 else box.expand(v)
+			var mid := box.get_center()
+			_mirror_material.set_shader_parameter("glass", Vector4(mid.x, mid.y, box.size.x, box.size.y))
 			break
 	show_inside(true)
 
