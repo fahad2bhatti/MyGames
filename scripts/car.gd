@@ -82,14 +82,14 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	steer = 0.45,          # rad, full lock when slow
 	brake = 64.5,          # per wheel: 1.4 g, 100-0 km/h in about 27 m
 	ride = 0.04,           # m the body sits above its modelled height, so dips in the road never cut into it
-	eye = Vector2(0.95, -0.3), # m: height of the bonnet camera, and how far ahead of the middle
+	eye = Vector2(0.95, 0.8), # m: height of the bonnet camera, and how far ahead of the middle: over the windscreen, not behind it
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
 const F1 := {model = "res://assets/f1_car.glb", style = "F1", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
-const BIKE := {style = "BIKE", wheel_f = 0.304, wheel_r = 0.324, ride = 0.0,
+const BIKE := {style = "BIKE", wheel_f = 0.304, wheel_r = 0.324, ride = 0.016,
 	hull = Vector3(0.32, 0.23, 1.06), cab = Vector4(0.19, 1.49, -0.2, 0.34),
-	eye = Vector2(1.38, 0.45), spring = 85.0, roll = 0.0, steer = 0.39,
-	grip_front = 2.15, grip_rear = 2.45, gravel_grip = 0.6, downforce = 0.46, metal = 0.42}
+	eye = Vector2(1.38, 0.45), spring = 105.0, roll = 0.0, steer = 0.39,
+	grip_front = 2.65, grip_rear = 3.02, gravel_grip = 0.49, grass_grip = 0.45, downforce = 1.1, metal = 0.42} # turns like the fast cars: with 2.15 and 0.46 it needed twice their room at 200 km/h
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
@@ -103,7 +103,7 @@ const CARS := [
 	{}, # RETRO GT
 	{name = "SHAHEEN V12", style = "HYPERCAR", model = "res://assets/shaheen.glb", wheel_f = 0.345, wheel_r = 0.36, # wedge hypercar: 400 km/h, the fastest of all. The stiff spring holds the downforce of that speed
 		mass = 1500.0, force = 9800.0, top_kmh = 437.0, grip_front = 2.68, grip_rear = 2.82, gravel_grip = 0.5, grass_grip = 0.4, downforce = 5.5, spring = 120.0, brake = 77.0},
-	{name = "SULTAN W16", style = "HYPERCAR", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
+	{name = "SULTAN W16", style = "HYPERCAR", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, eye = Vector2(1.1, 0.85), # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
 		mass = 1950.0, force = 12600.0, top_kmh = 320.0, grip_front = 2.35, grip_rear = 2.5, gravel_grip = 0.5, grass_grip = 0.4, downforce = 8.0, brake = 96.5},
 	{name = "SEHRA 4X4", style = "OFF-ROAD", model = "res://assets/sehra.glb", wheel_f = 0.43, wheel_r = 0.43, eye = Vector2(1.42, 0.95), # expedition wagon: heavy, slow to turn on asphalt, but sand hardly bothers it
 		mass = 2000.0, force = 7600.0, top_kmh = 190.0, ride = 0.03, grip_front = 1.7, grip_rear = 1.85, gravel_grip = 0.85, grass_grip = 0.92, downforce = 2.0, spring = 32.0, rest = 0.25, travel = 0.24, roll = 1.4,
@@ -112,7 +112,7 @@ const CARS := [
 		mass = 950.0, force = 4900.0, top_kmh = 205.0, ride = 0.03, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.78, grass_grip = 0.92, downforce = 2.5, spring = 28.0, rest = 0.28, travel = 0.26, roll = 1.2,
 		hull = Vector3(1.0, 0.33, 2.3), cab = Vector4(0.5, 1.6, -0.6, 0.25), brake = 34.0},
 	# The cars of models/luxury_cars.py: SARDAR 205 ... BAAZ R 345 km/h, SHIKRA 330 in the garage (drag holds a car under its top_kmh).
-	{name = "SARDAR V8", style = "SUV", model = "res://assets/sardar.glb", wheel_f = 0.42, wheel_r = 0.42, eye = Vector2(1.42, 0.7), # big comfortable 4x4: soft, leans, fine off the road
+	{name = "SARDAR V8", style = "SUV", model = "res://assets/sardar.glb", wheel_f = 0.42, wheel_r = 0.42, eye = Vector2(1.5, 1.0), # big comfortable 4x4: soft, leans, fine off the road
 		mass = 2500.0, force = 9200.0, top_kmh = 222.0, ride = 0.03, grip_front = 1.75, grip_rear = 1.92, gravel_grip = 0.8, grass_grip = 0.8, downforce = 2.5, spring = 35.0, rest = 0.2, travel = 0.2, roll = 1.3,
 		awd = true, cab = Vector4(0.8, 1.9, -2.1, 0.55), brake = 108.0},
 	{name = "FAULAD 4X4", style = "SUV", model = "res://assets/faulad.glb", wheel_f = 0.42, wheel_r = 0.42, eye = Vector2(1.42, 0.95), # square off-roader: quicker than SARDAR, the best of the two on gravel
@@ -120,7 +120,7 @@ const CARS := [
 		awd = true, cab = Vector4(0.8, 1.93, -2.0, 0.75), brake = 104.0},
 	{name = "NAWAB S", style = "LUXURY", model = "res://assets/nawab.glb", wheel_f = 0.385, wheel_r = 0.385, eye = Vector2(1.2, 0.75), # long limousine: calm and smooth
 		mass = 2300.0, force = 10000.0, top_kmh = 272.0, grip_front = 2.15, grip_rear = 2.35, gravel_grip = 0.55, grass_grip = 0.45, downforce = 3.5, spring = 45.0, roll = 1.15, brake = 110.0},
-	{name = "BADSHAH V12", style = "LUXURY", model = "res://assets/badshah.glb", wheel_f = 0.40, wheel_r = 0.40, eye = Vector2(1.28, 0.75), # the heaviest and the softest
+	{name = "BADSHAH V12", style = "LUXURY", model = "res://assets/badshah.glb", wheel_f = 0.40, wheel_r = 0.40, eye = Vector2(1.34, 0.9), # the heaviest and the softest
 		mass = 2500.0, force = 10600.0, top_kmh = 284.0, grip_front = 2.1, grip_rear = 2.3, gravel_grip = 0.55, grass_grip = 0.45, downforce = 3.5, spring = 45.0, roll = 1.2, brake = 118.0},
 	{name = "SHAHANSHAH GT", style = "GT", model = "res://assets/shahanshah.glb", wheel_f = 0.37, wheel_r = 0.38, eye = Vector2(1.14, 0.35), # long-bonnet grand tourer
 		mass = 1900.0, force = 10400.0, top_kmh = 307.0, grip_front = 2.45, grip_rear = 2.65, gravel_grip = 0.5, grass_grip = 0.42, downforce = 5.0, spring = 60.0, brake = 93.0},
@@ -130,11 +130,11 @@ const CARS := [
 		mass = 1650.0, force = 10400.0, top_kmh = 344.0, grip_front = 2.62, grip_rear = 2.8, gravel_grip = 0.5, grass_grip = 0.4, downforce = 6.0, spring = 85.0, brake = 84.0},
 	{name = "BAAZ R", style = "HYPERCAR", model = "res://assets/baaz.glb", wheel_f = 0.352, wheel_r = 0.372, eye = Vector2(0.95, 0.5), # light track car: the quickest off the line
 		mass = 1300.0, force = 8800.0, top_kmh = 371.0, grip_front = 2.66, grip_rear = 2.82, gravel_grip = 0.45, grass_grip = 0.38, downforce = 5.5, spring = 105.0, brake = 68.0},
-	{name = "SHIKRA F6", style = "SPORT", model = "res://assets/shikra.glb", wheel_f = 0.345, wheel_r = 0.365, eye = Vector2(1.06, 0.55), metal = 0.4, # rear-engined sports car on a short wheelbase: strong grip at the back, quick off the line
+	{name = "SHIKRA F6", style = "SPORT", model = "res://assets/shikra.glb", wheel_f = 0.345, wheel_r = 0.365, eye = Vector2(1.04, 0.8), metal = 0.4, # rear-engined sports car on a short wheelbase: strong grip at the back, quick off the line
 		mass = 1480.0, force = 9500.0, top_kmh = 355.0, grip_front = 2.62, grip_rear = 2.82, gravel_grip = 0.52, grass_grip = 0.42, downforce = 6.0, spring = 90.0, brake = 76.0},
 	{name = "NINJA H2R", style = "BIKE", model = "res://assets/bike_h2r.glb", mass = 305.0, force = 2030.0, top_kmh = 392.0, brake = 15.5},
 	{name = "BMW S 1000 RR", style = "BIKE", model = "res://assets/bike_s1000rr.glb", mass = 285.0, force = 1740.0, top_kmh = 331.0, brake = 14.2},
-	{name = "PANIGALE V4", style = "BIKE", model = "res://assets/bike_panigale.glb", mass = 280.0, force = 1770.0, top_kmh = 346.0, brake = 14.5, grip_front = 2.25},
+	{name = "PANIGALE V4", style = "BIKE", model = "res://assets/bike_panigale.glb", mass = 280.0, force = 1770.0, top_kmh = 346.0, brake = 14.5, grip_front = 2.77},
 	{name = "HAYABUSA", style = "BIKE", model = "res://assets/bike_hayabusa.glb", mass = 340.0, force = 1950.0, top_kmh = 320.0, brake = 16.8},
 ]
 const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR", "BIKE"] # garage order, slowest kind first
@@ -427,11 +427,16 @@ func _find_wheels(n: Node, out: Array[Node3D]) -> void:
 func is_braking() -> bool:
 	return brake_override > 0.0 or Input.is_key_pressed(KEY_SPACE)
 
+# Downforce squeezes the springs (15 cm at 290 km/h: the tail went through the road). Only the drawn body is raised by
+# as much; longer springs would change how the car drives. 1.45: measured.
+func _lift(v2: float) -> float:
+	return spec.ride + minf(1.45 * spec.downforce * v2 / (4.0 * spec.spring * spec.mass), 0.25)
+
 # Both local and remote bikes bank about the contact line, independent of the collision hull.
 func pose_bike(speed: float, yaw: float, steer: float, delta: float) -> void:
 	var bank := clampf(-atan(speed * yaw / 9.8), -0.78, 0.78)
 	body.rotation.z = lerpf(body.rotation.z, bank, 1.0 - exp(-7.0 * delta))
-	body.position.y = -0.066 * (1.0 - cos(body.rotation.z))
+	body.position.y = _lift(speed * speed) + 0.125 * (1.0 - cos(body.rotation.z)) # in a lean it stands on the shoulder of its round tyres
 	_spin += speed * delta
 	front_rotor.basis = Basis(Vector3.UP, steer) * Basis(Vector3.RIGHT, _spin / spec.wheel_f)
 	rear_rotor.basis = Basis(Vector3.RIGHT, _spin / spec.wheel_r)
@@ -487,9 +492,7 @@ func _physics_process(delta: float) -> void:
 	var fast := clampf((140.0 - fv * 3.6) / 30.0, 0.0, 1.0) # fades out from 110 km/h, none at 140: a slide there leaves the road
 	_loose = move_toward(_loose, fast * clampf(1.0 - slide / spec.drift, 0.0, 1.0) if spec.drift > 0.0 and absf(_held) > DRIFT_HOLD else 0.0, delta * 5.0)
 	_grip = 0.0
-	# Downforce squeezes the springs (15 cm at 290 km/h: the tail went through the road). Only the drawn body is raised by
-	# as much; longer springs would change how the car drives. 1.45: measured.
-	body.position.y = spec.ride + minf(1.45 * spec.downforce * linear_velocity.length_squared() / (4.0 * spec.spring * mass), 0.25)
+	body.position.y = _lift(linear_velocity.length_squared())
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
 			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)

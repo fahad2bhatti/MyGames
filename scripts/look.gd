@@ -39,6 +39,28 @@ static func label(text: String, size: float, color: Color, k: float) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
+# JUNOON ROAD over the middle line of a road.
+static func logo(size: float, k: float) -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", roundi(2 * k))
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", roundi(size * 0.28 * k))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(label("JUNOON", size, TEXT, k))
+	row.add_child(label("ROAD", size, YELLOW, k))
+	col.add_child(row)
+	var lane := Control.new()
+	lane.custom_minimum_size.y = roundi(size * 0.09 * k)
+	lane.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lane.draw.connect(func():
+		var h := lane.size.y
+		for i in 7:
+			var x := h * 9.0 * i
+			lane.draw_colored_polygon(PackedVector2Array([Vector2(x + h, 0), Vector2(x + h * 6.0, 0), Vector2(x + h * 5.0, h), Vector2(x, h)]), YELLOW if i < 5 else Color(YELLOW, 0.75 - 0.3 * (i - 4))))
+	col.add_child(lane)
+	return col
+
 static func button(text: String, size: float, solid: bool, k: float) -> Button:
 	var b := Button.new()
 	b.text = text

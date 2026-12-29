@@ -1,6 +1,7 @@
 # Zuki Motors showroom.  blender -b --factory-startup -P models/garage.py [-- quick]
 # One mesh with its light baked into one 2048 texture. The car stands at the origin on the round plate, nose to -Y (Godot +Z).
 # The front (-Y) is open: the camera moves there. "-- quick" bakes few samples, for a look.
+# Two nodes come out: Garage, and Floor, which menu.gd draws half clear over a mirrored copy of everything: a polished floor.
 import math
 import os
 import sys
@@ -27,13 +28,13 @@ def mat(name, color, emit=0.0, rough=0.8):
     return m
 
 
-FLOOR, PLATE = mat("floor", (0.075, 0.079, 0.09)), mat("plate", (0.10, 0.105, 0.115))
+FLOOR, PLATE = mat("floor", (0.055, 0.058, 0.068)), mat("plate", (0.08, 0.084, 0.094))
 WALL, DARK, STEEL = mat("wall", (0.075, 0.08, 0.095)), mat("dark", (0.012, 0.013, 0.016)), mat("steel", (0.2, 0.21, 0.23))
-SHUTTER = mat("shutter", (0.13, 0.14, 0.16))
+SHUTTER, PAINTED = mat("shutter", (0.13, 0.14, 0.16)), mat("painted", (0.4, 0.4, 0.4))
 YELLOW, WHITE = mat("yellow", (0.85, 0.47, 0.03)), mat("white", (0.62, 0.63, 0.65))
 RED, TEAL, GREEN, PINK = mat("red", (0.5, 0.03, 0.02)), mat("teal", (0.01, 0.28, 0.32)), mat("green", (0.04, 0.24, 0.06)), mat("pink", (0.55, 0.05, 0.18))
 WOOD, RUBBER = mat("wood", (0.2, 0.09, 0.03)), mat("rubber", (0.012, 0.012, 0.013))
-LAMP, GLOW, SIGN = mat("lamp", (0.86, 0.93, 1.0), 15.0), mat("glow", (1.0, 0.62, 0.16), 5.0), mat("sign", (1.0, 0.66, 0.2), 4.0)
+LAMP, GLOW, STRIP = mat("lamp", (0.86, 0.93, 1.0), 15.0), mat("glow", (1.0, 0.62, 0.16), 5.0), mat("strip", (0.62, 0.8, 1.0), 7.0)
 
 
 def link(name, me, m, pos, solid):
@@ -97,12 +98,25 @@ def text(body, pos, size, m, rot=(90, 0, 0), deep=0.0):
 # ---- room ----
 mid = (BACK + FRONT) / 2
 deep = BACK - FRONT
-box("Floor", (0, mid, -0.05), (2 * W, deep, 0.1), FLOOR, solid=False)
+# the floor leaves out the round plate: two layers of a half clear floor would hide what it mirrors
+v, f = [], []
+turns = sorted([2 * PI * i / 72 for i in range(72)] + [math.atan2(y, x) % (2 * PI) for x in (-W, W) for y in (BACK, FRONT)])
+for a in turns:
+    c, s = math.cos(a), math.sin(a)
+    far = min((W if c > 0 else -W) / c if abs(c) > 1e-6 else 99, (BACK if s > 0 else FRONT) / s if abs(s) > 1e-6 else 99)
+    v += [(3.06 * c, 3.06 * s, 0), (far * c, far * s, 0)]
+for i in range(len(turns)):
+    k = (i + 1) % len(turns)
+    f.append((2 * i, 2 * i + 1, 2 * k + 1, 2 * k))
+me = bpy.data.meshes.new("Floor")
+me.from_pydata(v, [], f)
+link("Floor", me, FLOOR, (0, 0, 0), False)
 box("Wall_Back", (0, BACK + 0.05, H / 2), (2 * W, 0.1, H), WALL)
 for s in (-1, 1):
     box("Wall_Side", (s * (W + 0.05), mid, H / 2), (0.1, deep, H), WALL)
-    for y in (BACK - 0.2, 1.6, -2.0, -5.6):  # columns
+    for y in (BACK - 0.2, 1.6, -2.0, -5.6):  # columns, each with a line of light
         box("Column", (s * (W - 0.12), y, H / 2), (0.24, 0.34, H), DARK)
+        box("Column_Light", (s * (W - 0.25), y, 2.2), (0.02, 0.05, 3.4), STRIP)
     box("Kerb", (s * (W - 0.04), mid, 0.12), (0.08, deep, 0.24), DARK)
 box("Ceiling", (0, mid, H + 0.05), (2 * W, deep, 0.1), DARK, solid=False)
 for y in (3.4, 0.6, -2.2, -5.0):
@@ -110,7 +124,8 @@ for y in (3.4, 0.6, -2.2, -5.0):
 
 # the road runs through the shop: two solid edges and a dashed yellow middle, out of the shutter towards the camera
 for s in (-1, 1):
-    box("Edge_Line", (s * 2.75, mid, 0.002), (0.1, deep, 0.004), WHITE, solid=False)
+    for y0, y1 in ((BACK, 1.4), (-1.4, FRONT)):  # not under the plate
+        box("Edge_Line", (s * 2.75, (y0 + y1) / 2, 0.002), (0.1, y0 - y1, 0.004), WHITE, solid=False)
 for k in range(9):
     y = BACK - 0.9 - k * 1.8
     if abs(y) > 3.0:
@@ -130,8 +145,9 @@ for s in (-1, 1):
     for k in range(7):  # hazard stripes on the posts
         z = 0.22 + k * 0.4
         flat("Hazard", [(s * 2.6 - 0.1, z), (s * 2.6 + 0.1, z + 0.14), (s * 2.6 + 0.1, z + 0.3), (s * 2.6 - 0.1, z + 0.16)], BACK - 0.1, YELLOW)
-text("ZUKI MOTORS", (0, BACK - 0.12, 3.42), 0.62, SIGN, deep=0.03)
-box("Sign_Line", (0, BACK - 0.06, 3.0), (5.5, 0.05, 0.035), GLOW)
+text("ZUKI MOTORS", (0, BACK - 0.2, 1.72), 0.5, PAINTED)  # painted on the shutter, as shops do it: higher up it ran behind the pages' titles
+box("Shutter_Line", (0, BACK - 0.19, 1.36), (3.4, 0.01, 0.04), PAINTED)
+box("Lintel_Light", (0, BACK - 0.06, 3.0), (5.5, 0.05, 0.045), GLOW)
 
 
 def flower(x, z, r, petals, core, leaf):
@@ -217,6 +233,8 @@ for x in (-3.4, -1.15, 1.15, 3.4):
     for y0, y1 in ((3.3, 0.7), (0.5, -2.1), (-2.3, -4.9)):
         box("Tube_Case", (x, (y0 + y1) / 2, H - 0.33), (0.2, y0 - y1, 0.06), DARK, solid=False)
         box("Tube", (x, (y0 + y1) / 2, H - 0.37), (0.1, y0 - y1 - 0.1, 0.03), LAMP, solid=False)
+ring("Halo", 2.25, 2.42, H - 0.62, LAMP)  # over the car: the polished floor shows it
+ring("Halo_Case", 2.2, 2.47, H - 0.58, DARK)
 for s in (-1, 1):
     box("Wall_Strip", (s * (W - 0.03), -2.0, 2.35), (0.03, 6.8, 0.045), GLOW)
 
@@ -241,7 +259,7 @@ for x, y, z, e, c in [(0, -6.5, 3.6, 230, (1, 0.96, 0.9)), (-5.6, 2.6, 3.7, 150,
         o.rotation_euler = (math.radians(52), 0, 0)
     scene.collection.objects.link(o)
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 12 if QUICK else 64
+scene.cycles.samples = 12 if QUICK else 40  # 6 minutes without a graphics card
 prefs = bpy.context.preferences.addons["cycles"].preferences
 for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI"):
     try:
@@ -290,6 +308,19 @@ for p in room.data.polygons:
 tris = sum(len(p.vertices) - 2 for p in room.data.polygons)
 print("REPORT tris", tris)
 assert tris < 60000
+# what lies on the ground and looks up becomes the node Floor
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="DESELECT")
+bpy.ops.object.mode_set(mode="OBJECT")
+for p in room.data.polygons:
+    p.select = p.normal.z > 0.5 and all((room.matrix_world @ room.data.vertices[i].co).z < 0.012 for i in p.vertices)
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.separate(type="SELECTED")
+bpy.ops.object.mode_set(mode="OBJECT")
+floor = next(o for o in bpy.context.selected_objects if o != room)
+floor.name = "Floor"
+print("REPORT floor", len(floor.data.polygons), "faces, room", len(room.data.polygons))
 bpy.ops.object.select_all(action="DESELECT")
 room.select_set(True)
+floor.select_set(True)
 bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "..", "assets", "garage.glb"), export_format="GLB", use_selection=True)

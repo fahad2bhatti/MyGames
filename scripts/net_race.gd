@@ -58,7 +58,7 @@ func setup(m: Node) -> void:
 	_room.loaded()
 
 func _physics_process(delta: float) -> void:
-	if since_go() > 0 and not _done and not _main.free_cam:
+	if since_go() > 0 and not _done:
 		_mend(delta)
 	super(delta)
 
@@ -126,7 +126,7 @@ func since_go() -> int: # ms, negative during the countdown
 
 func tick() -> void: # from main._race_update
 	var ms := since_go()
-	_main.car.frozen = _main.free_cam or ms < 0
+	_main.car.frozen = ms < 0
 	for s in ghosts:
 		if not _room.players.has(s) or _room.players[s].gone:
 			ghosts[s].visible = false

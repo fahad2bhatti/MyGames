@@ -5,6 +5,16 @@ extends CanvasLayer
 const MAIN := "res://scenes/main.tscn"
 const Look := preload("res://scripts/look.gd")
 const Gfx := preload("res://scripts/gfx.gd")
+const WET := "
+shader_type canvas_item;
+const float GROUND = 0.838; // where the car's lowest edge is in the pictures of make_logo.py
+void fragment() { // below the car: the same picture upside down, fading out
+	float deep = (UV.y - GROUND) / (1.0 - GROUND);
+	if (deep > 0.0) {
+		vec4 c = texture(TEXTURE, vec2(UV.x + sin(UV.y * 420.0) * 0.0015, GROUND - deep * 0.42)); // pressed flat, so the headlights get in
+		COLOR = vec4(c.rgb, c.a * 0.5 * (1.0 - deep));
+	}
+}"
 
 var credit: Control
 var car: Control
@@ -12,6 +22,7 @@ var lights: TextureRect
 var body: TextureRect
 var glow: TextureRect
 var tap: Label
+var title: Control
 var open := false # a tap starts the game
 var _all := Control.new()
 var _show: Tween
@@ -54,12 +65,25 @@ func _build() -> void:
 	glow = _picture(_red())
 	body = _picture(load("res://assets/logo/intro_car.png"))
 	lights = _picture(load("res://assets/logo/intro_lights.png"))
+	var wet := ShaderMaterial.new()
+	wet.shader = Shader.new()
+	wet.shader.code = WET
+	for c: TextureRect in [body, lights]: # under the name, over the words
+		c.material = wet
+		c.anchor_top = 0.17
+		c.anchor_bottom = 0.97
+	title = CenterContainer.new()
+	_all.add_child(title)
+	title.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	title.offset_top = 22.0 * k + Look.insets()[1]
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_child(Look.logo(44, k))
 	tap = Look.label("TAP TO START", 22, Look.TEXT, k)
 	_full(tap, _all)
 	tap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tap.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	tap.offset_bottom = -30.0 * k - Look.insets()[3]
-	for c: Control in [credit, glow, body, lights, tap]:
+	for c: Control in [credit, glow, body, lights, title, tap]:
 		c.modulate.a = 0.0
 
 func _full(c: Control, to: Node) -> void:
@@ -107,6 +131,7 @@ func _play() -> void:
 	_show.tween_property(lights, "modulate:a", 1.0, 1.1).set_delay(0.3)
 	_show.tween_property(glow, "modulate:a", 1.0, 2.8).set_delay(1.1)
 	_show.tween_property(body, "modulate:a", 1.0, 2.6).set_delay(1.1)
+	_show.tween_property(title, "modulate:a", 1.0, 1.2).set_delay(2.2)
 	_show.tween_property(car, "scale", Vector2.ONE, 3.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	await _show.finished
 	_show = create_tween().set_loops().set_trans(Tween.TRANS_SINE)
@@ -124,4 +149,5 @@ func _input(event: InputEvent) -> void: # nothing gets through to the menu below
 	get_viewport().set_input_as_handled()
 	if open and event.is_pressed() and (event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey or event is InputEventJoypadButton):
 		open = false
+		get_tree().current_scene.menu.lights_on()
 		_fade(_all, 0.0, 0.7).finished.connect(queue_free)
