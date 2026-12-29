@@ -967,6 +967,12 @@ def desert4x4(det, M, C, S):
     pod(det, (0, -.455, .812), (-.4, 1, .2), .030, "TILT", at_angle=0)
 
 
+def arc(det, M, C, S):  # the bright C between the seats: off the dash, down the stack, along the console and up behind
+    path = [(-.470, .766), (-.445, .748), (-.425, .700), (-.405, .620), (-.360, .575), (-.20, .562), (.05, .560), (.28, .575), (.42, .66), (.50, .80), (.52, .93), (.50, 1.02)]
+    for x in (-.088, .088):
+        rod(det["alu"], [(x, y, z) for y, z in path], .008)
+
+
 def boxy(det, M, C, S):
     grab(det, C, .20, .52, .742, "gloss")
 
@@ -1132,12 +1138,12 @@ car("retro_gt", old("", roof=("Roof", "Body_Sails"), more=("Trim",)), eye=(-.36,
     console=dict(path="mid", half=.085, skin="soft", items=[("start", 0, -.34), ("ball", 0, -.15, "gloss"), ("brake", 0, .18)]),
     vents=dict(kind="slats", r=.028, z=.680), seats="chair", quilt="flutes", door=dict(pull="crank", band="seat", rest=True))
 
-# SULTAN W16: a grand tourer with an engine twice the usual size: cognac leather, a polished spine, one great speedometer
-car("sultan", scoops=True, hide=["Body_Cabin", "Body_Details", "Liner", "Window", "Interior", "Trim"], eye=(-.36, .22, 1.00), cowl=.86, sleeve=(.09, .09, .10), glove=(.17, .085, .040), accent=(.70, .55, .38), leather=(.30, .135, .055), soft=(.045, .042, .045), roof_cloth=(.16, .13, .11), seat=(.34, .155, .062), seat2=(.30, .135, .055), band=((.62, .63, .66), .28, .9), badge="W16",
-    dash="wave", tint=(1.0, .80, .50), top=480, step=60, revs=7, cluster=dict(kind="speedo", h=.128, z=.722, hood="arch", skin="leather"), wheel=dict(r=.172, shape="flat", spokes=((90, "wide"), (270, "wide"), (180, "pair")), hub="round", spoke="alu", keys=True), paddles="alu",
-    stack=dict(top=.765, low=.575, w=.135, yt=-.436, yb=-.400, skin="band", edge="gloss", rows=[("clock", .735), ("knobs", .680, 1, .024), ("knobs", .625, 1, .024)]),
-    console=dict(path="high", half=.088, skin="band", edge="gloss", items=[("start", .0, -.330), ("stub", .0, -.200), ("dial", .0, -.06, .022)], rest="leather"),
-    vents=dict(kind="bullseye", r=.034, z=.705), seats="chair", quilt="flutes", door=dict(pull="lever", band="band"))
+# SULTAN W16: a grand tourer with an engine twice the usual size: two blues of leather, a bright arc between the seats, four knobs one over the other, one great speedometer
+car("sultan", hide=["Body_Cabin", "Body_Details", "Liner", "Window", "Interior", "Trim", "SecondTone"], eye=(-.36, .22, 1.00), cowl=.86, sleeve=(.09, .09, .10), glove=(.02, .045, .12), accent=(.62, .66, .72), leather=(.012, .055, .20), soft=(.012, .016, .030), roof_cloth=(.02, .028, .055), seat=(.015, .085, .30), seat2=(.006, .014, .050), band=((.62, .63, .66), .28, .9), badge="W16",
+    dash="wave", tint=(.55, .75, 1.0), top=480, step=60, revs=7, cluster=dict(kind="speedo", h=.128, z=.722, hood="arch", skin="leather"), wheel=dict(r=.172, shape="flat", spokes=((90, "wide"), (270, "wide"), (180, "pair")), hub="round", spoke="alu", keys=True), paddles="alu",
+    stack=dict(top=.768, low=.560, w=.105, yt=-.436, yb=-.392, skin="gloss", edge="alu", rows=[("knobs", .744, 1, .018), ("knobs", .705, 1, .018), ("knobs", .666, 1, .018), ("knobs", .627, 1, .018)]),
+    console=dict(path="high", half=.078, skin="gloss", edge="alu", items=[("start", .0, -.330), ("stub", .0, -.200), ("dial", .0, -.06, .022)], rest="leather"),
+    vents=dict(kind="bullseye", r=.034, z=.705), seats="chair", quilt="flutes", plus=arc, door=dict(pull="lever", band="band"))
 
 # SEHRA 4X4: sand coloured canvas, a flat dashboard with a handle to hold on to, two levers
 car("sehra", eye=(-.36, .22, 1.42), cowl=1.20, floor=.155, hide=["Body_Cabin", "Liner", "Window", "Interior", "Trim", "SteerWheel", "Frame"], wipers="Frame", sleeve=(.30, .24, .14), glove=(.19, .13, .070), accent=(.70, .22, .03), leather=(.16, .13, .085), soft=(.050, .048, .042), roof_cloth=(.27, .23, .16), seat=(.27, .205, .12), seat2=(.10, .085, .055), band=((.24, .19, .115), .7), badge="4X4",

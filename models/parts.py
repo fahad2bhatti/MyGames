@@ -19,6 +19,7 @@ PI = math.pi
 # deck: y where the wing posts stand; wing: y of the blade; wing_z: its height over the deck; aero: carbon mesh with a wing in it
 # lift: how much higher than a road car the body stands: the kit goes up with it
 # short, stacks: for a small engine lid: share of the length of the parts on it, open stacks in a row (4)
+# tone: a two-tone car's rear colour, for the parts that sit on it (they must not take the player's paint)
 # wing_test: which loose pieces of that mesh are the wing (lowest corner)
 CARS = {
     "f1_car": dict(f1=True),
@@ -33,7 +34,7 @@ CARS = {
                       aero="WRC_CarbonAero", wing_test=lambda lo: lo.y > 1.5 and lo.z > 1.2),
     "retro_gt": dict(tips=[(x, 2.24, 0.27) for x in (-0.36, -0.24, 0.24, 0.36)], mid=True, scoop=(1.35, 0.28), deck=1.9, wing=2.08, wing_z=0.3),
     "shaheen": dict(tips=[(-0.105, 2.36, 0.60), (0.105, 2.36, 0.60)], mid=True, scoop=(1.45, 0.27), deck=2.0, wing=2.17, wing_z=0.3),
-    "sultan": dict(tips=[(x, 2.37, 0.385) for x in (-0.235, -0.10, 0.10, 0.235)], mid=True, scoop=(1.38, 0.26), deck=1.92, wing=2.08, wing_z=0.3),
+    "sultan": dict(tips=[(x, 2.32, 0.28) for x in (-0.09, 0.09)], tip=0.04, mid=True, scoop=(1.30, 0.28), deck=1.90, wing=2.06, wing_z=0.3, tone=(0.004, 0.011, 0.048)),
     "sehra": dict(lift=0.36, tips=[(0.62, 2.27, 0.44)], scoop=(-1.38, 0.28), deck=1.62, wing=1.78, wing_z=0.17),
     "bagola": dict(lift=0.24, tips=[(-0.30, 2.10, 0.56), (0.30, 2.10, 0.56)], mid=True, scoop=(1.40, 0.24), deck=1.72, wing=1.92, wing_z=0.32),
     # the luxury cars (luxury_cars.py). tips y None: taken from the car's own pipes. tip: radius of the new ones
@@ -412,6 +413,7 @@ def build(name):
     p.done()
 
     # ---- spoilers ----
+    low = paint if "tone" not in cfg else lambda: mat("Part_Second", cfg["tone"], 0.22, 0.5)  # ducktail, end plates, skirts
     deck, wy, wz = cfg["deck"], cfg["wing"], cfg["wing_z"]
     dz = down(0.4, deck)
     p = Part("Spoiler_1")  # ducktail along the edge of the tail
@@ -431,7 +433,7 @@ def build(name):
         a = down(x, y1 - 0.24)
         a = b if a is None else min(a, b + 0.12)  # a rear window or a roof pillar is no place to start from
         rings.append([(x, y1 - 0.24, a - 0.012), (x, y1 - 0.1, max(a, b) + h * 0.42), (x, y1 + 0.035, b + h), (x, y1 + 0.04, b + h - 0.018), (x, y1 - 0.005, b - 0.02)])
-    p.loft(rings, paint())
+    p.loft(rings, low())
     p.done()
 
     def posts(p, xs, top, y_top, m, thick=0.016):
@@ -445,7 +447,7 @@ def build(name):
     p.blade(half, wy, top + 0.02, 0.27, carbon(), 9, 0.03)
     posts(p, (-0.42, 0.42), top + 0.03, wy, carbon())
     for s in (-1, 1):
-        p.plate([(s * half, wy - 0.17, top - 0.09), (s * half, wy + 0.17, top - 0.06), (s * half, wy + 0.17, top + 0.09), (s * half, wy - 0.1, top + 0.07)], 0.014, (1, 0, 0), paint())
+        p.plate([(s * half, wy - 0.17, top - 0.09), (s * half, wy + 0.17, top - 0.06), (s * half, wy + 0.17, top + 0.09), (s * half, wy - 0.1, top + 0.07)], 0.014, (1, 0, 0), low())
     p.done()
     p = Part("Spoiler_3")  # two decks
     half = width * 0.95
@@ -473,7 +475,7 @@ def build(name):
     for stage in (1, 2):
         p = Part("Kit_%d" % stage)
         out = (0.05, 0.095)[stage - 1]
-        main = (paint(), carbon())[stage - 1]
+        main = (low(), carbon())[stage - 1]
         for s in (-1, 1):  # side skirts
             rings, trim = [], []
             for k in range(13):
