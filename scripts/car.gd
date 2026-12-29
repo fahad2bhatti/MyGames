@@ -89,7 +89,7 @@ const F1 := {model = "res://assets/f1_car.glb", style = "F1", top_kmh = 310.0, r
 const BIKE := {style = "BIKE", wheel_f = 0.304, wheel_r = 0.324, ride = 0.0,
 	hull = Vector3(0.32, 0.23, 1.06), cab = Vector4(0.19, 1.49, -0.2, 0.34),
 	eye = Vector2(1.38, 0.45), spring = 85.0, roll = 0.0, steer = 0.39,
-	grip_front = 2.15, grip_rear = 2.45, downforce = 0.46, metal = 0.42}
+	grip_front = 2.15, grip_rear = 2.45, gravel_grip = 0.6, downforce = 0.46, metal = 0.42}
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
