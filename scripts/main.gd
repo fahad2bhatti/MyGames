@@ -1249,7 +1249,7 @@ func _rpm_target(kmh: float) -> float:
 	var g := _gear_n(kmh)
 	var frac: float = (kmh - _shift(g - 1)) / (_shift(g) - _shift(g - 1))
 	var r := lerpf(0.26 if g == 1 else 0.55, 0.98, clampf(frac, 0.0, 1.0))
-	return maxf(r, 0.26 + 0.4 * absf(car.throttle))
+	return maxf(r, 0.26 + (0.55 if g == 1 and car.spec.style == "BIKE" else 0.4) * absf(car.throttle))
 
 # ---------------- Camera & per-frame updates ----------------
 func _input(event: InputEvent) -> void:
@@ -1323,7 +1323,11 @@ func _process(delta: float) -> void:
 		speed_label.text = "%d km/h" % roundi(kmh)
 		_show_switches()
 		gear_label.text = _gear(kmh)
-		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp((-9.0 if car.engine_on else -4.0) * delta))
+		var revs := _rpm_target(kmh)
+		var pace := 9.0 if car.engine_on else 4.0
+		if car.engine_on and car.spec.style == "BIKE": # its light engine jumps at a touch of the gas and sings down when let go
+			pace = 2.5 if car.throttle == 0.0 and revs < _rpm else 16.0
+		_rpm = lerpf(_rpm, revs, 1.0 - exp(-pace * delta))
 		if Engine.max_fps != 30 or Engine.get_process_frames() % 2: # LOW is held at 30: 2.5 ms on a Mali-G52 phone, every other frame is enough
 			rpm_bar.queue_redraw()
 		_map_t += delta

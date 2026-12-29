@@ -16,12 +16,11 @@ const V10 := {file = "f1", bands = [4200.0, 6814.0, 8696.0, 11000.0], idle = 390
 const V8 := {fire = [0.0, 0.105, 0.25, 0.395, 0.5, 0.605, 0.77, 0.875], idle = 650.0, red = 6400.0, ref = 3200.0,
 	tone = [85.0, 230.0, 620.0], ring = 0.012, rough = 0.3, db = -6.0, turbo = 0.0, pops = 0.5, soft = 0.0} # big V8
 # Those with `file` are real recordings held at the engine speeds in `bands` (rpm), made by tools/make_engines.py; the others are computed at start-up.
-const FOUR := {fire = [0.0, 0.25, 0.5, 0.75], idle = 1450.0, red = 14100.0, ref = 7100.0,
-	tone = [320.0, 860.0, 1960.0], ring = 0.005, rough = 0.14, db = -7.0, turbo = 0.0, pops = 0.45, soft = 1350.0}
 const ENGINES := {
-	"NINJA H2R": FOUR, "BMW S 1000 RR": FOUR, "HAYABUSA": FOUR,
-	"PANIGALE V4": {fire = [0.0, 0.125, 0.40, 0.525], idle = 1500.0, red = 13800.0, ref = 6800.0,
-		tone = [230.0, 590.0, 1550.0], ring = 0.006, rough = 0.23, db = -7.0, turbo = 0.0, pops = 0.6, soft = 1300.0},
+	"NINJA H2R": {file = "bike_blown", bands = [1184.0, 2900.0, 5600.0, 8200.0, 11810.0], idle = 1250.0, red = 14000.0, db = -1.0, turbo = 0.5, pops = 0.9, soft = 900.0}, # supercharged: sighs on lift-off
+	"BMW S 1000 RR": {file = "bike_litre", bands = [1141.0, 2703.0, 5295.0, 8885.0, 12717.0], idle = 1300.0, red = 14600.0, db = -1.0, turbo = 0.0, pops = 0.8, soft = 900.0},
+	"HAYABUSA": {file = "bike_big", bands = [1184.0, 2703.0, 3886.0, 6466.0, 9800.0], idle = 1150.0, red = 11200.0, db = -1.0, turbo = 0.0, pops = 0.4, soft = 900.0}, # 1300: deeper and slower
+	"PANIGALE V4": {file = "bike_v4", bands = [1990.0, 4418.0, 8000.0, 12500.0], idle = 1600.0, red = 14300.0, db = -1.0, turbo = 0.0, pops = 1.0, soft = 900.0}, # fires unevenly: a deep rasp
 	"SAPPHIRE": {file = "v10", bands = [1221.0, 3092.0, 5060.0, 7228.0], idle = 900.0, red = 6700.0, db = -1.0, turbo = 0.35, pops = 0.3, soft = 900.0}, # turbo five: one half of the V10
 	"STREET COUPE": {file = "coupe", bands = [1000.0, 2560.0, 6210.0], idle = 850.0, red = 6800.0, db = -3.5, turbo = 0.0, pops = 0.0, soft = 1200.0}, # small four: smooth and quiet
 	"JDM DRIFT": {file = "s6", bands = [757.0, 1419.0, 3370.0, 4518.0, 7734.0], idle = 850.0, red = 7900.0, db = -1.0, turbo = 0.45, pops = 0.5, soft = 1000.0}, # turbo straight six
@@ -56,6 +55,7 @@ var _rng := RandomNumberGenerator.new()
 var _loops := {}            # name -> player
 var _vol := {}              # name -> eased loudness 0..1
 var _shots := {}            # name -> player
+var _quick := 1.0           # a motorbike answers the gas this many times faster than a car
 var _gear := 1
 var _shift_kmh := -99.0
 var _cut := 0.0             # s of throttle cut left during a gear change
@@ -75,6 +75,7 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	car = c
 	outdoors = open_world
 	spec = ENGINES.get(car.spec.name, V10)
+	_quick = 3.0 if car.spec.style == "BIKE" else 1.0
 	_rng.seed = 5
 	if AudioServer.get_bus_effect_count(0) == 0: # the bus outlives a scene reload
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
@@ -191,7 +192,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 			_pop_left -= 1
 			_pop_wait = _rng.randf_range(0.09, 0.3)
 			one("pop", _rng.randf_range(-19.0, -11.0), _rng.randf_range(0.8, 1.25))
-	_load = move_toward(_load, 0.0 if _cut > 0.0 else absf(car.throttle), delta * (14.0 if _cut > 0.0 else 7.0))
+	_load = move_toward(_load, 0.0 if _cut > 0.0 else absf(car.throttle), delta * (14.0 if _cut > 0.0 else 7.0) * _quick)
 	_boost = move_toward(_boost, _load * revs, delta * (1.2 if on else 4.0))
 	var turning := lerpf(spec.idle, spec.red, revs) * lerpf(0.4, 1.0, alive) # rpm
 	var loud := lerpf(0.55, 1.0, revs) * alive * alive
@@ -241,8 +242,8 @@ func _mix_bands(turning: float, loud: float, delta: float) -> void: # the two re
 	for k in spec.bands.size():
 		var near := cos(minf(absf(at - k), 1.0) * PI / 2.0)
 		var pitch: float = turning / spec.bands[k]
-		_mix("engine_on_%d" % k, near * _load * loud, spec.db, pitch, delta)
-		_mix("engine_off_%d" % k, near * (1.0 - 0.75 * _load) * loud * 0.8, spec.db - 1.0, pitch, delta)
+		_mix("engine_on_%d" % k, near * _load * loud, spec.db, pitch, delta * _quick)
+		_mix("engine_off_%d" % k, near * (1.0 - 0.75 * _load) * loud * 0.8, spec.db - 1.0, pitch, delta * _quick)
 
 func rail_hit(power: float) -> void:
 	one("thud", clampf(-16.0 + power * 0.9, -16.0, -2.0), _rng.randf_range(0.9, 1.1), 0.5)

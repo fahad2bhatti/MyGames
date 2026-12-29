@@ -12,7 +12,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "sound")
 RATE = 32000
 BREATH = .18  # how loud the noise may be beside the engine
-# recording: (cylinders, rpm) or (cylinders, (rpm at the start, at the end))
+ROAR = {"bike_v4": .5}  # the same, for an engine whose rasp is noise
+# recording: (cylinders, rpm) or (cylinders, (rpm at the start, at the end)), with more speeds between, evenly spaced, where it bends
 REC = {"f1_lo": (8, (6261, 6536)), "f1_mid": (8, (6684, 6945)), "f1_hi": (8, (8718, 8673)),
        "v10_idle": (10, (1237, 1205)), "v10_lo": (10, (2657, 3527)), "v10_mid": (10, (4747, 5372)), "v10_hi": (10, (6842, 7615)),
        "v10_off": (10, (5381, 3760)), "v10_coast": (10, (6403, 6024)),
@@ -25,7 +26,11 @@ REC = {"f1_lo": (8, (6261, 6536)), "f1_mid": (8, (6684, 6945)), "f1_hi": (8, (87
        "i6_idle": (6, 757), "i6big_idle": (6, 1419), "i6_rev": (6, (2874, 3054)), "i6_off": (6, (2995, 1991)),
        "s6_mid": (6, (3309, 3430)), "s6_rev": (6, (4270, 4766)), "s6_hi": (6, (7378, 8091)), "s6_off": (6, (5999, 4622)),
        "box4_lo": (4, (2184, 2609)), "box4_mid": (4, (3732, 4030)), "box4_hi": (4, (6865, 7321)),
-       "190e_off_idle": (4, 1000), "190e_off_mid": (4, 2430), "190e_off_high": (4, 6300), "190e_on_mid": (4, 2560), "190e_on_high": (4, 6210)}
+       "190e_off_idle": (4, 1000), "190e_off_mid": (4, 2430), "190e_off_high": (4, 6300), "190e_on_mid": (4, 2560), "190e_on_high": (4, 6210),
+       "bike12_idle": (4, 1184), "bike13_lo": (4, (2340, 2660, 3110)), "bike13_mid": (4, (3449, 4323)), "bike13_hi": (4, (6033, 6900)),
+       "bike13_off": (4, (2723, 1530)), "bike6_idle": (4, 1141), "bike6_lo": (4, (5150, 5350, 5385)), "bike6_mid": (4, (8856, 8900, 8900)),
+       "bike6_hi": (4, (13300, 12700, 12150)), "bike6_pull": (4, (10932, 11830, 12669)), "bike6_off": (4, (11700, 8350, 6225)), "bike6_coast": (4, (6900, 4400, 2808)),
+       "v4_idle": (4, 1990), "v4_rev": (4, (3850, 4350, 4440, 4750, 4700)), "v4_off": (4, (3662, 3112, 2643, 2199)), "v4_coast": (4, (4845, 3906, 3570, 2896))}
 # engine: cylinders its rpm counts with, recordings from slow to fast: one, or (with load, without), or (with load, without, rpm):
 # the same turns of the engine played that fast, where nobody recorded it at that speed. A V8 in a 16 counts twice, half a firing apart.
 CARS = {
@@ -42,6 +47,11 @@ CARS = {
     "i6": (6, ["i6_idle", "i6big_idle", ("i6_rev", "i6_off"), ("i6_rev", "i6_off", 5000)]),
     "box4": (4, [("box4_lo", "box4_lo", 1200), "box4_lo", "box4_mid", "box4_hi"]),
     "coupe": (4, ["190e_off_idle", ("190e_on_mid", "190e_off_mid"), ("190e_on_high", "190e_off_high")]),
+    # motorbikes: a V4, a 1300, a litre bike and a supercharged one
+    "bike_v4": (4, ["v4_idle", ("v4_rev", "v4_off"), ("v4_rev", "v4_coast", 8000), ("v4_rev", "v4_coast", 12500)]),
+    "bike_big": (4, ["bike12_idle", ("bike13_lo", "bike13_off"), ("bike13_mid", "bike6_coast"), ("bike13_hi", "bike6_off"), ("bike6_mid", "bike6_off", 9800)]),
+    "bike_litre": (4, ["bike6_idle", ("bike13_lo", "bike13_off"), ("bike6_lo", "bike6_coast"), ("bike6_mid", "bike6_off"), ("bike6_hi", "bike6_off")]),
+    "bike_blown": (4, ["bike12_idle", ("bike13_mid", "bike13_off", 2900), ("bike13_hi", "bike6_coast", 5600), ("bike6_mid", "bike6_off", 8200), ("bike6_pull", "bike6_off")]),
 }
 # loudness wanted per octave (Hz, dB): the recordings were made with all kinds of microphones, a phone plays little below 150 Hz,
 # and a loud 2-5 kHz hurt the player's ears
@@ -87,14 +97,14 @@ def longer(x, secs, seed):
 
 def turns(x, rpm):
     """The recording cut into turns of the engine (two of the crank: every cylinder has fired once), one a row, all of one length and in step.
-    rpm: about how fast it runs, or (at the start, at the end)."""
-    r0, r1 = rpm if isinstance(rpm, tuple) else (rpm, rpm)
+    rpm: about how fast it runs, or (at the start, at the end), or more speeds between."""
+    v = np.interp(np.linspace(0, 1, len(x)), np.linspace(0, 1, len(np.atleast_1d(rpm))), np.atleast_1d(rpm))
     X = np.fft.rfft(x)
     f = np.fft.rfftfreq(len(x), 1 / RATE)
     x = np.fft.irfft(X * (1j * f / 35) / (1 + 1j * f / 35), len(x))
     low = np.fft.irfft(X * (f < 2500), len(x))
-    N = round(RATE * 120 / ((r0 + r1) / 2))
-    guess = RATE * 120 / np.linspace(r0, r1, len(x))
+    N = round(RATE * 120 / v.mean())
+    guess = RATE * 120 / v
     # the true length of a turn near each place: the distance at which the wave repeats best, taken over two turns
     at, long, sure = [], [], []
     i = 0
@@ -146,13 +156,13 @@ def around(T, wide):  # each row the mean of the rows near it
     return out / n
 
 
-def engine(T, secs, seed):
+def engine(T, secs, seed, breath):
     """A loop of whole turns, slowly there and back through the recording, so it closes by itself. What repeats from turn to turn is the engine;
     the rest (wind, tyres, the microphone) is noise, and only a breath of it stays."""
     M, N = T.shape
     A = around(T, max(2.5, RATE * 120 / N / 700))  # at idle few turns count: its unevenness is real
     rest = T - A
-    rest *= min(1, BREATH * np.sqrt((A * A).mean() / (rest * rest).mean()))
+    rest *= min(1, breath * np.sqrt((A * A).mean() / (rest * rest).mean()))
     A = A + (A[:, :1] - A[:, -1:]) * np.arange(N) / N  # each turn ends where it begins
     L = round(secs * RATE / N)
     at = (M - 1) * (.5 - .5 * np.cos(2 * np.pi * np.arange(L * N) / (L * N)))  # which turn is heard, sample by sample
@@ -216,7 +226,7 @@ def main():
                 T = np.fft.irfft(np.fft.rfft(T, axis=1)[:, :N // 2 + 1], N, axis=1)
                 if twice:
                     T = T + np.roll(T, N // 16, axis=1)
-                save("%s_%d_%s" % (name, k, "on" if load else "off"), balance(engine(T, 2.4, 10 * k + load), load))
+                save("%s_%d_%s" % (name, k, "on" if load else "off"), balance(engine(T, 2.4, 10 * k + load, ROAR.get(name, BREATH)), load))
         print(name, bands)
     if sys.argv[1:]:
         return

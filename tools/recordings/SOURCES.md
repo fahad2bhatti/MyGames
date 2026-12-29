@@ -2,7 +2,7 @@
 
 All are CC0 1.0 (public domain, commercial use allowed, no credit needed). Listed for provenance.
 
-The `.flac` pieces were cut on 2026-12-27 out of the data set https://huggingface.co/datasets/benjamin-paine/freesound-laion-640k,
+The `.flac` pieces were cut on 2026-12-27 (the motorbikes on 2026-12-29) out of the data set https://huggingface.co/datasets/benjamin-paine/freesound-laion-640k,
 which carries the licence of every recording (each one here was checked: CC0). The numbers are the seconds in the original.
 The `.mp3` pieces came on 2026-12-23 from the GitHub projects 350Chev (Jxstrr0), mellow-road (jadbe-dev) and horizon-open-roads
 (aimerscrypto); their own lists and the one of cabin-tones (HGodal) give CC0 for them. The Freesound pages themselves were NOT opened
@@ -29,6 +29,12 @@ Left out on purpose: recordings that looked taken from somebody's video, and a "
 | s6_hi 24.1-25.15, s6_mid 13-15, s6_off 26.3-27.2, s6_rev 20.6-21.7 | turbo straight six on a dyno, to the limiter | editboy23, https://freesound.org/people/editboy23/sounds/496171/ |
 | i6_off 19.3-20.4, i6_rev 17.7-18.7 | straight six of 1988, revs | ninebilly, https://freesound.org/people/ninebilly/sounds/173005/ |
 | box4_hi 20.8-22.6, box4_lo 5-6.6, box4_mid 10.4-11.6 | flat four on a dyno, whole pull | dezoris, https://freesound.org/people/dezoris/sounds/183654/ |
+| bike6_idle 8.5-10.9 | 600 cc four-in-line sports bike, idle | Sclolex, https://freesound.org/people/Sclolex/sounds/211668/ |
+| bike6_lo 3.2-4.4, bike6_mid 5.95-6.6, bike6_hi 12.5-13.4, bike6_pull 15.5-16.3, bike6_off 26.85-27.5, bike6_coast 27.4-28.1 | the same kind of bike in a burnout, up to the limiter | Hurry_Joe33, https://freesound.org/people/Hurry_Joe33/sounds/428191/ |
+| bike12_idle 14-16.5 | 1250 cc four-in-line, idle | Sclolex, https://freesound.org/people/Sclolex/sounds/211667/ |
+| bike13_lo 8.55-9, bike13_mid 9.2-9.7, bike13_hi 12-12.8, bike13_off 4.85-5.2 | 1300 cc four-in-line pulling away through the gears | Heigh-hoo, https://freesound.org/people/Heigh-hoo/sounds/49327/ |
+| v4_idle 3.4-5.2, v4_rev 17.62-18.02, v4_off 18-18.4 | V4 sports bike at the exhaust, idle and blips | rsn267, https://freesound.org/people/rsn267/sounds/584116/ |
+| v4_coast 21.25-21.75 | the same bike, falling revs | rsn267, https://freesound.org/people/rsn267/sounds/584115/ |
 | v8x57_idle | old American V8 | romanholtwick, https://freesound.org/people/romanholtwick/sounds/391671/ |
 | i6_idle | straight six idle | ninebilly, https://freesound.org/people/ninebilly/sounds/173005/ |
 | i6big_idle | straight-piped six | dudebrobrodude, https://freesound.org/people/dudebrobrodude/sounds/466715/ |
