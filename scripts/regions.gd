@@ -7,9 +7,9 @@ extends Node
 
 const Gfx := preload("res://scripts/gfx.gd")
 const Borders := preload("res://scripts/borders.gd")
-const NEXT := {open = ["north"], north = ["open", "desert"], desert = ["north"]}
+const NEXT := {open = ["north"], north = ["open", "desert"], desert = ["north"], islamabad = []}
 const PER_MAP := ["_trk", "_trk_y", "_guard_face", "_gate", "_ring_mat", "valley", "city", "mountain", "north", "desert", "own"] # what main.gd knows of one
-const SIGHT := {open = 700.0, north = 3200.0, desert = 3200.0} # m from its border: closer than this it can be seen from the next one
+const SIGHT := {open = 700.0, north = 3200.0, desert = 3200.0, islamabad = 0.0} # m from its border: closer than this it can be seen from the next one
 const OVER := 10.0      # m past a border: no going to and fro on it
 const SLICE := 3000     # microseconds of a frame for moving nodes over
 const LOT := 40         # nodes: a branch with more than this moves over bit by bit
@@ -140,6 +140,8 @@ func _at(p: Vector3) -> String:
 			return "north" if p.z < Borders.BORDER[0] - OVER else "open"
 		"north":
 			return "open" if p.z > Borders.BORDER[0] + OVER else "desert" if p.z < Borders.BORDER[1] - OVER else "north"
+		"islamabad": # no way in or out yet
+			return "islamabad"
 	return "north" if p.z > Borders.BORDER[1] + OVER else "desert"
 
 func _far(nm: String, p: Vector3) -> float: # m from p to the region

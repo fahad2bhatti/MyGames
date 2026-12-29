@@ -9,6 +9,7 @@ const Valley := preload("res://scripts/valley.gd")
 const Fantasy := preload("res://scripts/fantasy_trees.gd")
 const Desert := preload("res://scripts/desert.gd")
 const North := preload("res://scripts/north.gd")
+const Islamabad := preload("res://scripts/islamabad.gd")
 const Look := preload("res://scripts/look.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
@@ -89,7 +90,7 @@ var _off_label: Label
 var city: Node3D            # while the car is at home: in the valley, on the mountain, in the city
 var mountain: Node3D # the road over FALCON PASS
 var valley: Node3D   # the ground of that map, and what stands beside the ring road
-var own: Node3D      # the desert or the northern road, whichever the car is in
+var own: Node3D      # the desert, the northern road or Islamabad, whichever the car is in
 var north: Node3D
 var desert: Node3D   # open, but without the city, the mountain, gates and traffic
 var map_name := "open" # the region the car is in, or the circuit
@@ -160,6 +161,11 @@ func _build_map() -> void: # also called by regions.gd, for a region that the ca
 		add_child(north)
 		own = north
 		north.build(self)
+	elif map_name == "islamabad":
+		own = Islamabad.new()
+		own.name = "Islamabad"
+		add_child(own)
+		own.build(self)
 	elif open_world:
 		var wp: PackedFloat32Array = preload("res://scripts/world_data.gd").pts()
 		for i in wp.size() / 3:
@@ -625,6 +631,9 @@ func _place_car_at_road_start() -> void:
 		_set_car(at[0], at[1], 0.0)
 	elif north:
 		_put_car(north.start()[0], north.start()[1], 0.0, 0.0)
+	elif map_name == "islamabad":
+		var at: Array = own.start()
+		_set_car(at[0], at[1], 0.0, at[2])
 	else:
 		_put_car(0, -ROAD_HALF * 0.5, 0.0, 0.0)
 
@@ -914,7 +923,7 @@ func _draw_map() -> void:
 		if ring:
 			map_ctl.draw_multiline(ring, Color(0.8, 0.84, 0.92, 0.85), 4.0 / kk)
 		var roads := PackedVector2Array()
-		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []):
+		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else own.map_lines if map_name == "islamabad" else []):
 			roads.append_array(_near_lines(l, l.size() - 1, 2, me, far))
 		if roads:
 			map_ctl.draw_multiline(roads, Color(1.0, 0.86, 0.6, 0.85), 4.0 / kk)
@@ -1019,7 +1028,7 @@ func _build_pause_ui() -> void:
 		Gfx.apply(self))
 	resb.pressed.connect(func(): resb.text = "PICTURE: " + Gfx.resolution_name())
 	var skyb: Button = add.call(1, "WEATHER", func(): weather.next())
-	var map_text := func() -> String: return "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH"}[map_name]
+	var map_text := func() -> String: return "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH", islamabad = "ISLAMABAD"}[map_name]
 	var mapb: Button = add.call(1, map_text.call(), func():
 		var cfg := ConfigFile.new()
 		cfg.set_value("map", "name", "circuit" if map_name == "open" else "open")
@@ -1428,6 +1437,8 @@ func _nearest(p: Vector3) -> Vector2:
 	var n := _trk.size()
 	var best := 0
 	var bd := INF
+	if map_name == "islamabad" and q.distance_squared_to(_trk[_hint]) > 90000.0: # its streets are far from this road, for minutes
+		_hint = own.hint(q)
 	for pass_n in 2:
 		var lo := _hint - 30 if pass_n == 0 else 0
 		var hi := _hint + 30 if pass_n == 0 else n - 1
@@ -1435,13 +1446,13 @@ func _nearest(p: Vector3) -> Vector2:
 			var d := q.distance_squared_to(_trk[posmod(j, n)])
 			if d < bd:
 				bd = d; best = posmod(j, n)
-		if bd < 90000.0 or (city and q.y < -1000.0): # 300 m: only a teleport needs the full scan; north of the valley there is no ring
+		if bd < 90000.0 or (city and q.y < -1000.0) or map_name == "islamabad": # 300 m: only a teleport needs the full scan; north of the valley there is no ring
 			break
 	_hint = best
 	var a := _trk[best]
 	var fw := (_trk[(best + 1) % n] - a)
 	var t := (q - a).dot(fw) / fw.length_squared()
-	if t < 0.0 and best == 0 and north: # this road does not close: in the tunnel before its first point
+	if t < 0.0 and best == 0 and (north or map_name == "islamabad"): # these roads do not close: before the first point
 		return Vector2(0.0, a.x - q.x)
 	if t < 0.0: # behind the sample: use the previous segment
 		a = _trk[posmod(best - 1, n)]
@@ -1454,6 +1465,8 @@ func _nearest(p: Vector3) -> Vector2:
 
 # The city (with its highway) or the mountain road if p is there, null on the ring road and the circuit.
 func _place(p: Vector3) -> Node:
+	if map_name == "islamabad":
+		return own
 	if mountain and mountain.where(p).x >= 0.0:
 		return mountain
 	return city if city and city.where(p).x >= 0.0 else null

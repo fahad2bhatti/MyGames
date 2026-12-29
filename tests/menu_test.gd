@@ -290,6 +290,13 @@ func _run() -> void:
 	_check(main.north != null and main.city == null and main.story == null and main.roam and absf(main._radial_off(main.car.global_position)) < 6.0, "NORTHERN ROAD loads the mountains and drives")
 	menu.open("free")
 	_check(root.gui_get_focus_owner() == menu._north_btn, "back at the choice, NORTHERN ROAD is the one in use")
+	menu._isb_btn.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.map_name == "islamabad" and main.city == null and main.story == null and main.roam and not main.own.lost(main.car.global_position), "ISLAMABAD loads its streets and drives")
+	menu.open("free")
+	_check(root.gui_get_focus_owner() == menu._isb_btn, "back at the choice, ISLAMABAD is the one in use")
 	menu.open("menu")
 	menu._story_btn.pressed.emit()
 	await _frames(8)

@@ -24,12 +24,19 @@ const LAND := [[-26850, Color(0.42, 0.31, 0.17)], [-22500, Color(0.42, 0.31, 0.1
 const PLACES := [["DESERT", Vector2(100, -25900)], ["SEHRABAD", Vector2(-880, -25620)], ["LARKHAVEN", Vector2(-300, -3150)], ["BARFANI TOP", Vector2(-118, -14015)],
 	["SHEESHA PASS", Vector2(88, -11864)], ["CHEENAR PASS", Vector2(-212, -9370)], ["VALLEY", Vector2(70, 0)], ["FALCON PEAK", Vector2(-800, -1650)]]
 
+const ISB := preload("res://scripts/islamabad.gd") # not joined to the rest yet: there the map shows only itself
+const ISB_LAND := [[2600, Color(0.10, 0.20, 0.09)], [5000, Color(0.13, 0.23, 0.10)], [6000, Color(0.30, 0.29, 0.20)], [7400, Color(0.30, 0.29, 0.20)]]
+const ISB_PLACES := [["FAISAL MASJID", Vector2(-1208, 6192)], ["FAISAL AVENUE", Vector2(-640, 6950)], ["DAMAN-E-KOH", Vector2(450, 5050)], ["PIR SOHAWA", Vector2(760, 2950)], ["F-7", Vector2(300, 6600)], ["E-7", Vector2(-250, 6280)]]
+
 var pin := Vector2.INF   # x, z; INF = none
 var marks := Control.new() # on the HUD
 var _main: Node
+var _world := WORLD
+var _bands := LAND
+var _places := PLACES
 var _u := 1.0            # px per design unit
 var _lines := []         # [points as on the map: (z, -x), colour, m wide]
-var _centre := WORLD.get_center()
+var _centre := Vector2.ZERO
 var _k := 1.0            # px per m
 var _free := Rect2()     # the part of the screen that no button covers
 var _land := Control.new()
@@ -43,6 +50,10 @@ var _moved := false      # this touch is no tap
 
 func setup(m: Node) -> void:
 	_main = m
+	if m.map_name == "islamabad":
+		_world = Rect2(ISB.Data.AT, Vector2(ISB.Data.SIZE) * ISB.Data.CELL)
+		_bands = ISB_LAND
+		_places = ISB_PLACES
 	_u = m._ui_size.y / 390.0
 	layer = 9 # under the pause menu
 	visible = false
@@ -195,12 +206,12 @@ func fit() -> void: # the whole world
 	var size := _land.get_viewport_rect().size
 	var safe := Look.insets()
 	_free = Rect2(Vector2(safe[0], 0), size - Vector2(safe[0] + safe[2] + (210.0 * _u if _list.get_child_count() else 0.0), 0))
-	_centre = WORLD.get_center()
+	_centre = _world.get_center()
 	_k = _least()
 	_land.queue_redraw()
 
 func _least() -> float:
-	return minf((_free.size.x - 80.0 * _u) / WORLD.size.y, (_free.size.y - 130.0 * _u) / WORLD.size.x)
+	return minf((_free.size.x - 80.0 * _u) / _world.size.y, (_free.size.y - 130.0 * _u) / _world.size.x)
 
 func zoom(by: float, about := Vector2.INF) -> void: # about a place on the screen; the buttons: the car, if it can be seen
 	var car := _flat(_main.car.global_position)
@@ -213,7 +224,7 @@ func zoom(by: float, about := Vector2.INF) -> void: # about a place on the scree
 	_look(_centre + q - to_world(about))
 
 func _look(q: Vector2) -> void:
-	_centre = q.clamp(WORLD.position, WORLD.end) if _k > _least() * 1.01 else WORLD.get_center()
+	_centre = q.clamp(_world.position, _world.end) if _k > _least() * 1.01 else _world.get_center()
 	_land.queue_redraw()
 
 func _touch(e: InputEvent) -> void: # the first finger is a mouse too: taps and drags; two fingers zoom
@@ -260,6 +271,11 @@ func _snap(q: Vector2) -> Vector2:
 
 # ---------------- Roads ----------------
 func _roads() -> void:
+	if _main.map_name == "islamabad":
+		for l in _main.own.map_lines:
+			_line(l, 1, STREET, 8.0)
+		_line(_main._trk, 3, ROAD, 10.0)
+		return
 	var ring := _points(preload("res://scripts/world_data.gd").pts(), 3)
 	for d: Dictionary in City.LINKS:
 		var p := ring[d.ring]
@@ -302,20 +318,20 @@ func _line(pts: PackedVector2Array, every: int, colour: Color, wide: float, clos
 # ---------------- Drawing ----------------
 func _draw_land() -> void:
 	var size := _land.size
-	_land.draw_rect(Rect2(Vector2.ZERO, size), LAND[0][1])
-	for i in LAND.size() - 1:
-		var a := to_map(Vector2(0, LAND[i][0])).x
-		var b := to_map(Vector2(0, LAND[i + 1][0])).x
-		_land.draw_polygon(PackedVector2Array([Vector2(a, 0), Vector2(b, 0), Vector2(b, size.y), Vector2(a, size.y)]), PackedColorArray([LAND[i][1], LAND[i + 1][1], LAND[i + 1][1], LAND[i][1]]))
-	var end := to_map(Vector2(0, LAND[-1][0])).x
-	_land.draw_rect(Rect2(end, 0, maxf(size.x - end, 0.0), size.y), LAND[-1][1])
+	_land.draw_rect(Rect2(Vector2.ZERO, size), _bands[0][1])
+	for i in _bands.size() - 1:
+		var a := to_map(Vector2(0, _bands[i][0])).x
+		var b := to_map(Vector2(0, _bands[i + 1][0])).x
+		_land.draw_polygon(PackedVector2Array([Vector2(a, 0), Vector2(b, 0), Vector2(b, size.y), Vector2(a, size.y)]), PackedColorArray([_bands[i][1], _bands[i + 1][1], _bands[i + 1][1], _bands[i][1]]))
+	var end := to_map(Vector2(0, _bands[-1][0])).x
+	_land.draw_rect(Rect2(end, 0, maxf(size.x - end, 0.0), size.y), _bands[-1][1])
 	_land.draw_set_transform_matrix(Transform2D(Vector2(_k, 0), Vector2(0, _k), _free.get_center() - Vector2(_centre.y, -_centre.x) * _k))
 	for edge: bool in [true, false]: # a dark rim under all of them first
 		for l: Array in _lines:
 			_land.draw_polyline(l[0], Color(0, 0, 0, 0.55) if edge else l[1], maxf(l[2], (0.5 + l[2] * 0.07) * _u / _k) + (1.4 * _u / _k if edge else 0.0))
 	_land.draw_set_transform_matrix(Transform2D.IDENTITY)
 	var taken: Array[Rect2] = []
-	for p: Array in PLACES:
+	for p: Array in _places:
 		var size_px := roundi(13 * _u)
 		var w := Look.font().get_string_size(p[0], HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 		for dy: float in [-26.0, 38.0, -46.0, 58.0]:
@@ -324,6 +340,9 @@ func _draw_land() -> void:
 				taken.append(box)
 				_text(_land, box.position + Vector2(0, size_px), p[0], 13.0, Color(1, 1, 1, 0.85))
 				break
+	if _main.map_name == "islamabad":
+		var w := Look.font().get_string_size(ISB.CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(11 * _u)).x
+		_text(_land, Vector2(_free.end.x - w - 14.0 * _u, size.y - 10.0 * _u), ISB.CREDIT, 11.0, Color(1, 1, 1, 0.8))
 
 func _text(on: Control, at: Vector2, text: String, size: float, colour: Color) -> void:
 	on.draw_string_outline(Look.font(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(size * _u), roundi(3 * _u), Color(0, 0, 0, 0.8))
