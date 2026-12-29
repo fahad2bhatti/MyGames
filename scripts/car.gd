@@ -86,10 +86,10 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
 const F1 := {model = "res://assets/f1_car.glb", style = "F1", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
-const BIKE := {style = "BIKE", wheel_f = 0.304, wheel_r = 0.324, ride = 0.0,
+const BIKE := {style = "BIKE", wheel_f = 0.304, wheel_r = 0.324, ride = 0.016,
 	hull = Vector3(0.32, 0.23, 1.06), cab = Vector4(0.19, 1.49, -0.2, 0.34),
-	eye = Vector2(1.38, 0.45), spring = 85.0, roll = 0.0, steer = 0.39,
-	grip_front = 2.15, grip_rear = 2.45, gravel_grip = 0.6, downforce = 0.46, metal = 0.42}
+	eye = Vector2(1.38, 0.45), spring = 105.0, roll = 0.0, steer = 0.39,
+	grip_front = 2.65, grip_rear = 3.02, gravel_grip = 0.49, grass_grip = 0.45, downforce = 1.1, metal = 0.42} # turns like the fast cars: with 2.15 and 0.46 it needed twice their room at 200 km/h
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
@@ -138,7 +138,7 @@ const CARS := [
 		mass = 1480.0, force = 9500.0, top_kmh = 355.0, grip_front = 2.62, grip_rear = 2.82, gravel_grip = 0.52, grass_grip = 0.42, downforce = 6.0, spring = 90.0, brake = 76.0},
 	{name = "NINJA H2R", style = "BIKE", model = "res://assets/bike_h2r.glb", mass = 305.0, force = 2030.0, top_kmh = 392.0, brake = 15.5},
 	{name = "BMW S 1000 RR", style = "BIKE", model = "res://assets/bike_s1000rr.glb", mass = 285.0, force = 1740.0, top_kmh = 331.0, brake = 14.2},
-	{name = "PANIGALE V4", style = "BIKE", model = "res://assets/bike_panigale.glb", mass = 280.0, force = 1770.0, top_kmh = 346.0, brake = 14.5, grip_front = 2.25},
+	{name = "PANIGALE V4", style = "BIKE", model = "res://assets/bike_panigale.glb", mass = 280.0, force = 1770.0, top_kmh = 346.0, brake = 14.5, grip_front = 2.77},
 	{name = "HAYABUSA", style = "BIKE", model = "res://assets/bike_hayabusa.glb", mass = 340.0, force = 1950.0, top_kmh = 320.0, brake = 16.8},
 ]
 const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR", "BIKE"] # garage order, slowest kind first
@@ -429,11 +429,16 @@ func _find_wheels(n: Node, out: Array[Node3D]) -> void:
 func is_braking() -> bool:
 	return brake_override > 0.0 or Input.is_key_pressed(KEY_SPACE)
 
+# Downforce squeezes the springs (15 cm at 290 km/h: the tail went through the road). Only the drawn body is raised by
+# as much; longer springs would change how the car drives. 1.45: measured.
+func _lift(v2: float) -> float:
+	return spec.ride + minf(1.45 * spec.downforce * v2 / (4.0 * spec.spring * spec.mass), 0.25)
+
 # Both local and remote bikes bank about the contact line, independent of the collision hull.
 func pose_bike(speed: float, yaw: float, steer: float, delta: float) -> void:
 	var bank := clampf(-atan(speed * yaw / 9.8), -0.78, 0.78)
 	body.rotation.z = lerpf(body.rotation.z, bank, 1.0 - exp(-7.0 * delta))
-	body.position.y = -0.066 * (1.0 - cos(body.rotation.z))
+	body.position.y = _lift(speed * speed) + 0.125 * (1.0 - cos(body.rotation.z)) # in a lean it stands on the shoulder of its round tyres
 	_spin += speed * delta
 	front_rotor.basis = Basis(Vector3.UP, steer) * Basis(Vector3.RIGHT, _spin / spec.wheel_f)
 	rear_rotor.basis = Basis(Vector3.RIGHT, _spin / spec.wheel_r)
@@ -489,9 +494,7 @@ func _physics_process(delta: float) -> void:
 	var fast := clampf((140.0 - fv * 3.6) / 30.0, 0.0, 1.0) # fades out from 110 km/h, none at 140: a slide there leaves the road
 	_loose = move_toward(_loose, fast * clampf(1.0 - slide / spec.drift, 0.0, 1.0) if spec.drift > 0.0 and absf(_held) > DRIFT_HOLD else 0.0, delta * 5.0)
 	_grip = 0.0
-	# Downforce squeezes the springs (15 cm at 290 km/h: the tail went through the road). Only the drawn body is raised by
-	# as much; longer springs would change how the car drives. 1.45: measured.
-	body.position.y = spec.ride + minf(1.45 * spec.downforce * linear_velocity.length_squared() / (4.0 * spec.spring * mass), 0.25)
+	body.position.y = _lift(linear_velocity.length_squared())
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
 			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)

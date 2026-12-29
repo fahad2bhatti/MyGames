@@ -5,13 +5,16 @@ func _initialize():
 	call_deferred("run")
 
 func run():
+	var road := Node3D.new() # car.gd reads the surface from this name
+	road.name = "Road"
+	root.add_child(road)
 	var ground := StaticBody3D.new()
 	var box := CollisionShape3D.new()
 	box.shape = BoxShape3D.new()
-	box.shape.size = Vector3(500, 1, 2000)
+	box.shape.size = Vector3(1000, 1, 4000)
 	box.position.y = -0.5
 	ground.add_child(box)
-	root.add_child(ground)
+	road.add_child(ground)
 	for i in Car.garage():
 		var spec := Car.spec_of(i)
 		if spec.style != "BIKE":
@@ -34,12 +37,16 @@ func run():
 		var bank: float = c.body.rotation.z
 		var yaw: float = c.global_basis.z.x
 		var upright: float = c.global_basis.y.y
+		c.steer_override = 1.0 # full lock at speed: a mountain bend needs what the fast cars have (3.5 g); a bike once had 2.2 and hit the rail
+		for j in 45:
+			await physics_frame
+		var turn: float = c.angular_velocity.y * c.linear_velocity.length() / 9.8
 		c.steer_override = 0.0
 		c.brake_override = 1.0
 		for j in 240:
 			await physics_frame
 		var stop: float = c.linear_velocity.length()
-		var good: bool = c.front_rotor != null and c.rear_rotor != null and c.rear_wheels.size() == 2 and speed > 70 and absf(bank) > 0.05 and bank * yaw < 0 and upright > 0.9 and stop < 1
+		var good: bool = c.front_rotor != null and c.rear_rotor != null and c.rear_wheels.size() == 2 and speed > 70 and absf(bank) > 0.05 and bank * yaw < 0 and upright > 0.9 and turn > 2.8 and stop < 1
 		var dash := preload("res://scripts/bike_cockpit.gd").new()
 		c.body.add_child(dash)
 		dash.setup(c)
@@ -49,7 +56,7 @@ func run():
 		dash.show_inside(false)
 		good = good and inside and not dash.visible and (rider.layers & 1) == 1
 		print("Cockpit ", spec.name, " mirror surface=", dash._mirror_surface, " instruments=", inside)
-		print(spec.name," km/h=",speed," bank=",bank," yaw=",yaw," upright=",upright," stopped=",stop, " ok=",good)
+		print(spec.name," km/h=",speed," bank=",bank," yaw=",yaw," upright=",upright," turn g=",turn," stopped=",stop, " ok=",good)
 		ok = ok and good
 		c.queue_free()
 		await process_frame
