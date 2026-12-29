@@ -145,6 +145,8 @@ func _ready() -> void:
 	map_name = cfg.get_value("map", "name", "open")
 	open_world = map_name != "circuit"
 	_build_map()
+	if open_world and own == null: # home, or a map saved by a build that had more of them
+		map_name = "open"
 	_set_up()
 
 func _build_map() -> void: # also called by regions.gd, for a region that the car is not in yet
