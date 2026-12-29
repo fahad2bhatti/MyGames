@@ -138,7 +138,7 @@ func _run() -> void:
 			if not screen.encloses(c.get_global_rect()):
 				out += 1
 		_check(out == 0, "menu fits %s" % size)
-	for i in main.Car.CARS.size():
+	for i in main.Car.garage():
 		main.Car.set_pick(i)
 		menu._refresh()
 		_check(menu._names[0].text == main.Car.CARS[i].name and menu._stats.all(func(l): return l[1].value > 0.0 and l[1].value <= 100.0), "%s: %s, grip %s" % [menu._names[0].text, menu._stats[0][0].text, menu._stats[3][0].text])
@@ -156,10 +156,10 @@ func _run() -> void:
 	sorted.sort()
 	var every: Array = order.duplicate()
 	every.sort()
-	_check(every == range(main.Car.CARS.size()) and by_kind == sorted and by_kind.all(func(k): return k[0] >= 0), "garage order: every car once, by style and then speed")
-	main.Car.set_pick(7) # WRC RALLY, the slowest of the SPORT cars: STREET COUPE comes next
+	_check(every == range(main.Car.CARS.size()).filter(func(i): return main.Car.CARS[i]) and every.size() == 21 and by_kind == sorted and by_kind.all(func(k): return k[0] >= 0), "garage order: every car once, by style and then speed")
+	main.Car.set_pick(6) # MUSCLE GT, the slowest of the SPORT cars: SHIKRA F6 comes next
 	menu._garage_next.pressed.emit()
-	_check(menu._names[1].text == "STREET COUPE" and menu._car_holder.get_child_count() == 2, "garage picker shows %s" % menu._names[1].text)
+	_check(menu._names[1].text == "SHIKRA F6" and menu._car_holder.get_child_count() == 2, "garage picker shows %s" % menu._names[1].text)
 	for tab in menu._tabs:
 		menu._tabs[tab].pressed.emit()
 		await _frames(3)
@@ -170,12 +170,26 @@ func _run() -> void:
 		_check(off == 0 and menu._options.get_child_count() == menu.Tuning.PARTS[tab].size(), "garage %s fits the screen" % tab)
 	main.Car.set_pick(6)
 	menu._tabs.engine.pressed.emit()
+	var looks: int = menu._car_holder.find_children("*", "MeshInstance3D", true, false).size()
 	menu._options.get_child(2).pressed.emit()
 	await _frames(2)
-	_check(menu.Tuning.of(6).engine == 2 and menu._car_holder.find_child("Engine_2", true, false) != null, "STAGE 2 is saved and seen on the car")
-	menu._options.get_child(0).pressed.emit()
+	_check(menu._tune().engine == 2 and menu.Tuning.of(6).engine == 0 and not menu._save.disabled, "STAGE 2 is on trial, SAVE keeps it")
+	menu._save.pressed.emit()
 	await _frames(2)
-	_check(menu.Tuning.of(6).engine == 0 and menu._car_holder.find_child("Engine_*", true, false) == null, "STOCK takes it off again")
+	_check(menu.Tuning.of(6).engine == 2 and menu._save.disabled, "SAVE keeps STAGE 2")
+	_check(menu._car_holder.find_children("*", "MeshInstance3D", true, false).size() == looks, "an engine upgrade adds nothing to the car")
+	menu._tabs.spoiler.pressed.emit()
+	menu._options.get_child(2).pressed.emit()
+	await _frames(2)
+	_check(menu._car_holder.find_child("Spoiler_2", true, false) != null, "a wing on trial is seen on the car")
+	menu._garage_next.pressed.emit()
+	main.Car.set_pick(6)
+	menu._refresh()
+	_check(menu._tune() == menu.Tuning.of(6) and menu.Tuning.of(6).spoiler == 0 and menu.Tuning.of(6).engine == 2, "what was not saved is gone with the next car")
+	menu._tabs.engine.pressed.emit()
+	menu._options.get_child(0).pressed.emit()
+	menu._save.pressed.emit()
+	_check(menu.Tuning.of(6) == menu.Tuning.unpack(0), "STOCK is saved again")
 	menu._back()
 	_check(menu.page == "menu", "back in the garage returns to the menu")
 	main.Car.set_pick(0)

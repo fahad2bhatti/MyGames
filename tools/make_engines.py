@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Game loops from real engine recordings (tools/recordings, all CC0, see SOURCES.md there): python3 tools/make_engines.py   (needs numpy and ffmpeg)
-# Every car but MUSCLE GT and WRC RALLY, whose computed sound the player likes. Writes assets/sound/<engine>_<k>_on.wav and _off.wav,
+# Every car but MUSCLE GT, whose computed sound the player likes. Writes assets/sound/<engine>_<k>_on.wav and _off.wav,
 # one pair per engine speed. The speeds (`bands` in sound.gd) are printed at the end: a recording of another engine counts by its firing rate.
 import os
 import subprocess
@@ -46,7 +46,6 @@ CARS = {
     "s6": (6, ["i6_idle", "i6big_idle", ("s6_mid", "s6_off"), ("s6_rev", "s6_off"), ("s6_hi", "s6_off")]),
     "i6": (6, ["i6_idle", "i6big_idle", ("i6_rev", "i6_off"), ("i6_rev", "i6_off", 5000)]),
     "box4": (4, [("box4_lo", "box4_lo", 1200), "box4_lo", "box4_mid", "box4_hi"]),
-    "coupe": (4, ["190e_off_idle", ("190e_on_mid", "190e_off_mid"), ("190e_on_high", "190e_off_high")]),
     # motorbikes: a V4, a 1300, a litre bike and a supercharged one
     "bike_v4": (4, ["v4_idle", ("v4_rev", "v4_off"), ("v4_rev", "v4_coast", 8000), ("v4_rev", "v4_coast", 12500)]),
     "bike_big": (4, ["bike12_idle", ("bike13_lo", "bike13_off"), ("bike13_mid", "bike6_coast"), ("bike13_hi", "bike6_off"), ("bike6_mid", "bike6_off", 9800)]),

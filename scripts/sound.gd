@@ -1,5 +1,5 @@
 extends Node
-# Every sound in the game: engines and tyres from real CC0 recordings (tools/make_engines.py), the rest and two engines computed at start-up. main.gd calls update() each frame and one() for events.
+# Every sound in the game: engines and tyres from real CC0 recordings (tools/make_engines.py), the rest and the V8 of MUSCLE GT computed at start-up. main.gd calls update() each frame and one() for events.
 # All loops are periodic by construction and never stop while audible: a loop with a bad join, or one that is restarted
 # many times a second, is heard as ticking.
 
@@ -9,25 +9,19 @@ const STARTER := 0.8        # s the starter motor turns before the engine catche
 const MUFFLED := {&"ENGINE": [1700.0, 0.0], &"WORLD": [900.0, -4.0]} # bus -> Hz above which a closed car keeps it out, dB
 const IDLE_REF := 1.4      # the idle loop is made near idle speed: a fast loop slowed down is too deep for a phone speaker
 
-# fire: when each cylinder fires, as a share of the two-turn cycle; uneven = the V8 burble and the rally boxer's off-beat.
+# fire: when each cylinder fires, as a share of the two-turn cycle; uneven = the V8 burble.
 # tone: exhaust resonances in Hz at `ref` rpm. rough: noise in each bang. turbo / pops: 0..1 loudness.
 # soft: treble cut in Hz at `ref` rpm, for engines whose 2-5 kHz rasp hurt the ears on a phone (0 = none).
 const V10 := {file = "f1", bands = [4200.0, 6814.0, 8696.0, 11000.0], idle = 3900.0, red = 11800.0, db = -1.5, turbo = 0.0, pops = 0.3, soft = 700.0} # the three F1s
 const V8 := {fire = [0.0, 0.105, 0.25, 0.395, 0.5, 0.605, 0.77, 0.875], idle = 650.0, red = 6400.0, ref = 3200.0,
 	tone = [85.0, 230.0, 620.0], ring = 0.012, rough = 0.3, db = -6.0, turbo = 0.0, pops = 0.5, soft = 0.0} # big V8
-# Those with `file` are real recordings held at the engine speeds in `bands` (rpm), made by tools/make_engines.py; the others are computed at start-up.
+# Those with `file` are real recordings held at the engine speeds in `bands` (rpm), made by tools/make_engines.py; V8 is computed at start-up.
 const ENGINES := {
 	"NINJA H2R": {file = "bike_blown", bands = [1184.0, 2900.0, 5600.0, 8200.0, 11810.0], idle = 1250.0, red = 14000.0, db = -1.0, turbo = 0.5, pops = 0.9, soft = 900.0}, # supercharged: sighs on lift-off
 	"BMW S 1000 RR": {file = "bike_litre", bands = [1141.0, 2703.0, 5295.0, 8885.0, 12717.0], idle = 1300.0, red = 14600.0, db = -1.0, turbo = 0.0, pops = 0.8, soft = 900.0},
 	"HAYABUSA": {file = "bike_big", bands = [1184.0, 2703.0, 3886.0, 6466.0, 9800.0], idle = 1150.0, red = 11200.0, db = -1.0, turbo = 0.0, pops = 0.4, soft = 900.0}, # 1300: deeper and slower
 	"PANIGALE V4": {file = "bike_v4", bands = [1990.0, 4418.0, 8000.0, 12500.0], idle = 1600.0, red = 14300.0, db = -1.0, turbo = 0.0, pops = 1.0, soft = 900.0}, # fires unevenly: a deep rasp
-	"SAPPHIRE": {file = "v10", bands = [1221.0, 3092.0, 5060.0, 7228.0], idle = 900.0, red = 6700.0, db = -1.0, turbo = 0.35, pops = 0.3, soft = 900.0}, # turbo five: one half of the V10
-	"STREET COUPE": {file = "coupe", bands = [1000.0, 2560.0, 6210.0], idle = 850.0, red = 6800.0, db = -3.5, turbo = 0.0, pops = 0.0, soft = 1200.0}, # small four: smooth and quiet
-	"JDM DRIFT": {file = "s6", bands = [757.0, 1419.0, 3370.0, 4518.0, 7734.0], idle = 850.0, red = 7900.0, db = -1.0, turbo = 0.45, pops = 0.5, soft = 1000.0}, # turbo straight six
 	"MUSCLE GT": V8,
-	"RETRO GT": {file = "v8d", bands = [805.0, 2157.0, 3416.0, 6178.0], idle = 720.0, red = 6300.0, db = -2.0, turbo = 0.0, pops = 0.5, soft = 0.0}, # big V8 on a dyno: an uneven burble
-	"WRC RALLY": {fire = [0.0, 0.21, 0.5, 0.71], idle = 1100.0, red = 7600.0, ref = 4400.0, # turbo boxer
-		tone = [150.0, 480.0, 1400.0], ring = 0.008, rough = 0.26, db = -7.0, turbo = 0.8, pops = 1.0, soft = 0.0},
 	"SHAHEEN V12": {file = "v10", bands = [1221.0, 3092.0, 5060.0, 7228.0], idle = 1300.0, red = 8000.0, db = -1.0, turbo = 0.0, pops = 0.7, soft = 900.0},
 	"SULTAN W16": {file = "w16", bands = [602.0, 2157.0, 3416.0, 6178.0], idle = 850.0, red = 6600.0, db = -2.5, turbo = 0.7, pops = 0.3, soft = 1000.0},
 	"SEHRA 4X4": {file = "i6", bands = [757.0, 1419.0, 2964.0, 5000.0], idle = 700.0, red = 5200.0, db = -1.5, turbo = 0.3, pops = 0.0, soft = 900.0}, # big slow six

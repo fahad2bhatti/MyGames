@@ -11,7 +11,7 @@ func _initialize() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("map", "name", "islamabad")
 	cfg.save("user://map.cfg")
-	load("res://scripts/car.gd").set_pick(4) # STREET COUPE: the slowest, for beginners
+	load("res://scripts/car.gd").set_pick(13) # SARDAR V8: the slowest road car
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	_run.call_deferred()

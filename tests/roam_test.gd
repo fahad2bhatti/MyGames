@@ -58,7 +58,7 @@ func _on_road() -> void:
 
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
-	Car.set_pick({host = 0, far = 6, late = 8}[role])
+	Car.set_pick({host = 0, far = 6, late = 9}[role])
 	Room.set_my_name(role.to_upper())
 	change_scene_to_file("res://scenes/main.tscn")
 	await _wait("menu", func(): return current_scene and current_scene.menu)

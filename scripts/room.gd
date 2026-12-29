@@ -10,7 +10,7 @@ const Car := preload("res://scripts/car.gd")
 const Tuning := preload("res://scripts/tuning.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 
-const VERSION := 13      # raise when messages or the race change: only equal versions play together
+const VERSION := 14      # raise when messages or the race change: only equal versions play together
 const MAX := 8
 const LAPS := [1, 2, 3, 5] # the host's choice, on a track that comes back to its start
 const NAME_MAX := 12
@@ -256,7 +256,7 @@ func _came(_peer: int) -> void:
 
 # ---------------- Host ----------------
 func _player(n: Variant, car: Variant, look: int = 0) -> Dictionary:
-	return {name = clean(n), car = clampi(int(car), 0, Car.CARS.size() - 1), look = Tuning.pack(Tuning.unpack(look)), ready = false, racing = false, loaded = false, gone = false, time = 0, pin = NO_PIN}
+	return {name = clean(n), car = Car.known(int(car)), look = Tuning.pack(Tuning.unpack(look)), ready = false, racing = false, loaded = false, gone = false, time = 0, pin = NO_PIN}
 
 func _gone(peer: int) -> void:
 	if not hosting:
@@ -322,7 +322,7 @@ func _hear(peer: int, slot: int, m: Array) -> void:
 	var p: Dictionary = players[slot]
 	var was := str(p)
 	if phase == "lobby" or roaming() and not p.racing:
-		p.car = clampi(m[2], 0, Car.CARS.size() - 1)
+		p.car = Car.known(m[2])
 		p.look = Tuning.pack(Tuning.unpack(m[8]))
 		p.ready = m[3] == (round_n + 1 if phase == "lobby" else round_n)
 		p.racing = p.ready and phase != "lobby"

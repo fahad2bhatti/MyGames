@@ -27,11 +27,13 @@ func _run() -> void:
 		await _frames(5)
 		var menu = current_scene.menu
 		var bad := {}
-		menu.Car.set_pick(4) # the longest name
+		menu.Car.set_pick(17) # the longest name
 		for tab in menu.TABS:
 			menu._tab = tab
 			menu.open("garage")
 			await _frames(3)
+			menu._options.get_child(1).pressed.emit() # SAVE lights up
+			await _frames(2)
 			bad["garage " + tab] = _out(menu._garage)
 		for p in ["start", "menu", "free", "pak", "mp", "settings"]:
 			menu.open(p)
@@ -44,7 +46,7 @@ func _run() -> void:
 		room.code = "WWWWW"
 		room.track = 4 # a lapped one: the LAPS button is there
 		for s in range(1, 9):
-			room.players[s] = room._player("WWWWWWWWWWWWWW", 4)
+			room.players[s] = room._player("WWWWWWWWWWWWWW", 17)
 		menu.open("room")
 		await _frames(3)
 		bad.room = _out(menu.net_menu.pages.room)

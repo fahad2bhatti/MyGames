@@ -77,6 +77,8 @@ var _names: Array[Label] = []  # the chosen car, on the menu and in the garage
 var _counts: Array[Label] = []
 var _stats: Array = []         # [value label, bar] per line of _stat_panel
 var _tab := "engine"
+var _trial := {}               # the upgrades on show that SAVE has not kept yet; empty = none
+var _save: Button
 var _tabs := {}                # part -> its button
 var _options: BoxContainer
 var _effect: Label
@@ -103,6 +105,7 @@ func setup(m: Node) -> void:
 
 func open(p: String) -> void:
 	page = p
+	_trial = {}
 	visible = p != ""
 	_start.visible = p == "start"
 	_menu.visible = p == "menu"
@@ -362,13 +365,16 @@ func _look_at(shot: String) -> void:
 	_move.tween_property(_car_holder, "rotation:y", d[4], 0.7)
 
 func _tab_shot() -> String:
-	return "engine_rear" if _tab == "engine" and Car.spec_of(Car.pick()).model.get_file() in ["car.glb", "retro_gt.glb", "f1_car.glb", "baaz.glb", "shikra.glb"] else _tab
+	return "engine_rear" if _tab == "engine" and Car.spec_of(Car.pick()).model.get_file() in ["f1_car.glb", "baaz.glb", "shikra.glb"] else _tab
+
+func _tune() -> Dictionary: # of the car on show
+	return _trial if _trial else Tuning.of(Car.pick())
 
 func _show_car(i: int) -> void:
 	_awake = STILL
 	if _car_holder.get_child_count() > 1:
 		_car_holder.get_child(1).free()
-	var tune := Tuning.of(i)
+	var tune := _tune()
 	var spec := Tuning.tuned(Car.spec_of(i), tune)
 	_loaded = [load(spec.model)]
 	if spec.style != "BIKE":
@@ -573,6 +579,7 @@ func _picker() -> Array:
 		b.custom_minimum_size = Vector2(_px(58), _px(44))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
+			_trial = {}
 			# The main menu has a dedicated vehicle switch. Garage and network pickers span all models.
 			if page == "menu":
 				var current := Car.pick()
@@ -616,7 +623,7 @@ func _build_garage() -> Control:
 	mid.add_child(top)
 	var title := _stack(true, -4)
 	top.add_child(title)
-	_car_title(title, 26)
+	_car_title(title, 21)
 	var pick := _picker()
 	_garage_next = pick[1]
 	pick[0].size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -629,8 +636,20 @@ func _build_garage() -> Control:
 	panel.add_child(_stat_panel())
 	top.add_child(panel)
 	mid.add_child(_gap())
+	var line := _stack(false, 12)
+	mid.add_child(line)
 	_effect = _label("", 15, SUB)
-	mid.add_child(_effect)
+	_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(_effect)
+	_save = _button("SAVE", 16, true)
+	_save.custom_minimum_size = Vector2(_px(110), _px(42))
+	_save.pressed.connect(func():
+		for part: String in _trial:
+			Tuning.fit(Car.pick(), part, _trial[part])
+		_trial = {}
+		_refresh()
+		_garage_next.grab_focus())
+	line.add_child(_save)
 	_options = _stack(false, 7)
 	_options.custom_minimum_size.y = _px(54)
 	mid.add_child(_options)
@@ -646,7 +665,7 @@ func _fill_options() -> void:
 	for c in _options.get_children():
 		_options.remove_child(c)
 		c.queue_free()
-	var tune := Tuning.of(Car.pick())
+	var tune := _tune()
 	for i in Tuning.PARTS[_tab].size():
 		var swatch: bool = _tab == "paint" and i > 0
 		var b := _button("" if swatch else Tuning.PARTS[_tab][i], 15, tune[_tab] == i)
@@ -659,7 +678,10 @@ func _fill_options() -> void:
 			chip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, _px(6))
 			b.add_child(chip)
 		b.pressed.connect(func():
-			Tuning.fit(Car.pick(), _tab, i)
+			_trial = _tune().duplicate()
+			_trial[_tab] = i
+			if _trial == Tuning.of(Car.pick()):
+				_trial = {}
 			_refresh()
 			_options.get_child(i).grab_focus())
 		_options.add_child(b)
@@ -672,16 +694,18 @@ func _fill_options() -> void:
 	elif _tab not in ["engine", "brakes"]:
 		text += "   looks only"
 	_effect.text = text
+	_save.disabled = _trial.is_empty()
+	_save.text = "SAVED" if _save.disabled else "SAVE"
 
 func _refresh() -> void:
 	var i: int = Car.pick()
-	var spec := Tuning.tuned(Car.spec_of(i), Tuning.of(i))
+	var spec := Tuning.tuned(Car.spec_of(i), _tune())
 	_show_car(i)
 	_vehicle_switch.text = "CARS" if spec.style == "BIKE" else "BIKES"
 	for l in _names:
 		l.text = spec.name
 	for l in _counts:
-		l.text = "%s  ·  %02d / %02d" % [spec.style, Car.garage().find(i) + 1, Car.CARS.size()]
+		l.text = "%s  ·  %02d / %02d" % [spec.style, Car.garage().find(i) + 1, Car.garage().size()]
 	# Full bars are the best car with everything fitted.
 	# top_kmh is where the drive fades to nothing; the body's damping (0.1 /s) holds the car below that (drive_test measures it).
 	var top: float = spec.top_kmh / (1.0 + 0.01 * spec.top_kmh / 3.6 / (2.0 * spec.force / spec.mass))

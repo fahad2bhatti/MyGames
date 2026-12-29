@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-godot}"
 command -v "$GODOT" >/dev/null || { echo "Godot not found. Use: GODOT=/path/to/godot bash tests/run_all.sh"; exit 2; }
-CARS="${CARS:-0 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21}" # 1 and 2 are repaints of car 0
+CARS="${CARS:-0 6 9 10 11 12 13 14 15 16 17 18 19 20 21}" # 1 and 2 are repaints of car 0; 3 4 5 7 8 are gone
 XDG_DATA_HOME="$(mktemp -d)"; export XDG_DATA_HOME
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 UD="$XDG_DATA_HOME/godot/app_userdata/$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)"
@@ -47,7 +47,7 @@ run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd
 for p in ground walls lap tour; do run "city $p" --script res://tests/city_test.gd -- "$p"; done
-for c in "0 3 4" "5 6 7" "8 9 10" "11 12" "13 14" "15 16" "17 18" "19 20" "21"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
+for c in "0 6" "9 10" "11 12" "13 14" "15 16" "17 18" "19 20" "21"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
 printf '[car]\n\ni=20\n' > "$UD/car.cfg"; printf '[cars]\n\n20=2306099\n' > "$UD/tuning.cfg" # a push has to work with every upgrade fitted too
 run "city traffic, upgraded car" --script res://tests/city_traffic_test.gd
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # highway_test leaves its last car fully upgraded
@@ -61,7 +61,7 @@ for p in motorway murree nathia abbott naran babusar hunza passu; do run "northe
 for p in "motorway 1" "murree -1" "nathia 1" "abbott -1" "naran 1" "babusar -1" "hunza 1" "passu -1"; do run "northern places, end to end: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- drive $p; done
 for p in "motorway -1" "motorway 1" "nathia 1" "babusar 1" "hunza 1"; do run "northern places, through the tunnel: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- cross $p; done
 run "northern places: the one behind is freed" --fixed-fps 60 --script res://tests/pak_test.gd -- free murree 1
-printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway and northern road tests leave a tuned STREET COUPE behind
+printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway and northern road tests leave a tuned car behind
 for p in north desert home ahead; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
 run "inside of the car" --script res://tests/cockpit_test.gd
 run "cabins of all the cars" --script res://tests/cockpit_test.gd -- cars

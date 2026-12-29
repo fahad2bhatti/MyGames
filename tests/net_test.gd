@@ -90,7 +90,7 @@ func _ready_up() -> void:
 
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
-	Car.set_pick({host = 0, far = 6, near = 8}[role])
+	Car.set_pick({host = 0, far = 6, near = 15}[role])
 	if role == "far":
 		Car.Tuning.fit(6, "spoiler", 3)
 		Car.Tuning.fit(6, "paint", 5)
@@ -111,7 +111,7 @@ func _run() -> void:
 	await _wait("three in the room", func(): return Room.current and Room.current.players.size() == 3)
 	await _wait("the room page", func(): return current_scene.menu.page == "room")
 	var cars: Array = Room.current.players.values().map(func(p): return [p.name, p.car])
-	_check(["HOST", 0] in cars and ["FAR", 6] in cars and ["NEAR", 8] in cars, "names and cars: %s" % str(cars))
+	_check(["HOST", 0] in cars and ["FAR", 6] in cars and ["NEAR", 15] in cars, "names and cars: %s" % str(cars))
 
 	await _ready_up()
 	await _to_race(1)

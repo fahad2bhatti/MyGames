@@ -110,7 +110,7 @@ func _run() -> void:
 func _every_car() -> void: # a cabin of its own, with instruments that tell the truth
 	var Car := load("res://scripts/car.gd")
 	var designs := {}
-	var cars := range(Car.CARS.size()).filter(func(i): return Car.spec_of(i).style != "BIKE") # those have bikes_test.gd
+	var cars: Array = Car.garage().filter(func(i): return Car.spec_of(i).style != "BIKE") # those have bikes_test.gd
 	for i: int in cars:
 		await _load(i)
 		var bad := []

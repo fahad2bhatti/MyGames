@@ -19,7 +19,7 @@ func _meshes(n: Node) -> Array:
 
 func _run() -> void:
 	var stock := Tuning.unpack(0)
-	for i in Car.CARS.size():
+	for i in Car.garage():
 		var spec := Car.spec_of(i)
 		_check(Tuning.of(i) == stock and Tuning.tuned(spec, stock) == spec, "%s: stock is the car as it was" % spec.name)
 	Tuning.fit(6, "engine", 3)
@@ -29,7 +29,7 @@ func _run() -> void:
 	for n: int in [-1, 1 << 62, -(1 << 60), 0x777777]:
 		var t := Tuning.unpack(n)
 		_check(Tuning.PARTS.keys().all(func(p): return t[p] >= 0 and t[p] < Tuning.PARTS[p].size()) and Tuning.unpack(Tuning.pack(t)) == t, "a wild number from another phone is safe: %d" % n)
-	for i in Car.CARS.size():
+	for i in Car.garage():
 		if i in [1, 2]: # repaints of car 0
 			continue
 		var bad := []
@@ -42,8 +42,8 @@ func _run() -> void:
 				root.add_child(model)
 				var before := _meshes(model).size()
 				Tuning.dress(model, spec, tune)
-				var fitted := _meshes(model).filter(func(m): return str(m.name).get_slice("_", 0) in ["Engine", "Spoiler", "Kit", "Rim", "Disc", "Caliper", "Rest"] and str(m.name).get_slice("_", 1).left(1).is_valid_int() or m.name == "Rest")
-				var want: int = 0 if spec.style == "BIKE" else {engine = 1, brakes = 5, paint = 0, spoiler = 1, rims = 9, kit = 1}[part] # a bike keeps its own parts
+				var fitted := _meshes(model).filter(func(m): return str(m.name).get_slice("_", 0) in ["Spoiler", "Kit", "Rim", "Disc", "Caliper", "Rest"] and str(m.name).get_slice("_", 1).left(1).is_valid_int() or m.name == "Rest")
+				var want: int = 0 if spec.style == "BIKE" else {engine = 0, brakes = 5, paint = 0, spoiler = 1, rims = 9, kit = 1}[part] # the engine is not seen, a bike keeps its own parts
 				if fitted.filter(func(m): return m.name != "Rest").size() != want:
 					bad.append("%s %d: %d parts of %d" % [part, option, fitted.size(), want])
 				for m: MeshInstance3D in fitted:

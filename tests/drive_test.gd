@@ -56,12 +56,7 @@ func _run() -> void:
 const F1 := [2.2, 290.0]
 const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); within 10 %
 	"RED ARROW": F1, "BLUE BOLT": F1, "SOLAR": F1,
-	"STREET COUPE": [4.0, 220.0],
-	"JDM DRIFT": [3.6, 230.0],
 	"MUSCLE GT": [3.2, 250.0],
-	"WRC RALLY": [3.4, 210.0],
-	"SAPPHIRE": [2.8, 270.0],
-	"RETRO GT": [3.6, 245.0],
 	"SHAHEEN V12": [2.6, 400.0],
 	"SULTAN W16": [2.4, 298.0],
 	"SEHRA 4X4": [4.6, 176.0],
@@ -114,14 +109,6 @@ func _target_test() -> void:
 	car.guard = guard
 	var want: Array = TARGETS[car.spec.name]
 	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
-	if car.spec.name == "WRC RALLY":
-		var other := 0.0 # best cornering grip on gravel among the other cars
-		for i in car.CARS.size():
-			var o: Dictionary = car.spec_of(i)
-			if o.name != car.spec.name:
-				other = maxf(other, o.grip_front * o.gravel_grip)
-		var mine: float = car.spec.grip_front * car.spec.gravel_grip
-		_check("best car on gravel", mine > other * 1.2, "grip %.2f, next best %.2f" % [mine, other])
 	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
 
 # From exactly 100 km/h on the flat pad: on the maps' straights the car has slowed down before the test brakes, or runs downhill.

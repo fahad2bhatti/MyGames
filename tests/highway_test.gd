@@ -15,7 +15,7 @@ func _run() -> void:
 	cfg.save("user://map.cfg")
 	var cars := Array(OS.get_cmdline_user_args()).map(func(a: String) -> int: return int(a))
 	var Car: GDScript = load("res://scripts/car.gd")
-	for i: int in (cars if cars else range(Car.CARS.size())):
+	for i: int in (cars if cars else Car.garage()):
 		if not cars and i in [1, 2]: # the same car as 0 in other colours
 			continue
 		Car.set_pick(i)

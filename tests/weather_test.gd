@@ -32,7 +32,7 @@ func _look() -> Array:
 func _run() -> void:
 	var car_script: GDScript = load("res://scripts/car.gd")
 	var picked: int = car_script.pick()
-	car_script.set_pick(3) # has headlights, the F1 has none
+	car_script.set_pick(19) # NAFEES GT: has headlights, the F1 has none
 	for map_name in ["open", "circuit"]:
 		await _load(map_name)
 		var w: Node = main.weather

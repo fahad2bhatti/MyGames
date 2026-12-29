@@ -101,7 +101,7 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 
 **Jaan kar aisa hai**
 - SHAHEEN stock 400; engine STAGE 3 ke sath 427. User se abhi nahi poocha gaya ke 400 hi had ho ya nahi.
-- 2026-12-27 se har car ki awaaz asli engine ki nayi recording se hai (`tools/recordings/SOURCES.md`). SAPPHIRE aur SHAHEEN ek hi V10 par hain, RETRO, FAULAD aur SHAHANSHAH ek V8 par, SARDAR aur NAWAB ek V8 par, JDM aur TOOFAN ek six par: rpm aur zor alag. Phone par sunna baqi.
+- 2026-12-27 se har car ki awaaz asli engine ki nayi recording se hai (`tools/recordings/SOURCES.md`). SHAHEEN V10 par hai, FAULAD aur SHAHANSHAH ek V8 par, SARDAR aur NAWAB ek V8 par, TOOFAN ek six par: rpm aur zor alag. Phone par sunna baqi.
 - Garage ka km/h ab `menu.gd` mein drag ke formula se aata hai, 0.935 wale andaze se nahi.
 - SUVs ki `cab` hull alag hai aur `awd` (TOOFAN bhi `awd`).
 
@@ -134,4 +134,3 @@ Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein si
 - [ ] chhoti ghaas aur patthar door par (140-180 m) achanak aate hain
 - [ ] Antigravity ne dhund aur roshni har map par badli (`gfx.gd`, `main.gd`, `weather.gd`): user ki raaye baqi
 - [ ] GPU crash (DEVICE_LOST): wajah nahi mili. 2026-12-26 ko 22 minute ki drive mein nahi aaya; ye theek hone ka saboot nahi
-- [ ] STREET COUPE STAGE 3 valley ke pul ke paas (sample 456-472) rail se lag kar phansti ya ulatti hai

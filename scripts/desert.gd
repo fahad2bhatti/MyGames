@@ -28,7 +28,7 @@ const N := 301         # ground points along one side
 const SKY := {top = Color(0.0, 0.31, 0.66), horizon = Color(0.90, 0.83, 0.68), cloud = Color(1.0, 0.95, 0.88), cover = 0.66}
 const HAZE := [Color(0.84, 0.70, 0.54), Color(0.93, 0.62, 0.42)] # at noon, at sunset
 const CANYON := Vector3(730, -345, 400) # x, z, radius of the part that dust lies in
-const WRECKS := ["muscle_gt", "retro_gt", "street_coupe"]
+const WRECKS := ["muscle_gt", "shaheen", "nawab"]
 const PAINTS := [Color(0.16, 0.30, 0.33), Color(0.52, 0.40, 0.22), Color(0.42, 0.10, 0.06)]
 # kind -> [m from which it is no longer drawn, side of the squares drawn in one go, collider: radius and height, a box, or 0 = its hull]
 const KINDS := {

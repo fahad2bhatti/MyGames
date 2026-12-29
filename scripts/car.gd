@@ -1,6 +1,6 @@
 extends VehicleBody3D
 signal rail_hit(pos: Vector3, power: float) # guardrail impact: world position, closing speed (m/s)
-# Wraps the Blender hypercar (assets/car.glb): glTF front faces +Z, and VehicleBody3D drives toward +Z too.
+# Wraps a Blender model: glTF front faces +Z, and VehicleBody3D drives toward +Z too.
 
 const TAIL_ON := 0.8     # running-light emission (kept moderate so ACES keeps it red, not pink)
 const TAIL_BRAKE := 5.5  # brake-light emission
@@ -94,22 +94,18 @@ const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
 	{name = "SOLAR", paint = Color(0.95, 0.72, 0.05)},
-	{name = "SAPPHIRE", model = "res://assets/car.glb", force = 7450.0, top_kmh = 290.0, grip_front = 2.65, grip_rear = 2.82, gravel_grip = 0.55, grass_grip = 0.45}, # sharp and balanced
-	{name = "STREET COUPE", model = "res://assets/street_coupe.glb", # beginner car: the front lets go first, so it runs wide instead of spinning
-		mass = 1250.0, force = 5450.0, top_kmh = 240.0, ride = 0.02, grip_front = 2.4, grip_rear = 2.7, gravel_grip = 0.6, downforce = 5.0, spring = 45.0},
-	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
-		mass = 1250.0, force = 5900.0, top_kmh = 250.0, ride = 0.085, grip_front = 2.44, grip_rear = 2.72, gravel_grip = 0.6, downforce = 5.0, spring = 45.0, drift = 18.0},
+	{}, # SAPPHIRE. An empty row is a car that is gone (2026-12-30): saves and other phones know the cars by their number
+	{}, # STREET COUPE
+	{}, # JDM DRIFT
 	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, eye = Vector2(1.14, 0.6), # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
 		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 57.5},
-	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
-		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 46.0},
-	{name = "RETRO GT", model = "res://assets/retro_gt.glb", wheel_f = 0.33, wheel_r = 0.35, # 80s wedge: strong and quick, a little less tidy than SAPPHIRE
-		mass = 1400.0, force = 6900.0, top_kmh = 262.0, grip_front = 2.4, grip_rear = 2.58, gravel_grip = 0.55, grass_grip = 0.45, downforce = 5.0, spring = 50.0, brake = 69.0},
+	{}, # WRC RALLY
+	{}, # RETRO GT
 	{name = "SHAHEEN V12", style = "HYPERCAR", model = "res://assets/shaheen.glb", wheel_f = 0.345, wheel_r = 0.36, # wedge hypercar: 400 km/h, the fastest of all. The stiff spring holds the downforce of that speed
 		mass = 1500.0, force = 9800.0, top_kmh = 437.0, grip_front = 2.68, grip_rear = 2.82, gravel_grip = 0.5, grass_grip = 0.4, downforce = 5.5, spring = 120.0, brake = 77.0},
 	{name = "SULTAN W16", style = "HYPERCAR", model = "res://assets/sultan.glb", wheel_f = 0.35, wheel_r = 0.365, # heavy grand tourer: the strongest pull and the highest top speed, wide in tight bends
 		mass = 1950.0, force = 12600.0, top_kmh = 320.0, grip_front = 2.35, grip_rear = 2.5, gravel_grip = 0.5, grass_grip = 0.4, downforce = 8.0, brake = 96.5},
-	{name = "SEHRA 4X4", style = "OFF-ROAD", model = "res://assets/sehra.glb", wheel_f = 0.43, wheel_r = 0.43, eye = Vector2(1.42, 0.95), # expedition wagon: heavy, slow to turn on asphalt, but sand hardly bothers it (gravel is WRC RALLY's: at least 20 % ahead of all others)
+	{name = "SEHRA 4X4", style = "OFF-ROAD", model = "res://assets/sehra.glb", wheel_f = 0.43, wheel_r = 0.43, eye = Vector2(1.42, 0.95), # expedition wagon: heavy, slow to turn on asphalt, but sand hardly bothers it
 		mass = 2000.0, force = 7600.0, top_kmh = 190.0, ride = 0.03, grip_front = 1.7, grip_rear = 1.85, gravel_grip = 0.85, grass_grip = 0.92, downforce = 2.0, spring = 32.0, rest = 0.25, travel = 0.24, roll = 1.4,
 		awd = true, hull = Vector3(1.05, 0.3, 2.35), cab = Vector4(0.72, 1.95, -2.05, 0.45), brake = 70.0},
 	{name = "BAGOLA BUGGY", style = "OFF-ROAD", model = "res://assets/bagola.glb", wheel_f = 0.39, wheel_r = 0.45, eye = Vector2(1.2, 0.75), # light and nimble: the most grip on sand
@@ -151,19 +147,21 @@ static func spec_of(i: int) -> Dictionary:
 	return BASE.merged(defaults, true).merged(CARS[i], true)
 # The garage lists the cars by style, and by speed inside a style. Saves and other phones keep using the CARS index.
 static func garage() -> Array:
-	var ids: Array = range(CARS.size())
+	var ids: Array = range(CARS.size()).filter(func(i: int) -> bool: return not CARS[i].is_empty())
 	ids.sort_custom(func(a: int, b: int) -> bool:
 		var x := spec_of(a)
 		var y := spec_of(b)
 		return [STYLES.find(x.style), x.top_kmh, a] < [STYLES.find(y.style), y.top_kmh, b])
 	return ids
+static func known(i: int) -> int: # any number is safe; asked for every packet of another phone
+	return i if i >= 0 and i < CARS.size() and not CARS[i].is_empty() else 0
 static func next_pick(by: int) -> int: # by: -1 or 1, the garage's arrows
 	var ids := garage()
 	return ids[posmod(ids.find(pick()) + by, ids.size())]
 const CAR_FILE := "user://car.cfg"
 static func pick() -> int:
 	var c := ConfigFile.new()
-	return clampi(int(c.get_value("car", "i", 0)) if c.load(CAR_FILE) == OK else 0, 0, CARS.size() - 1)
+	return known(int(c.get_value("car", "i", 0)) if c.load(CAR_FILE) == OK else 0)
 static func set_pick(i: int) -> void:
 	var c := ConfigFile.new()
 	c.set_value("car", "i", i % CARS.size())
