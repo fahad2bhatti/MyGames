@@ -20,7 +20,7 @@ const TEXT := Look.TEXT
 const SUB := Look.SUB
 # Where the showroom camera stands: position, what it looks at, lens, how far the car sits off the middle (m), and how far the car is turned.
 const SHOTS := {
-	start = [Vector3(5.0, 0.85, 6.0), Vector3(0, 0.75, 0), 37.0, Vector2(-1.8, 0.15), 0.0],
+	start = [Vector3(5.0, 0.8, 6.0), Vector3(0, 0.72, 0), 31.0, Vector2(-1.45, 0.32), 0.0],
 	menu = [Vector3(-4.7, 1.35, 6.4), Vector3(0, 0.6, 0), 35.0, Vector2(-1.3, -0.4), 0.0],
 	mp = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	settings = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
@@ -35,6 +35,16 @@ const SHOTS := {
 	spoiler = [Vector3(-3.5, 3.3, 5.6), Vector3(0, 0.65, 0.2), 36.0, Vector2(-0.3, -0.35), PI],
 	kit = [Vector3(-4.4, 1.0, 5.8), Vector3(0, 0.45, 0), 36.0, Vector2(-0.3, -0.35), 0.0],
 }
+const FLOOR := "
+shader_type spatial;
+render_mode unshaded, shadows_disabled;
+uniform sampler2D baked : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float lit = 1.0;
+void fragment() { // polished: the flatter one looks along it, the more it shows of what stands on it (_build_stage)
+	ALBEDO = texture(baked, UV).rgb * lit;
+	ALPHA = mix(0.92, 0.5, pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5));
+}"
+const SWEEP := 0.9 # s the light runs over a car that comes in; shorter than STILL
 const STILL := 1.0 # s after the last change; the reflections need a few frames
 const TABS := {engine = "ENGINE", brakes = "BRAKES", paint = "PAINT", spoiler = "SPOILER", rims = "RIMS", kit = "BODY KIT"}
 
@@ -45,6 +55,11 @@ var main: Node
 var _k := 1.0 # pixels per design unit: the design is 390 high and at least 705 wide
 var _stage: SubViewportContainer
 var _car_holder: Node3D
+var _env: Environment
+var _lamps := {}   # light -> its full strength
+var _room: Array[Material] = []
+var _shown := -1   # the car on the plate
+var _sweep: Tween
 var _cam: Camera3D
 var _move: Tween
 var _loaded: Array # the car on show and its parts, so a tap in the garage does not read them from disk again
@@ -271,14 +286,33 @@ func _build_stage() -> void:
 	_stage.resized.connect(func(): _awake = STILL)
 	var room: Node3D = load("res://assets/garage.glb").instantiate() # models/garage.py; its light is in the texture
 	for mi: MeshInstance3D in room.find_children("*", "MeshInstance3D", true, false):
-		(mi.get_active_material(0) as BaseMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var m := mi.get_active_material(0) as BaseMaterial3D
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		if mi.name == "Floor" and Gfx.high():
+			var glass := ShaderMaterial.new()
+			glass.shader = Shader.new()
+			glass.shader.code = FLOOR
+			glass.set_shader_parameter("baked", m.albedo_texture)
+			mi.material_override = glass
+			_room.append(glass)
+		else:
+			_room.append(m)
 	vp.add_child(room)
+	if Gfx.high(): # the room once more, upside down under the floor
+		var under: Node3D = room.duplicate()
+		under.find_child("Floor", true, false).free()
+		under.scale.y = -1.0
+		vp.add_child(under)
 	for d: Array in [[Vector3(-50, -35, 0), 1.9], [Vector3(-40, 140, 0), 1.3]]:
-		var light := DirectionalLight3D.new()
-		light.rotation_degrees = d[0]
-		light.light_energy = d[1]
-		vp.add_child(light)
+		for side: int in ([1, -1] if Gfx.high() else [1]): # -1: from below, for the mirrored car
+			var light := DirectionalLight3D.new()
+			light.rotation_degrees = d[0] * Vector3(side, 1, 1)
+			light.light_energy = d[1]
+			light.light_cull_mask = 1 if side > 0 else 2
+			_lamps[light] = d[1]
+			vp.add_child(light)
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("0b0d12")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -304,6 +338,7 @@ func _build_stage() -> void:
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sm.albedo_texture = tex
+	sm.render_priority = 1 # over the floor, which is see-through too
 	q.material = sm
 	shadow.mesh = q
 	shadow.position.y = 0.015
@@ -312,22 +347,51 @@ func _build_stage() -> void:
 	vp.add_child(_car_holder)
 	_cam = Camera3D.new()
 	vp.add_child(_cam)
+	_light(1.0) # the room's material outlives a scene: it may have been left dark
 
-# What the paint mirrors: a dark hall with rows of tube lights.
+# What the paint mirrors: a dark hall, one long softbox along each side of the car, thinner tubes above them.
 func _studio() -> Sky:
-	var img := Image.create(128, 64, false, Image.FORMAT_RGBF)
-	img.fill(Color(0.05, 0.055, 0.07))
-	img.fill_rect(Rect2i(0, 33, 128, 31), Color(0.025, 0.025, 0.03))
-	img.fill_rect(Rect2i(0, 26, 128, 6), Color(0.16, 0.13, 0.1))
-	for x in [4, 36, 68, 100]:
-		img.fill_rect(Rect2i(x, 6, 20, 5), Color(2.6, 2.7, 3.0))
-		img.fill_rect(Rect2i(x + 6, 17, 12, 3), Color(1.3, 1.25, 1.2))
+	var img := Image.create(256, 128, false, Image.FORMAT_RGBF)
+	img.fill(Color(0.045, 0.05, 0.065))
+	img.fill_rect(Rect2i(0, 54, 256, 10), Color(0.15, 0.125, 0.1))
+	for x: int in [64, 192]: # left and right of the car; 0 and 128 are its tail and its nose
+		img.fill_rect(Rect2i(x - 38, 30, 76, 7), Color(4.2, 4.4, 4.8))
+		img.fill_rect(Rect2i(x - 30, 14, 60, 3), Color(2.4, 2.4, 2.5))
+	for x: int in [18, 110, 134, 226]:
+		img.fill_rect(Rect2i(x, 34, 5, 22), Color(2.6, 2.7, 3.0))
+	for y in range(64, 128): # the polished floor shows it all again, darker
+		for x in 256:
+			img.set_pixel(x, y, img.get_pixel(x, 127 - y) * 0.3)
 	var mat := PanoramaSkyMaterial.new()
 	mat.panorama = ImageTexture.create_from_image(img)
 	var sky := Sky.new()
 	sky.sky_material = mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.radiance_size = Sky.RADIANCE_SIZE_256 if Gfx.high() else Sky.RADIANCE_SIZE_128
 	return sky
+
+func _light(v: float) -> void: # 0 dark, 1 all lamps on
+	_awake = STILL
+	for m in _room:
+		if m is ShaderMaterial:
+			m.set_shader_parameter("lit", v)
+		else:
+			(m as BaseMaterial3D).albedo_color = Color(v, v, v)
+	for l: DirectionalLight3D in _lamps:
+		l.light_energy = _lamps[l] * v
+	_env.ambient_light_energy = 0.4 * v
+	_env.background_energy_multiplier = v
+
+func lights_on() -> void: # intro.gd, as it fades: the tubes catch at the second try
+	_light(0.02)
+	_start.modulate.a = 0.0 # its name would show through the opening's own
+	var t := create_tween()
+	t.tween_property(_start, "modulate:a", 1.0, 0.5).set_delay(0.55)
+	t = create_tween()
+	t.tween_interval(0.35)
+	var from := 0.02
+	for d: Array in [[0.55, 0.04], [0.08, 0.1], [0.7, 0.05], [0.25, 0.09], [1.0, 0.45]]:
+		t.tween_method(_light, from, d[0], d[1])
+		from = d[0]
 
 func _process(delta: float) -> void:
 	_awake -= delta
@@ -366,6 +430,13 @@ func _tab_shot() -> String:
 
 func _show_car(i: int) -> void:
 	_awake = STILL
+	if _shown != i: # another car: the lights run over it once, nose to tail
+		_shown = i
+		if _sweep:
+			_sweep.kill()
+		_env.sky_rotation.y = 1.5
+		_sweep = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_sweep.tween_property(_env, "sky_rotation:y", 0.0, SWEEP)
 	if _car_holder.get_child_count() > 1:
 		_car_holder.get_child(1).free()
 	var tune := Tuning.of(i)
@@ -387,33 +458,28 @@ func _show_car(i: int) -> void:
 			var m := mi.get_active_material(s) as BaseMaterial3D
 			if m and m.resource_name in Tuning.BODY_PAINT:
 				Car.shine(m, false, spec.metal)
+	if Gfx.high(): # its image in the floor
+		var twin: Node3D = model.duplicate()
+		for mi: MeshInstance3D in twin.find_children("*", "MeshInstance3D", true, false):
+			mi.layers = 2
+			for s in mi.mesh.get_surface_count() if mi.mesh else 0:
+				var m := mi.get_active_material(s) as BaseMaterial3D
+				if m and m.metallic > 0.3: # metal only mirrors, and from down there it sees a dark floor
+					m = m.duplicate()
+					m.metallic = 0.3
+					mi.set_surface_override_material(s, m)
+		var flip := Transform3D(Basis.from_scale(Vector3(1, -1, 1)), Vector3.ZERO)
+		twin.transform = model.transform.affine_inverse() * flip * model.transform
+		model.add_child(twin)
 
 # ---------------- Pages ----------------
-func _logo(size: float) -> Control:
-	var col := _stack(true, 2)
-	var row := _stack(false, size * 0.28)
-	row.add_child(_label("JUNOON", size))
-	row.add_child(_label("ROAD", size, AMBER))
-	col.add_child(row)
-	var lane := Control.new() # the middle line of the road
-	lane.custom_minimum_size.y = _px(size * 0.09)
-	lane.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lane.draw.connect(func():
-		var h := lane.size.y
-		for i in 7:
-			var x := h * 9.0 * i
-			lane.draw_colored_polygon(PackedVector2Array([Vector2(x + h, 0), Vector2(x + h * 6.0, 0), Vector2(x + h * 5.0, h), Vector2(x, h)]), AMBER if i < 5 else Color(AMBER, 0.75 - 0.3 * (i - 4))))
-	col.add_child(lane)
-	return col
-
 func _build_start() -> Control:
-	var s := _screen([[Vector2(0, 0), Vector2(0.55, 0.6), 0.9], [Vector2(0, 1), Vector2(0.5, 0.5), 0.8]])
+	var s := _screen([[Vector2(0, 0), Vector2(0.62, 0.62), 0.95], [Vector2(0, 1), Vector2(0.5, 0.5), 0.8]])
 	var col := _stack(true, 14) # the name at the top, the button at the bottom: the car stands between them
 	s[1].add_child(col)
-	col.add_child(_logo(56))
-	var l := _label("One valley. One city. One mountain.", 17, SUB)
-	col.add_child(l)
+	col.add_child(Look.logo(56, _k))
 	col.add_child(_gap())
+	col.add_child(_label("From the desert to the snows of Hunza", 17))
 	_start_btn = _button("START ENGINE", 25, true)
 	_start_btn.custom_minimum_size = Vector2(_px(250), _px(58))
 	_start_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -428,7 +494,7 @@ func _build_menu() -> Control:
 	var left := _stack(true, 8)
 	left.custom_minimum_size.x = _px(262)
 	row.add_child(left)
-	left.add_child(_logo(25))
+	left.add_child(Look.logo(25, _k))
 	left.add_child(_gap())
 	var cards: Array[Button] = []
 	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, desert, north, Islamabad", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Cars, bikes and upgrades", false, 48]]:
@@ -589,7 +655,7 @@ func _picker() -> Array:
 	return [row, buttons[1]]
 
 func _build_garage() -> Control:
-	var s := _screen([[Vector2(0, 0.5), Vector2(0.38, 0.5), 0.85], [Vector2(0.5, 1), Vector2(0.5, 0.6), 0.85]])
+	var s := _screen([[Vector2(0, 0.5), Vector2(0.38, 0.5), 0.85], [Vector2(0.5, 1), Vector2(0.5, 0.6), 0.85], [Vector2(0.5, 0), Vector2(0.5, 0.3), 0.8]])
 	var row := _stack(false, 14)
 	s[1].add_child(row)
 	var left := _stack(true, 6)
@@ -614,11 +680,21 @@ func _build_garage() -> Control:
 	row.add_child(mid)
 	var top := _stack(false, 12)
 	mid.add_child(top)
-	var title := _stack(true, -4)
-	top.add_child(title)
-	_car_title(title, 26)
 	var pick := _picker()
 	_garage_next = pick[1]
+	for b: Button in pick[0].get_children():
+		b.custom_minimum_size.x = _px(50)
+	var plate := PanelContainer.new() # between the arrows and always as wide, so they stay under the thumb
+	plate.add_theme_stylebox_override("panel", Look.box(SLATE, EDGE, _k, 6))
+	plate.custom_minimum_size.x = _px(204)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var title := _stack(true, -4)
+	_car_title(title, 21)
+	for l: Label in title.get_children():
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	plate.add_child(title)
+	pick[0].add_child(plate)
+	pick[0].move_child(plate, 1)
 	pick[0].size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top.add_child(pick[0])
 	top.add_child(_gap())
