@@ -85,6 +85,10 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
 }
 const F1 := {model = "res://assets/f1_car.glb", style = "F1", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
+const BIKE := {style = "BIKE", wheel_f = 0.304, wheel_r = 0.324, ride = 0.0,
+	hull = Vector3(0.32, 0.23, 1.06), cab = Vector4(0.19, 1.49, -0.2, 0.34),
+	eye = Vector2(1.38, 0.45), spring = 85.0, roll = 0.0, steer = 0.39,
+	grip_front = 2.15, grip_rear = 2.45, downforce = 0.46, metal = 0.42}
 const CARS := [
 	{name = "RED ARROW"},
 	{name = "BLUE BOLT", paint = Color(0.05, 0.25, 0.85)},
@@ -131,14 +135,19 @@ const CARS := [
 		mass = 1300.0, force = 8800.0, top_kmh = 371.0, grip_front = 2.66, grip_rear = 2.82, gravel_grip = 0.45, grass_grip = 0.38, downforce = 5.5, spring = 105.0, brake = 68.0},
 	{name = "SHIKRA F6", style = "SPORT", model = "res://assets/shikra.glb", wheel_f = 0.345, wheel_r = 0.365, eye = Vector2(1.06, 0.55), metal = 0.4, # rear-engined sports car on a short wheelbase: strong grip at the back, quick off the line
 		mass = 1480.0, force = 9500.0, top_kmh = 355.0, grip_front = 2.62, grip_rear = 2.82, gravel_grip = 0.52, grass_grip = 0.42, downforce = 6.0, spring = 90.0, brake = 76.0},
+	{name = "NINJA H2R", style = "BIKE", model = "res://assets/bike_h2r.glb", mass = 305.0, force = 2030.0, top_kmh = 392.0, brake = 15.5},
+	{name = "BMW S 1000 RR", style = "BIKE", model = "res://assets/bike_s1000rr.glb", mass = 285.0, force = 1740.0, top_kmh = 331.0, brake = 14.2},
+	{name = "PANIGALE V4", style = "BIKE", model = "res://assets/bike_panigale.glb", mass = 280.0, force = 1770.0, top_kmh = 346.0, brake = 14.5, grip_front = 2.25},
+	{name = "HAYABUSA", style = "BIKE", model = "res://assets/bike_hayabusa.glb", mass = 340.0, force = 1950.0, top_kmh = 320.0, brake = 16.8},
 ]
-const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR"] # garage order, slowest kind first
+const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR", "BIKE"] # garage order, slowest kind first
 const Tuning := preload("res://scripts/tuning.gd")
 const Settings := preload("res://scripts/settings.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
 var spec := Tuning.tuned(spec_of(pick()), tune)
 static func spec_of(i: int) -> Dictionary:
-	return BASE.merged({} if CARS[i].has("model") else F1, true).merged(CARS[i], true)
+	var defaults := BIKE if CARS[i].get("style") == "BIKE" else ({} if CARS[i].has("model") else F1)
+	return BASE.merged(defaults, true).merged(CARS[i], true)
 # The garage lists the cars by style, and by speed inside a style. Saves and other phones keep using the CARS index.
 static func garage() -> Array:
 	var ids: Array = range(CARS.size())
@@ -162,6 +171,9 @@ var _held := 0.0            # s the steering has been held one way (signed)
 var _loose := 0.0           # 0..1: how far a drift car's rear tyres have let go
 var guard := Callable()     # set by main on the valley road: position -> [left direction, offset from centre, rail offset]
 var bump := Callable()      # set by net_race.gd: physics state -> [velocity change, yaw rate change] from the other players' cars
+var front_rotor: Node3D
+var rear_rotor: Node3D
+var _spin := 0.0
 var body: Node3D            # the drawn car without its wheels
 var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
@@ -210,7 +222,20 @@ func _ready() -> void:
 	Tuning.dress(model, spec, tune)
 
 	var wheels: Array[Node3D] = []
-	_find_wheels(model, wheels)
+	if spec.style == "BIKE":
+		front_rotor = model.find_child("RotorFront*", true, false)
+		rear_rotor = model.find_child("RotorRear*", true, false)
+		# A narrow pair of suspension rays per tyre keeps the arcade chassis balanced.
+		inertia = mass * Vector3(0.48, 0.39, 0.18)
+		for rotor: Node3D in [front_rotor, rear_rotor]:
+			for side in [-1, 1]:
+				var mount := Node3D.new()
+				mount.name = "Wheel_" + ("F" if rotor == front_rotor else "R") + ("L" if side == 1 else "R")
+				model.add_child(mount)
+				mount.position = model.to_local(rotor.global_position) + Vector3.RIGHT * side * 0.07
+				wheels.append(mount)
+	else:
+		_find_wheels(model, wheels)
 	for w in wheels:
 		var front: bool = "FL" in w.name or "FR" in w.name
 		var vw := VehicleWheel3D.new()
@@ -403,22 +428,32 @@ func _find_wheels(n: Node, out: Array[Node3D]) -> void:
 func is_braking() -> bool:
 	return brake_override > 0.0 or Input.is_key_pressed(KEY_SPACE)
 
+# Both local and remote bikes bank about the contact line, independent of the collision hull.
+func pose_bike(speed: float, yaw: float, steer: float, delta: float) -> void:
+	var bank := clampf(-atan(speed * yaw / 9.8), -0.78, 0.78)
+	body.rotation.z = lerpf(body.rotation.z, bank, 1.0 - exp(-7.0 * delta))
+	body.position.y = -0.066 * (1.0 - cos(body.rotation.z))
+	_spin += speed * delta
+	front_rotor.basis = Basis(Vector3.UP, steer) * Basis(Vector3.RIGHT, _spin / spec.wheel_f)
+	rear_rotor.basis = Basis(Vector3.RIGHT, _spin / spec.wheel_r)
+
 func _physics_process(delta: float) -> void:
 	var fv := linear_velocity.dot(global_transform.basis.z) # + forward / - backward
 	var t := throttle_override if throttle_override != 0.0 else Input.get_axis(&"ui_down", &"ui_up")
-	var braking := is_braking() or (t < 0.0 and fv > 1.5) # REV while rolling forward brakes first
+	# REV brakes until the transmission can engage R. Never drive against the brake.
+	var braking := is_braking() or (t < 0.0 and fv >= 0.5)
 	foot = Vector2(0.0 if t < 0.0 and braking else absf(t), float(braking))
 	if cruise > 0.0:
 		if braking or t < 0.0 or not engine_on or fv < cruise * 0.6: # the driver ends it, or a crash or a hill that is too steep
 			cruise = 0.0
 		elif t == 0.0:
 			t = clampf((cruise - fv) * 3.0, 0.0, 1.0)
-	if not engine_on:
+	if not engine_on or (t < 0.0 and braking):
 		t = 0.0
 	throttle = t
 	# Transmission state (not signed velocity, so a spinning car sliding backwards never reads R): R is selected by
 	# pulling reverse while stopped/rolling back, D by any throttle, N once it has come to rest.
-	if t < 0.0 and fv < 0.5:
+	if t < 0.0:
 		gear = -1
 	elif t > 0.0:
 		gear = 1
@@ -476,6 +511,8 @@ func _physics_process(delta: float) -> void:
 	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
 	steer_lock = minf(spec.steer, _wheelbase * minf(1.15 * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass), TURN_MAX) / spd2)
 	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * quick * (1.0 if s != 0.0 else 1.6))
+	if front_rotor:
+		pose_bike(fv, angular_velocity.dot(global_basis.y), steering, delta)
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
 	if _tipped_time > 1.5:
 		_reset_upright()

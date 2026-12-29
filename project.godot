@@ -15,6 +15,7 @@ sensors/enable_accelerometer=true
 
 [rendering]
 renderer/rendering_method="mobile"
+renderer/rendering_method.windows="gl_compatibility"
 rendering_device/pipeline_cache/save_chunk_size_mb=0.1
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/size.mobile=4096

@@ -79,7 +79,7 @@ static func dress(model: Node3D, spec: Dictionary, tune: Dictionary) -> void:
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(s) as BaseMaterial3D
-			if m and m.resource_name in BODY_PAINT:
+			if m and (m.resource_name in BODY_PAINT or (spec.style == "BIKE" and m.resource_name.begins_with("Mat_Paint"))):
 				if body == null:
 					body = m
 					if spec.paint != null:
@@ -88,7 +88,7 @@ static func dress(model: Node3D, spec: Dictionary, tune: Dictionary) -> void:
 						body.albedo_texture = null # RETRO GT's own colour is in its texture
 				if spec.paint != null:
 					mi.set_surface_override_material(s, body)
-	if tune.engine + tune.brakes + tune.spoiler + tune.rims + tune.kit == 0:
+	if spec.style == "BIKE" or tune.engine + tune.brakes + tune.spoiler + tune.rims + tune.kit == 0:
 		return
 	var parts: Node3D = load("res://assets/parts/" + spec.model.get_file()).instantiate()
 	if tune.spoiler:

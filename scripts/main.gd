@@ -76,6 +76,7 @@ var _cruise_btn: Button
 var _window_btn: Button
 var cam_mode := 0
 var free_cam := false
+var _speed_panel: PanelContainer
 var speed_label: Label
 var rpm_bar: Control
 var map_ctl: Control
@@ -425,7 +426,7 @@ func _build_contact_shadow() -> void:
 	if not Gfx.high(): # a decal costs a Mali-G52 2.4 of 27 ms; this flat picture lies between the wheels (_process)
 		var flat := MeshInstance3D.new()
 		flat.mesh = PlaneMesh.new()
-		flat.mesh.size = Vector2(2.7, 5.2)
+		flat.mesh.size = Vector2(1.1, 2.55) if car.front_rotor else Vector2(2.7, 5.2)
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -439,7 +440,7 @@ func _build_contact_shadow() -> void:
 	# Projected onto the road as a Decal so it never shows edge-on as a line.
 	contact_shadow = Decal.new()
 	contact_shadow.texture_albedo = _soft_tex(1.4)
-	contact_shadow.size = Vector3(2.7, 3.0, 5.2)
+	contact_shadow.size = Vector3(1.1, 3.0, 2.55) if car.front_rotor else Vector3(2.7, 3.0, 5.2)
 	contact_shadow.modulate = Color(0, 0, 0, 0.8)
 	contact_shadow.albedo_mix = 1.0
 	contact_shadow.upper_fade = 0.2
@@ -715,7 +716,7 @@ func _build_touch_ui() -> void:
 		if CAM_MODES[cam_mode] == "INSIDE" and not Cockpit.has(car.spec):
 			cam_mode += 1
 		_show_inside(CAM_MODES[cam_mode] == "INSIDE")
-		camb.text = CAM_MODES[cam_mode]
+		camb.text = "RIDER" if car.front_rotor and CAM_MODES[cam_mode] == "INSIDE" else CAM_MODES[cam_mode]
 		free_cam = CAM_MODES[cam_mode] == "FREE"
 		car.frozen = free_cam
 		orbit_yaw = car.rotation.y + PI
@@ -742,6 +743,7 @@ func _build_touch_ui() -> void:
 
 	# Compact digital speedo + gear, top-centre on a dark rounded panel.
 	var panel := PanelContainer.new()
+	_speed_panel = panel
 	var psb := StyleBoxFlat.new()
 	psb.bg_color = Color(0.04, 0.05, 0.07, 0.65)
 	psb.set_corner_radius_all(int(_ui_size.y * 0.03))
@@ -857,11 +859,17 @@ func _show_switches() -> void:
 
 func _show_inside(on: bool) -> void:
 	if on and cockpit == null:
-		cockpit = Cockpit.new()
+		cockpit = preload("res://scripts/bike_cockpit.gd").new() if car.front_rotor else Cockpit.new()
 		car.body.add_child(cockpit)
 		cockpit.setup(car)
 	elif cockpit:
 		cockpit.show_inside(on)
+	if car.front_rotor:
+		_speed_panel.visible = not on
+		# Keep touch controls usable while clearing the view of the grips.
+		for b in _hud.get_children():
+			if b is Button and (b.is_in_group("steer_button") or b == _cruise_btn or b == _engine_btn):
+				b.modulate.a = 0.42 if on else 1.0
 	cam.near = 0.04 if on else 0.1
 	_look_finger = -1
 
@@ -1389,7 +1397,7 @@ func _process(delta: float) -> void:
 			cockpit.look = cockpit.look.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta)) # eyes back on the road
 		cockpit.weather(weather.wet(), weather.air, weather.mode == "NIGHT" or weather.covered())
 		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
-		cam.fov = cockpit.FOV
+		cam.fov = 65.0 if car.front_rotor else cockpit.FOV
 		cam.global_transform = seen * car.body.transform * cockpit.head()
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
@@ -1398,7 +1406,10 @@ func _process(delta: float) -> void:
 	# which is what shrank it to a speck; now the distance is fixed with a <=12 % pullback at top speed.
 	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-10.0 * delta)).normalized()
 	var dist := (9.5 if high else 7.0) * (1.0 + 0.12 * sp)
-	var target := seen.origin - _cam_dir * dist + Vector3.UP * (4.4 if high else 2.6)
+	var bike_view: bool = car.front_rotor != null and not high
+	if bike_view:
+		dist *= 0.59
+	var target := seen.origin - _cam_dir * dist + Vector3.UP * (4.4 if high else (1.95 if bike_view else 2.6))
 	if not _cam_ready:
 		cam.global_position = target
 		_cam_ready = true

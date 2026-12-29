@@ -61,6 +61,9 @@ var _delivery_btn: Button
 var _garage_btn: Button
 var _net_btn: Button
 var _settings_btn: Button
+var _vehicle_switch: Button
+static var _last_car := 0
+static var _last_bike := -1
 var _garage_next: Button
 var _story_title: Label
 var _story_sub: Label
@@ -325,6 +328,11 @@ func _process(delta: float) -> void:
 func _look_at(shot: String) -> void:
 	_awake = STILL
 	var d: Array = SHOTS[shot]
+	var bike: bool = Car.spec_of(Car.pick()).style == "BIKE"
+	if bike and shot == "menu":
+		d = [Vector3(-5.2, 1.55, 6.85), Vector3(0, 0.87, 0), 35.0, Vector2(-0.99, -0.22), 0.0]
+	elif bike and shot in TABS:
+		d = [Vector3(-5.8, 2.05, 3.6), Vector3(0, 1.0, 0), 38.0, Vector2(0.08, -0.28), 0.0]
 	var at := Transform3D(Basis.IDENTITY, d[0]).looking_at(d[1])
 	if _move:
 		_move.kill()
@@ -351,9 +359,17 @@ func _show_car(i: int) -> void:
 		_car_holder.get_child(1).free()
 	var tune := Tuning.of(i)
 	var spec := Tuning.tuned(Car.spec_of(i), tune)
-	_loaded = [load(spec.model), load("res://assets/parts/" + spec.model.get_file())]
+	_loaded = [load(spec.model)]
+	if spec.style != "BIKE":
+		_loaded.append(load("res://assets/parts/" + spec.model.get_file()))
 	var model: Node3D = _loaded[0].instantiate()
 	_car_holder.add_child(model)
+	var bike: bool = spec.style == "BIKE"
+	_car_holder.get_child(0).scale = Vector3(0.46, 1, 0.76) if bike else Vector3.ONE
+	if bike:
+		model.find_child("Rider*", true, false).visible = false
+		model.find_child("Gloves*", true, false).visible = false
+		model.scale *= 1.84
 	Tuning.dress(model, spec, tune)
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count() if mi.mesh else 0:
@@ -404,7 +420,7 @@ func _build_menu() -> Control:
 	left.add_child(_logo(25))
 	left.add_child(_gap())
 	var cards: Array[Button] = []
-	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, desert or the north", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Upgrades, paint and parts", false, 48]]:
+	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, desert or the north", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Cars, bikes and upgrades", false, 48]]:
 		var c := _card(d[0], d[1], d[2])
 		c[0].custom_minimum_size.y = _px(d[3])
 		left.add_child(c[0])
@@ -434,6 +450,19 @@ func _build_menu() -> Control:
 	_settings_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_settings_btn.pressed.connect(open.bind("settings"))
 	right.add_child(_settings_btn)
+	_vehicle_switch = _button("BIKES", 16, true)
+	_vehicle_switch.custom_minimum_size = Vector2(_px(120), _px(44))
+	_vehicle_switch.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_vehicle_switch.pressed.connect(func():
+		if Car.spec_of(Car.pick()).style == "BIKE":
+			_last_bike = Car.pick()
+			Car.set_pick(_last_car)
+		else:
+			_last_car = Car.pick()
+			Car.set_pick(_last_bike if _last_bike >= 0 else Car.garage().back())
+		_refresh()
+		_look_at("menu"))
+	right.add_child(_vehicle_switch)
 	right.add_child(_gap())
 	_car_title(right, 26)
 	right.add_child(_picker()[0])
@@ -505,7 +534,14 @@ func _picker() -> Array:
 		b.custom_minimum_size = Vector2(_px(58), _px(44))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
-			Car.set_pick(Car.next_pick(step))
+			# The main menu has a dedicated vehicle switch. Garage and network pickers span all models.
+			if page == "menu":
+				var current := Car.pick()
+				var bikes: bool = Car.spec_of(current).style == "BIKE"
+				var group := Car.garage().filter(func(i): return (Car.spec_of(i).style == "BIKE") == bikes)
+				Car.set_pick(group[posmod(group.find(current) + step, group.size())])
+			else:
+				Car.set_pick(Car.next_pick(step))
 			_refresh()
 			if page == "garage":
 				_look_at(_tab_shot()))
@@ -562,7 +598,11 @@ func _build_garage() -> Control:
 	return s[0]
 
 func _fill_options() -> void:
+	var bike: bool = Car.spec_of(Car.pick()).style == "BIKE"
+	if bike and _tab not in ["engine", "brakes", "paint"]:
+		_tab = "engine"
 	for part in _tabs:
+		_tabs[part].visible = not bike or part in ["engine", "brakes", "paint"]
 		Look.paint(_tabs[part], part == _tab, _k)
 	for c in _options.get_children():
 		_options.remove_child(c)
@@ -598,6 +638,7 @@ func _refresh() -> void:
 	var i: int = Car.pick()
 	var spec := Tuning.tuned(Car.spec_of(i), Tuning.of(i))
 	_show_car(i)
+	_vehicle_switch.text = "CARS" if spec.style == "BIKE" else "BIKES"
 	for l in _names:
 		l.text = spec.name
 	for l in _counts:
