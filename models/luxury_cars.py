@@ -469,7 +469,7 @@ class Car:
 # ---------------- the cars, slowest first ----------------
 # body: y, then (x, z) of floor edge, lower side, widest line, shoulder, inner fender, z of the centre.  cabin: y, base, middle, roof edge (x, z), z of the centre.
 # wheels: front y, radius, width, rear y, radius, width, outer face.  room: front, back, floor, top of the cockpit.
-SARDAR = dict(paint=(.62, .60, .55), second=(.015, .016, .018), rim_color=(.42, .43, .46), caliper=(.05, .05, .055), rim="six", flare=.035, gap=.055, haunch=(.012, .018), round=(.30, .06, .05), skirt=False, fin=1.5,
+SARDAR = dict(paint=(.74, .74, .71), second=(.015, .016, .018), rim_color=(.018, .019, .022), caliper=(.05, .05, .055), rim="six", flare=.035, gap=.055, haunch=(.012, .018), round=(.30, .06, .05), skirt=False, fin=1.5,
               body=[(-2.35, .74, .42, .86, .48, .88, .86, .84, 1.00, .50, 1.04, 1.05), (-2.20, .86, .36, .96, .45, .98, .90, .92, 1.08, .58, 1.10, 1.12),
                     (-1.80, .90, .34, 1.00, .44, 1.02, .95, .95, 1.14, .62, 1.15, 1.18), (-1.00, .90, .34, .99, .44, 1.00, .98, .94, 1.19, .62, 1.19, 1.22),
                     (0.0, .90, .34, .98, .44, 1.00, .98, .95, 1.20, .64, 1.20, 1.21), (1.40, .90, .34, 1.01, .45, 1.03, .98, .95, 1.20, .64, 1.20, 1.21),
@@ -482,31 +482,46 @@ SARDAR = dict(paint=(.62, .60, .55), second=(.015, .016, .018), rim_color=(.42, 
 
 
 def sardar(c):
-    mouth = [(-.44, .62), (.44, .62), (.60, .82), (.52, 1.00), (-.52, 1.00), (-.60, .82)]
-    c.mouth(mouth, -2.16, "h", 4, thick=.030, rim=.024)
+    # one wide black honeycomb, a bright bar across it with the name, black louvres under slim lamps
+    mouth = [(-.48, .60), (.48, .60), (.58, .76), (.55, 1.03), (-.55, 1.03), (-.58, .76)]
+    c.mouth(mouth, -2.16, "mesh", 6, "trim", "trim", .014, .034)
     c.mouth([(-.62, .47), (.62, .47), (.54, .56), (-.54, .56)], -2.18, "v", 4, "trim", "trim")
+    nose = lambda x, z: c.on((x, -3, z), FRONT).y
+    across = [-.56 + .14 * k for k in range(9)]
     c.skin()
-    c.lamp([(.63, .86), (.84, .87)], [(.61, 1.01), (.85, 1.00)], [[(.65, .985), (.82, .978)], [(.65, .885), (.81, .89)]], [(.69, .935, .036), (.78, .937, .036)])
-    c.tail_lamp([(.74, .80), (.88, .80)], [(.72, 1.14), (.86, 1.13)])
-    c.tail_lamp([(.20, 1.06), (.70, 1.06)], [(.20, 1.10), (.70, 1.10)])
+    c.lamp([(.62, .91), (.86, .92)], [(.59, 1.02), (.87, 1.01)], [[(.61, .935), (.84, .945)], [(.84, .945), (.85, .99)]], [(x, .985, .019) for x in (.66, .72, .78)])
+    for a_, b_ in zip(across, across[1:]):
+        bar(c.det["chrome"], (a_, nose(a_, .90) - .012, .90), (b_, nose(b_, .90) - .012, .90), .02, .062)
+    y = nose(0, .90) - .03
+    box(c.det["trim"], (0, y, .90), (.46, .022, .092))
+    lettering(c.det["chrome"], "SARDAR", .068, lambda a, b: (a, y - .0125, .90 + b), fine=3, fat=.03)
+    for s in (-1, 1):
+        for k in range(5):  # louvres beside the grille
+            z = .56 + k * .062
+            bar(c.det["trim"], (s * .64, nose(s * .64, z) - .006, z), (s * .86, nose(s * .86, z) - .006, z + .012), .026, .030)
+    c.tail_lamp([(.48, .99), (.90, .99)], [(.45, 1.12), (.91, 1.13)])
     c.bumper(-1, .50, .18, "trim", 1.92, .18)
     c.bumper(1, .52, .18, "trim", 1.92, .18)
     c.splitter("metal", .40, [(0, -2.40), (.50, -2.37), (.62, -2.18)])
-    c.plates(.52, .80, "JR 205")
-    c.badge(1.035, "SARDAR", .90, .085)
+    c.plates(.45, .74, "JR 205")
+    c.badge(1.075, "SARDAR", .91, .085)
+    lettering(c.det["trim"], "SARDAR", .085, lambda a, b: c.on((-a * 1.2, 3, .91 + b), BACK, .017))  # in black: the body is white
     c.doors([(-.90, 1.12), (-.93, .70), (-.82, .46), (.08, .46), (.10, 1.18)], [(.10, .46), (.85, .46), (1.00, .85), (1.08, 1.18)])
-    c.handles([(-.20, 1.05), (.72, 1.05)], "chrome")
+    c.handles([(-.20, 1.05), (.72, 1.05)], "trim")
+    c.lines("chrome", B([(-.43, 1.065), (.43, 1.065)]), BACK, .03, .004, .006)
     for s in (-1, 1):
         c.lines("trim", U([(s * .66, -1.02), (s * .62, -1.7), (s * .50, -2.16)]), TOP)
-        c.lines("paint", U([(s * .30, -1.0), (s * .28, -1.6), (s * .30, -2.12)]), TOP, .05, .0, .012)  # hood ribs
-        c.lines("chrome", X(s, [(-.86, .62), (.0, .62), (.90, .62)]), (-s, 0, 0), .05, .004, .004)
+        c.lines("paint", U([(s * .30, -1.0), (s * .28, -1.6), (s * .30, -2.12)]), TOP, .07, .0, .018)  # hood ribs
         loft(c.det["trim"], [[(s * x, y, z) for x, z in ((.90, .36), (1.08, .34), (1.09, .39), (.90, .43))] for y in (-.94, .90)])  # side step
-        for y0_, y1_ in ((-.30, 1.90),):  # roof rails
-            bar(c.det["metal"], (s * .66, y0_, 2.00), (s * .66, y1_, 2.00), .045, .03)
-            for y in (y0_ + .05, .80, y1_ - .05):
-                bar(c.det["trim"], (s * .66, y, 1.86), (s * .66, y, 2.00), .04, .06)
-    c.mirrors(-.82, 1.30)
-    c.exhaust(.55, .49, .06, out=.09)
+        bar(c.det["trim"], (s * .66, -.30, 2.00), (s * .66, 1.90, 2.00), .06, .042)  # roof rails
+        for y in (-.25, .80, 1.85):
+            bar(c.det["trim"], (s * .66, y, 1.86), (s * .66, y, 2.00), .06, .08)
+    for y in (.25, 1.40):  # cross bars
+        bar(c.det["trim"], (-.66, y, 2.005), (.66, y, 2.005), .07, .03)
+    y = c.on((0, 3, 1.80), BACK).y
+    plate(c.det["trim"], [(-.62, y - .16, 1.83), (.62, y - .16, 1.83), (.55, y + .10, 1.79), (-.55, y + .10, 1.79)], (0, 0, 1), .03)  # spoiler over the back window
+    c.mirrors(-.82, 1.30, "trim")
+    c.exhaust(.55, .43, .045, out=.05)
 
 
 FAULAD = dict(paint=(.028, .031, .036), second=(.012, .012, .013), rim_color=(.014, .015, .017), caliper=(.62, .012, .01), rim="pairs6", flare=.055, gap=.055, haunch=(.006, .008), round=(.22, .04, .04), skirt=False, roof_edge=(1, .10),

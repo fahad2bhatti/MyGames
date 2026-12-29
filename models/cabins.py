@@ -1160,8 +1160,8 @@ car("bagola", eye=(-.31, .22, 1.22), D=-.31, cowl=1.0, tub=(.58, .585, -.62), fl
     seats="bucket", rear="none", belt="accent", plus=buggy, door=dict(pull="strap", band="band", low="band", top="soft", rest=False, speaker=None))
 
 # SARDAR V8: a chief's car: cream leather in diamonds, dark walnut, a wide screen
-car("sardar", eye=(-.36, .22, 1.55), cowl=1.30, floor=.13, sleeve=(.62, .60, .56), glove=(.11, .055, .028), accent=(.62, .42, .20), leather=(.44, .38, .29), soft=(.050, .040, .034), roof_cloth=(.42, .39, .34), seat=(.50, .44, .34), seat2=(.46, .40, .31), wood=((.20, .085, .030), (.075, .028, .010)), badge="V8", dash="tier", light=True, glow=(1.0, .62, .25),
-    tint=(1.0, .78, .45), top=240, step=40, revs=7, cluster=dict(kind="twin", h=.120, z=.722, hood="box", skin="soft"), wheel=dict(r=.184, spokes=((90, "wide"), (270, "wide"), (155, "blade"), (205, "blade")), hub="pad", rim="soft", grip="band", spoke="soft", keys=True, ink="alu"),
+car("sardar", eye=(-.36, .22, 1.55), cowl=1.30, floor=.13, sleeve=(.07, .07, .075), glove=(.11, .055, .028), accent=(.60, .012, .01), leather=(.034, .033, .035), soft=(.040, .040, .043), roof_cloth=(.11, .11, .115), seat=(.042, .041, .044), seat2=(.28, .014, .014), wood=((.035, .035, .040), (.012, .012, .015)), badge="V8", dash="tier", light=True, glow=(1.0, .08, .04),
+    tint=(1.0, .40, .34), top=240, step=40, revs=7, cluster=dict(kind="twin", h=.120, z=.722, hood="box", skin="soft"), wheel=dict(r=.184, spokes=((90, "wide"), (270, "wide"), (155, "blade"), (205, "blade")), hub="pad", rim="soft", grip="band", spoke="soft", keys=True, ink="alu"),
     tablet=dict(z=.826, y=-.444, w=.250, h=.105), stack=dict(top=.735, low=.580, w=.200, yt=-.440, yb=-.405, skin="gloss", edge="alu", rows=[("vents", .708), ("knobs", .655, 3, .019), ("keys", .608, 6)]),
     console=dict(path="high", half=.105, skin="band", edge="alu", items=[("start", .0, -.37), ("auto", .0, -.20), ("cups", 0, -.04), ("dial", 0, .08, .026)], rest="seat"),
     vents=dict(kind="chrome", r=.030, z=.700), seats="chair", quilt="diamond", rear="bench", door=dict(pull="lever", low="seat", light=True))
