@@ -142,6 +142,12 @@ func _run() -> void:
 		main.Car.set_pick(i)
 		menu._refresh()
 		_check(menu._names[0].text == main.Car.CARS[i].name and menu._stats.all(func(l): return l[1].value > 0.0 and l[1].value <= 100.0), "%s: %s, grip %s" % [menu._names[0].text, menu._stats[0][0].text, menu._stats[3][0].text])
+	var seen := {}
+	var next: Button = menu._menu.find_children("*", "Button", true, false).filter(func(b): return b.text == "▶")[0]
+	for i in main.Car.garage().size():
+		next.pressed.emit()
+		seen[main.Car.pick()] = true
+	_check(seen.size() == main.Car.garage().size(), "the arrows on the menu go through every car and bike")
 	menu._garage_btn.pressed.emit()
 	await _frames(3)
 	_check(menu.page == "garage" and root.gui_get_focus_owner() == menu._garage_next, "GARAGE opens the garage")

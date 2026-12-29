@@ -639,14 +639,7 @@ func _picker() -> Array:
 		b.custom_minimum_size = Vector2(_px(58), _px(44))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
-			# The main menu has a dedicated vehicle switch. Garage and network pickers span all models.
-			if page == "menu":
-				var current := Car.pick()
-				var bikes: bool = Car.spec_of(current).style == "BIKE"
-				var group := Car.garage().filter(func(i): return (Car.spec_of(i).style == "BIKE") == bikes)
-				Car.set_pick(group[posmod(group.find(current) + step, group.size())])
-			else:
-				Car.set_pick(Car.next_pick(step))
+			Car.set_pick(Car.next_pick(step))
 			_refresh()
 			if page == "garage":
 				_look_at(_tab_shot()))

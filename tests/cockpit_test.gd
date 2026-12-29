@@ -82,9 +82,8 @@ func _run() -> void:
 		quit()
 		return
 	await _load(SHAHEEN)
-	_check(_views() == ["CHASE", "HIGH", "HOOD", "INSIDE", "FREE"], "SHAHEEN has one")
+	_check(_views() == ["CHASE", "HIGH", "HOOD", "INSIDE"], "SHAHEEN has one")
 	car.frozen = false
-	main.free_cam = false
 	main.cam_mode = 3
 	main._show_inside(true)
 	var pit: Node3D = main.cockpit
@@ -103,6 +102,7 @@ func _run() -> void:
 	await _secs(0.5)
 	_check(not AudioServer.is_bus_effect_enabled(AudioServer.get_bus_index(&"ENGINE"), 0) and AudioServer.get_bus_volume_db(AudioServer.get_bus_index(&"WORLD")) == 0.0, "outside nothing is muffled")
 	_check(pit._hidden.all(seen) and not pit.visible, "and back outside")
+	await _swipe()
 	await _places()
 	print("PASS" if ok else "FAIL")
 	quit()
@@ -121,6 +121,11 @@ func _every_car() -> void: # a cabin of its own, with instruments that tell the 
 		for k in 4: # the display goes on with the engine
 			pit.update(0.5, 0.4, "4", 100.0, false, main.km)
 		designs[pit.path(car.spec)] = true
+		var eye := Vector3(0, car.spec.eye.x, car.spec.eye.y)
+		for n: MeshInstance3D in car.body.find_children("*", "MeshInstance3D", true, false):
+			var to: Transform3D = n.global_transform.affine_inverse() * car.body.global_transform
+			if n.mesh and not pit.is_ancestor_of(n) and n.mesh.generate_triangle_mesh().intersect_ray(to * eye, to.basis * Vector3.UP):
+				bad.append("the bonnet camera is under " + n.name)
 		if pit.told.has("g"):
 			if absf(pit._dial.get_shader_parameter("kmh") * pit.told.top - 100.0) > 0.1:
 				bad.append("the needle does not show 100 km/h")
@@ -282,13 +287,54 @@ func _head(pit: Node3D) -> void:
 	await _drag(free, Vector2(5000, 5000), 0)
 	_check(pit.look.x <= pit.HEAD.x and absf(pit.look.y) <= pit.HEAD.y, "...but not further than a neck goes")
 	await _touch(free, 0, false)
+	main._put_car(200, -3.0, 0.0, 0.0)
 	await _secs(1.5)
-	_check(pit.look.length() < 0.02, "let go, the driver looks ahead again")
+	_check(pit.look.x > 0.4, "let go in a car that stands, the driver goes on looking there")
+	car.throttle_override = 1.0
+	await _secs(1.5)
+	_check(pit.look.length() < 0.02 and car.linear_velocity.length() > 3.0, "it drives off, the driver looks ahead again")
+	car.throttle_override = 0.0
+	main._put_car(200, -3.0, 0.0, 0.0)
+	await _secs(0.5)
 	var gas := _button("GAS").get_global_rect().get_center()
 	await _touch(gas, 0, true)
 	await _drag(gas, Vector2(-120, 0), 0)
 	_check(pit.look.length() < 0.02 and car.throttle_override == 1.0, "the thumb on GAS does not turn it")
 	await _touch(gas, 0, false)
+
+func _swipe() -> void: # the views from outside turn too, and the car obeys in all of them
+	var free := Vector2(root.size) * Vector2(0.55, 0.6)
+	for mode: String in ["CHASE", "HIGH", "HOOD"]:
+		main.cam_mode = main.CAM_MODES.find(mode)
+		main._put_car(200, -3.0, 0.0, 0.0)
+		await _secs(1.0)
+		var view := func() -> Basis: return car.global_basis.inverse() * main.cam.global_basis
+		var place: Basis = view.call()
+		var off := func() -> float: return rad_to_deg(place.get_rotation_quaternion().angle_to(view.call().get_rotation_quaternion()))
+		await _touch(free, 0, true)
+		await _drag(free, Vector2(200, 0), 0)
+		await _touch(free, 0, false)
+		await _secs(1.5)
+		var turned: float = off.call()
+		car.throttle_override = 1.0
+		await _secs(2.0)
+		_check(turned > 50.0 and off.call() < 3.0 and car.linear_velocity.length() > 5.0, "%s: a swipe turns it %.0f deg and it stays while the car stands; with gas it drives and the view is back in its place (%.1f deg)" % [mode, turned, off.call()])
+		car.throttle_override = 0.0
+	main._put_car(200, -3.0, 0.0, 0.0)
+	main.cam_mode = 0
+	var wall := StaticBody3D.new()
+	var box := CollisionShape3D.new()
+	box.shape = BoxShape3D.new()
+	box.shape.size = Vector3(0.5, 20, 40)
+	wall.add_child(box)
+	main.add_child(wall)
+	wall.global_transform = Transform3D(car.global_basis, car.global_transform * Vector3(4, 0, 0))
+	main._turn = Vector2(-PI / 2, 0)
+	await _secs(1.0)
+	var at: Vector3 = car.to_local(main.cam.global_position)
+	_check(at.x > 1.5 and at.x < 3.8, "a wall 4 m beside the car: the camera stays on this side of it (%.1f m)" % at.x)
+	wall.free()
+	main._turn = Vector2.ZERO
 
 func _engine() -> void:
 	main._put_car(200, -3.0, 0.0, 0.0)

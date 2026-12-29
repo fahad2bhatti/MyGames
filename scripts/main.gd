@@ -65,19 +65,18 @@ var _cp_flash := 0.0
 var _gate: Node3D
 const MAP_FILE := "user://map.cfg"
 
-# Free-orbit inspection camera
-const CAM_MODES := ["CHASE", "HIGH", "HOOD", "INSIDE", "FREE"] # INSIDE only for a car that has an inside, see cockpit.gd
+const CAM_MODES := ["CHASE", "HIGH", "HOOD", "INSIDE"] # INSIDE only for a car that has an inside, see cockpit.gd
 const Cockpit := preload("res://scripts/cockpit.gd")
 var cockpit: Node3D          # built the first time the player looks
 var km := 0.0                # on the clock of this car, see _save_km
 var _km_of := 0              # whose clock: the garage picks the next car before this scene ends
-var _look_finger := -1       # the finger that turns the driver's head
+var _look_finger := -1       # the finger that turns the view
+var _turn := Vector2.ZERO    # rad it has turned the view from its place: round the car, and up (INSIDE has cockpit.look)
 var _starting: Tween         # the starter motor is running
 var _engine_btn: Button
 var _cruise_btn: Button
 var _window_btn: Button
 var cam_mode := 0
-var free_cam := false
 var _speed_panel: PanelContainer
 var speed_label: Label
 var rpm_bar: Control
@@ -130,9 +129,6 @@ var sparks: CPUParticles3D
 var spark_burst: CPUParticles3D
 var impact_dust: CPUParticles3D
 var gear_label: Label
-var orbit_yaw := 0.0
-var orbit_pitch := 0.3
-var orbit_dist := 7.0
 var _ui_size := Vector2(1920, 1080)
 var _ring_mat: ShaderMaterial # distant mountains: haze colour follows the day cycle
 var story: Node
@@ -722,18 +718,15 @@ func _build_touch_ui() -> void:
 			b.visible = not Settings.tilt()
 		ui.add_child(b)
 
-	# CAM cycles chase -> high chase -> hood -> free orbit (car held still while orbiting).
+	# CAM cycles chase -> high chase -> hood -> inside.
 	var camb := _mk_btn("CHASE", Color(0.35, 0.65, 1.0), Vector2(0.885, 0.04), Vector2(0.1, 0.11), 0.045)
 	camb.pressed.connect(func():
 		cam_mode = (cam_mode + 1) % CAM_MODES.size()
 		if CAM_MODES[cam_mode] == "INSIDE" and not Cockpit.has(car.spec):
-			cam_mode += 1
+			cam_mode = 0
+		_turn = Vector2.ZERO
 		_show_inside(CAM_MODES[cam_mode] == "INSIDE")
-		camb.text = "RIDER" if car.front_rotor and CAM_MODES[cam_mode] == "INSIDE" else CAM_MODES[cam_mode]
-		free_cam = CAM_MODES[cam_mode] == "FREE"
-		car.frozen = free_cam
-		orbit_yaw = car.rotation.y + PI
-		orbit_pitch = 0.3)
+		camb.text = "RIDER" if car.front_rotor and CAM_MODES[cam_mode] == "INSIDE" else CAM_MODES[cam_mode])
 	ui.add_child(camb)
 	var pb := _mk_btn("II", Color(1.0, 1.0, 1.0), Vector2(0.775, 0.04), Vector2(0.09, 0.11), 0.05)
 	pb.pressed.connect(_set_paused.bind(true))
@@ -1071,6 +1064,7 @@ func _set_paused(on: bool) -> void:
 	get_tree().paused = on and race == null # the others drive on
 	_pause_ui.visible = on
 	if on: # pedals held into the pause are off until pressed again; the app may not come back
+		_look_finger = -1
 		_save_km()
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
 
@@ -1096,7 +1090,7 @@ func end_race() -> void:
 	if race:
 		race.queue_free()
 		race = null
-		car.frozen = free_cam
+		car.frozen = false
 
 func _race_update(delta: float) -> void:
 	lap_label.visible = own == null or race != null
@@ -1270,28 +1264,19 @@ func _rpm_target(kmh: float) -> float:
 	return maxf(r, 0.26 + (0.55 if g == 1 and car.spec.style == "BIKE" else 0.4) * absf(car.throttle))
 
 # ---------------- Camera & per-frame updates ----------------
-func _input(event: InputEvent) -> void:
-	if not free_cam:
-		return
-	var rel := Vector2.ZERO
-	if event is InputEventScreenDrag:
-		rel = event.relative
-	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
-		rel = event.relative
-	if rel != Vector2.ZERO:
-		orbit_yaw -= rel.x * 0.006
-		orbit_pitch = clampf(orbit_pitch - rel.y * 0.006, 0.05, 0.9) # never straight down onto the roof
-
-func _unhandled_input(event: InputEvent) -> void: # a finger beside the buttons turns the driver's head
-	if CAM_MODES[cam_mode] != "INSIDE":
-		return
+func _unhandled_input(event: InputEvent) -> void: # a finger beside the buttons turns the view: the driver's head inside, the camera round the car outside
 	if event is InputEventScreenTouch:
 		if event.pressed and _look_finger < 0:
 			_look_finger = event.index
 		elif not event.pressed and event.index == _look_finger:
 			_look_finger = -1
 	elif event is InputEventScreenDrag and event.index == _look_finger:
-		cockpit.turn_head(event.relative * PI / _ui_size.y)
+		var by: Vector2 = event.relative * PI / _ui_size.y
+		if CAM_MODES[cam_mode] == "INSIDE":
+			cockpit.turn_head(by)
+			return
+		var far := 1.6 if CAM_MODES[cam_mode] == "HOOD" else PI # behind the bonnet camera is only the windscreen
+		_turn = Vector2(clampf(wrapf(_turn.x - by.x, -PI, PI), -far, far), clampf(_turn.y - by.y, -0.3, 0.6)) # never into the road or straight down onto the roof
 
 func _watch_fps(delta: float) -> void:
 	if car.linear_velocity.length() < 5.0 or (regions and regions._work): # a region being built slows it down for a while only
@@ -1395,28 +1380,21 @@ func _process(delta: float) -> void:
 		contact_shadow.global_rotation = Vector3(0, seen.basis.get_euler().y, 0)
 	_update_fx(delta)
 
-	if free_cam:
-		cam.fov = lerp(cam.fov, 60.0, 1.0 - exp(-6.0 * delta))
-		orbit_dist = clampf(orbit_dist - car.throttle_override * delta * 6.0, 2.5, 25.0)
-		var focus := seen.origin + Vector3.UP * 0.6
-		var off := Vector3(cos(orbit_pitch) * sin(orbit_yaw), sin(orbit_pitch), cos(orbit_pitch) * cos(orbit_yaw)) * orbit_dist
-		cam.global_position = focus + off
-		cam.look_at(focus)
-		return
-
 	var cb := seen.basis
 	var flat := Vector3(cb.z.x, 0.0, cb.z.z).normalized() # heading without the car's roll/pitch, so the view stays level
 	var spd := car.linear_velocity.length()
 	var sp := clampf(spd / 62.0, 0.0, 1.0) # 62 m/s = 223 km/h
 	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
+	# A view the player has turned stays so while the car stands, and swings back once it drives.
+	var back := 0.0 if _look_finger >= 0 or (spd < 1.0 and car.foot.x == 0.0) else 1.0 - exp(-4.0 * delta)
+	_turn = _turn.lerp(Vector2.ZERO, back)
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
 		cam.global_position = seen * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
-		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
+		cam.look_at(cam.global_position + (cb.z * 20.0 - cb.y * 1.2).rotated(cb.x.normalized(), _turn.y).rotated(cb.y.normalized(), -_turn.x), cb.y)
 		return
 	if CAM_MODES[cam_mode] == "INSIDE":
-		if _look_finger < 0:
-			cockpit.look = cockpit.look.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta)) # eyes back on the road
+		cockpit.look = cockpit.look.lerp(Vector2.ZERO, back) # eyes back on the road
 		cockpit.weather(weather.wet(), weather.air, weather.mode == "NIGHT" or weather.covered())
 		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
 		if cockpit.wants_roads():
@@ -1434,12 +1412,20 @@ func _process(delta: float) -> void:
 	var bike_view: bool = car.front_rotor != null and not high
 	if bike_view:
 		dist *= 0.59
-	var target := seen.origin - _cam_dir * dist + Vector3.UP * (4.4 if high else (1.95 if bike_view else 2.6))
+	var ahead := _cam_dir.rotated(Vector3.UP, _turn.x)
+	var target := seen.origin + (Vector3.UP * (4.4 if high else (1.95 if bike_view else 2.6)) - ahead * dist).rotated(ahead.cross(Vector3.UP), -_turn.y)
+	var smooth := 1.0 - exp(-10.0 * delta)
+	if _turn.length() > 0.02: # beside the road stand walls and hills: the camera stays on this side of them (layer 1: not of passing cars)
+		var from := seen.origin + Vector3.UP * 0.9
+		var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, target, 1, [car.get_rid()]))
+		if wall:
+			target = wall.position.move_toward(from, 0.4)
+			smooth = 1.0
 	if not _cam_ready:
 		cam.global_position = target
 		_cam_ready = true
-	cam.global_position = Vector3(target.x, lerpf(cam.global_position.y, target.y, 1.0 - exp(-10.0 * delta)), target.z)
-	cam.look_at(seen.origin + _cam_dir * (6.0 if high else 2.0) + Vector3.UP * 0.9)
+	cam.global_position = Vector3(target.x, lerpf(cam.global_position.y, target.y, smooth), target.z)
+	cam.look_at(seen.origin + ahead * (6.0 if high else 2.0) + Vector3.UP * 0.9)
 
 # ---------------- Headless self-check (godot --headless -- --selftest) ----------------
 # (fractional sample index, signed lateral offset: + = left of travel) of the nearest point on the centreline.
