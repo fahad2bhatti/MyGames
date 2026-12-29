@@ -7,6 +7,7 @@ const TAIL_BRAKE := 5.5  # brake-light emission
 const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
+const REV_BRAKE := 0.6   # REV while rolling forward brakes with this share of the full brake
 const HOLD_BRAKE := 40.0 # no input and nearly stopped: strong enough to stop the car on the valley road's 27 % grade
 const ROLL_PER_G := deg_to_rad(3.0) # outward body roll per 1 g of cornering
 const ROLL_SOFT := deg_to_rad(3.5)  # normal hard cornering sits at ~2-4 deg
@@ -500,7 +501,7 @@ func _physics_process(delta: float) -> void:
 	var pull: float = spec.force * (0.5 if spec.awd else 1.0)
 	engine_force = t * pull * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * pull * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
-	brake = spec.brake if is_braking() else (25.0 if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
+	brake = spec.brake if is_braking() else (maxf(25.0, spec.brake * REV_BRAKE) if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
 	if cruise > 0.0 and foot.x == 0.0: # downhill
 		brake = maxf(brake, clampf((fv - cruise) * 30.0, 0.0, spec.brake * 0.3))
 	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
