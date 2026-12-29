@@ -60,6 +60,7 @@ printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway an
 for p in north desert home ahead; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
 run "inside of the car" --script res://tests/cockpit_test.gd
 run "cabins of all the cars" --script res://tests/cockpit_test.gd -- cars
+run "bikes" --script res://tests/bikes_test.gd
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
 run "guardrails" --script res://tests/barrier_test.gd
