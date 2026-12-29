@@ -33,7 +33,7 @@ SHAHEEN = dict(
     cabin=[(-1.14, .60, .52, .58, .58, .50, .625, .635), (-.55, .74, .62, .715, .78, .56, .885, .91), (.0, .78, .68, .735, .90, .555, 1.09, 1.12),
            (.35, .78, .70, .735, .92, .545, 1.10, 1.135), (.90, .74, .74, .68, .93, .50, 1.045, 1.07), (1.50, .66, .78, .58, .93, .44, .97, .985),
            (2.05, .58, .78, .50, .86, .38, .89, .895)],
-    chaikin=(1, .13), sweep=(.34, 1.5, .10), wheels=(-1.40, .345, .27, 1.35, .36, .345), paint=(.80, .23, .006))
+    chaikin=(1, .13), sweep=(.34, 1.5, .10), wheels=(-1.40, .345, .27, 1.35, .36, .345), paint=(.20, .50, .010))
 CARS = {"shaheen": SHAHEEN}
 
 
@@ -425,7 +425,7 @@ def build(name):
     C = CARS[name]
     wedge = name == "shaheen"
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    M = materials(name, C["paint"], (.03, .031, .035) if wedge else (.30, .31, .34), (.85, .55, .01) if wedge else (.01, .12, .5))
+    M = materials(name, C["paint"], (.03, .031, .035) if wedge else (.30, .31, .34), (.20, .50, .010) if wedge else (.01, .12, .5))
 
     # ---- body and cabin ----
     T = C["body"]
@@ -620,11 +620,12 @@ def shaheen(body, cabin, det, M, whole):
         d = (-s, 0, 0)
         X = lambda pts: [(s * 2, y, z) for y, z in pts]
         U = lambda pts: [(s * x, y, 2) for x, y in pts]
-        # lamps: a black blade with a light strip shaped like a spread wing
-        skin.panel(det["lens"], U([(.46, -2.20), (.62, -2.06), (.80, -1.86)]), U([(.50, -2.08), (.66, -1.93), (.86, -1.66)]), TOP, .006, 14, 5)
-        skin.line(det["drl"], U([(.50, -2.155), (.63, -2.035), (.80, -1.82)]), TOP, .016, .010, 14, thick=.003)
-        for a, b in (((.60, -2.06), (.62, -1.97)), ((.69, -1.96), (.71, -1.86)), ((.77, -1.86), (.80, -1.74))):
-            skin.line(det["drl"], U([a, b]), TOP, .013, .010, 5, thick=.003)
+        # lamps: a black wedge and a Y of light round it, over a black corner
+        F = lambda pts: [(s * x, -3, z) for x, z in pts]
+        skin.panel(det["lens"], F([(.47, .405), (.76, .455)]), F([(.60, .545), (.85, .665)]), FRONT, .012, 24, 16)
+        skin.panel(det["trim"], F([(.62, .325), (.83, .285)]), F([(.50, .372), (.755, .425)]), FRONT, .010, 20, 10)
+        for q in ([(.45, .388), (.76, .438)], [(.76, .438), (.865, .665)], [(.76, .438), (.845, .285)]):
+            skin.line(det["drl"], F(q), FRONT, .022, .018, 24, thick=.006)
         # hood creases and vents
         skin.line(det["paint"], U([(.22, -2.18), (.27, -1.6), (.40, -1.0)]), TOP, .034, .002, 40, thick=.007)
         skin.panel(det["trim"], U([(.34, -1.50), (.40, -1.16)]), U([(.50, -1.52), (.55, -1.12)]), TOP, .004, 8, 4)
@@ -640,20 +641,17 @@ def shaheen(body, cabin, det, M, whole):
         loft(det["carbon"], [[p + Vector((-s * .03, 0, z)) for z in (-.012, 0)] + [p + Vector((s * w, 0, z)) for z in (.012, -.004)] for p, w in zip(lo, (.012, .035, .045, .06, .045))])
         for z in (.40, .50):  # vanes in the side intake
             bar(det["carbon"], (s * .90, .52 + (z - .3) * .1, z), (s * .95, .90, z + .05), .05, .014)
+        skin.panel(det["trim"], X([(-.97, .22), (-.62, .21)]), X([(-.99, .56), (-.90, .50)]), d, .005, 8, 8)  # black behind the front wheel
+        skin.line(det["trim"], X([(.10, .66), (.42, .74), (.60, .78)]), d, .030, .005, 14, thick=.004)
         # mirror on a thin arm
         a = skin.on((s * 2, -.52, .80), d) or Vector((s * .87, -.52, .76))
         bar(det["carbon"], a - Vector((s * .05, 0, .01)), (s * 1.0, -.50, .885), .05, .014)
-        loft(det["paint"], [[(s * (x + dx), y, .905 + dz) for dx, dz in ((-h, -.6 * h2), (h, -.9 * h2), (h, .6 * h2), (-h, h2))] for x, y, h, h2 in ((1.0, -.61, .035, .015), (1.0, -.56, .075, .038), (1.0, -.46, .085, .045))])
+        loft(det["carbon"], [[(s * (x + dx), y, .905 + dz) for dx, dz in ((-h, -.6 * h2), (h, -.9 * h2), (h, .6 * h2), (-h, h2))] for x, y, h, h2 in ((1.0, -.61, .035, .015), (1.0, -.56, .075, .038), (1.0, -.46, .085, .045))])
         box(det["chrome"], (s * 1.0, -.457, .905), (.15, .004, .062))
-        # tail: three stacked arrows of light, mesh, a fin beside the bumper
-        for k in range(3):
-            x = .40 + k * .16
-            skin_y = 2.33
-            pts = [(s * x, skin_y, .745), (s * (x + .085), skin_y, .79), (s * (x + .13), skin_y, .745)]
-            for a, b in zip(pts, pts[1:]):
-                p, q = (skin.on(v, BACK, .008) for v in (a, b))
-                bar(det["tail"], p, q, .022, .020)
-        skin.line(det["trim"], [(s * .34, 3, .765), (s * .86, 3, .765)], BACK, .085, .003, 14)
+        # tail: a Y of light, mesh, a fin beside the bumper
+        for q in ([(.36, .765), (.62, .765)], [(.62, .765), (.86, .800)], [(.62, .765), (.86, .728)]):  # a Y lying down
+            skin.line(det["tail"], [(s * x, 3, z) for x, z in q], BACK, .022, .012, 12, thick=.008)
+        skin.line(det["trim"], [(s * .34, 3, .765), (s * .88, 3, .765)], BACK, .120, .003, 14)
         for k in range(5):
             z = .515 + k * .042
             bar(det["trim"], (s * .30, 2.245, z), (s * .85, 2.20, z), .012, .006)
@@ -667,8 +665,9 @@ def shaheen(body, cabin, det, M, whole):
         # buttress from the roof to the tail
         loft(det["paint"], [[(s * (x + dx), y, z + dz) for dx, dz in ((-.045, -.09), (.045, -.12), (.03, .0), (-.03, .012))] for x, y, z in ((.50, .72, 1.075), (.52, 1.0, 1.055), (.56, 1.4, 1.015), (.62, 1.85, .955), (.66, 2.12, .875))])
         # exhausts: one six-sided pair in the middle
-        lathe(det["titan"], (s * .105, 2.12, .60), (0, 1, 0), [(0, .05), (.20, .078), (.235, .083), (.235, .070), (.10, .058)], 0, 6)
-        lathe(det["trim"], (s * .105, 2.24, .60), (0, 1, 0), [(0, .062), (.001, 0)], 0, 6)
+        lathe(det["trim"], (s * .125, 2.10, .60), (0, 1, 0), [(0, .115), (.22, .124), (.245, .118), (.235, .104)], 0, 6)
+        lathe(det["titan"], (s * .125, 2.12, .60), (0, 1, 0), [(0, .05), (.20, .092), (.240, .098), (.240, .084), (.10, .070)], 0, 6)
+        lathe(det["trim"], (s * .125, 2.24, .60), (0, 1, 0), [(0, .074), (.001, 0)], 0, 6)
     skin.panel(det["trim"], [(-.15, -3, .150), (.15, -3, .150)], [(-.27, -3, .225), (0, -3, .205), (.27, -3, .225)], FRONT, .005, 12, 3)
     plate(det["carbon"], [(-.72, -2.10, .115), (-.45, -2.36, .115), (0, -2.46, .115), (.45, -2.36, .115), (.72, -2.10, .115), (.80, -1.86, .115), (-.80, -1.86, .115)], (0, 0, 1), .018)  # splitter
     for s in (-1, 1):
@@ -680,8 +679,8 @@ def shaheen(body, cabin, det, M, whole):
                 a = PI * (.06 + .88 * k / 8)
                 p = whole.on((s * 2, wy + (wr + .055) * math.cos(a), wr + .012 + (wr + .055) * math.sin(a)), (-s, 0, 0), .012)
                 lathe(det["chrome"], p, (s, 0, 0), [(-.006, .007), (.003, .006), (.004, 0)], 0, 6)
-        for x, y in ((.58, -2.02), (.72, -1.86)):  # projector lamps in the blade
-            p, q = (skin.on((s * x, y, 2), TOP, o) for o in (.002, .02))
+        for x, z in ((.62, .485), (.74, .535)):  # projector lamps in the wedge
+            p, q = (skin.on((s * x, -3, z), FRONT, o) for o in (.010, .026))
             lathe(det["chrome"], p, q - p, [(0, .030), (.010, .029), (.010, .023)], 0, 14)
             lathe(det["drl"], p, q - p, [(.007, .023), (.009, 0)], 0, 14)
         skin.line(det["trim"], [(s * 2, -1.83, .48), (s * 2, -2.05, .43), (s * 2, -2.20, .33)], (-s, 0, 0), .008, .005, 20)  # bumper joints
@@ -714,7 +713,7 @@ def shaheen(body, cabin, det, M, whole):
         plate(det["carbon"], [(x, 1.86, .125), (x, 2.42, .20), (x, 2.42, .40), (x, 1.86, .17)], (1, 0, 0), .014)
     # wing on two swan necks
     sec = [(-.5, 0), (-.42, .055), (-.15, .085), (.2, .06), (.5, .012), (.5, -.012), (.1, -.04), (-.3, -.045), (-.46, -.03)]
-    loft(det["wing"], [[(f * .90, 2.17 + .05 * abs(f) ** 2 + a * .30, 1.155 - .035 * abs(f) ** 3 + .30 * (b + a * .16)) for a, b in sec] for f in [k / 10 - 1 for k in range(21)]])
+    loft(det["wingc"], [[(f * .90, 2.17 + .05 * abs(f) ** 2 + a * .30, 1.155 - .035 * abs(f) ** 3 + .30 * (b + a * .16)) for a, b in sec] for f in [k / 10 - 1 for k in range(21)]])
     for s in (-1, 1):
         plate(det["wingc"], [(s * .905, 2.02, 1.03), (s * .905, 2.40, 1.05), (s * .905, 2.40, 1.19), (s * .905, 2.10, 1.17)], (1, 0, 0), .014)
         plate(det["wingc"], [(s * .46, 1.98, .86), (s * .46, 2.16, .86), (s * .46, 2.26, 1.12), (s * .46, 2.20, 1.165), (s * .46, 2.10, 1.15)], (1, 0, 0), .016)

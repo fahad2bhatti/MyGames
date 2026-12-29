@@ -18,7 +18,7 @@ const TOP := [1.0, 1.02, 1.04, 1.06]   # top speed
 const BRAKE := [1.0, 1.1, 1.2, 1.3]
 const BODY_PAINT := ["F1Red", "Mat_SapphireClearcoat", "Mat_CoupePaint", "Mat_RubyCrimson", "Mat_GunmetalSatin", "Mat_GlacierWhite", "Mat_Paint"]
 # What makes way for another spoiler. The carbon meshes hold more than the wing: the part "Rest" brings the remainder back.
-const WINGS := ["Car_RearWingBlade", "Car_CarbonAero", "Car_Spoiler*", "JDM_RearWing", "JDM_CarbonAero", "Muscle_CarbonAero", "WRC_CarbonAero", "Body_Wing", "RW*"]
+const WINGS := ["Car_RearWingBlade", "Car_CarbonAero", "Car_Spoiler*", "JDM_RearWing", "JDM_CarbonAero", "WRC_CarbonAero", "Body_Wing", "RW*"]
 
 # ---------------- What is fitted ----------------
 static func of(car: int) -> Dictionary:

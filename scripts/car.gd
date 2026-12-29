@@ -99,7 +99,7 @@ const CARS := [
 		mass = 1250.0, force = 5450.0, top_kmh = 240.0, ride = 0.02, grip_front = 2.4, grip_rear = 2.7, gravel_grip = 0.6, downforce = 5.0, spring = 45.0},
 	{name = "JDM DRIFT", model = "res://assets/jdm_drift.glb", wheel_f = 0.325, wheel_r = 0.325, # the tail steps out while you steer and hooks up when you let go
 		mass = 1250.0, force = 5900.0, top_kmh = 250.0, ride = 0.085, grip_front = 2.44, grip_rear = 2.72, gravel_grip = 0.6, downforce = 5.0, spring = 45.0, drift = 18.0},
-	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
+	{name = "MUSCLE GT", model = "res://assets/muscle_gt.glb", wheel_f = 0.345, wheel_r = 0.345, eye = Vector2(1.14, 0.6), # heavy and strong: tidy off the gas, but full gas in a bend pushes the tail out
 		mass = 1650.0, force = 8500.0, top_kmh = 270.0, grip_front = 1.6, grip_rear = 1.65, downforce = 2.5, spring = 50.0, brake = 57.5},
 	{name = "WRC RALLY", model = "res://assets/wrc_rally.glb", wheel_f = 0.342, wheel_r = 0.342, # barely notices leaving the asphalt; slower at the top end
 		mass = 1300.0, force = 6300.0, top_kmh = 226.0, ride = 0.055, grip_front = 1.85, grip_rear = 2.0, gravel_grip = 0.95, grass_grip = 0.8, downforce = 4.0, spring = 50.0, brake = 46.0},
