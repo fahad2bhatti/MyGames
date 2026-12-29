@@ -1,0 +1,412 @@
+diff --git a/scripts/car.gd b/scripts/car.gd
+index 768140b..2335956 100644
+--- a/scripts/car.gd
++++ b/scripts/car.gd
+@@ -62,6 +62,7 @@ static func set_pick(i: int) -> void:
+ 	var c := ConfigFile.new()
+ 	c.set_value("car", "i", i % CARS.size())
+ 	c.save(CAR_FILE)
++var guard := Callable()     # set by main on the valley road: position -> [left direction, offset from centre, rail offset]
+ var _parked := false        # parking brake latched: see _integrate_forces
+ var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
+ 
+@@ -382,6 +383,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+ 			if up_v > 0.0:
+ 				v -= _ground_n * up_v  # no launch off the rail (relative to the road, so uphill sections still climb)
+ 			state.linear_velocity = v
++	var align := 0.0
++	if guard.is_valid():
++		align = _guard_slide(state)
++		scraping = scraping or align != 0.0
+ 	rail_contact = scraping
+ 	_rail_cool -= state.step
+ 	if scraping: # a rail hit adds no pitch spin either: settle back toward the ground plane
+@@ -394,11 +399,46 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+ 	var spd := state.linear_velocity.length()
+ 	var w_max := clampf(40.0 / maxf(spd, 1.0), 0.9, 3.0)
+ 	yaw_rate = w_max * tanh(yaw_rate / w_max)
++	if align != 0.0:
++		yaw_rate = lerpf(yaw_rate, align, 0.3)
+ 	yaw_rate *= exp(-3.0 * (1.0 - _grip) * state.step)
+ 	state.angular_velocity = b.y * yaw_rate + fwd * roll_rate - left * pitch_rate
+ 	_prev_h = Vector3(state.linear_velocity.x, 0.0, state.linear_velocity.z)
+ 	_prev_p = state.transform.origin
+ 
++# Guardrail worked out from the road's centreline instead of from collision contacts: a wall built of segments gave
++# sideways normals at its joints and stopped the car dead. Clamps the speed towards the rail so no corner passes it, and
++# returns the yaw rate that turns the car along the rail (0 = not touching).
++func _guard_slide(state: PhysicsDirectBodyState3D) -> float:
++	var g: Array = guard.call(state.transform.origin)
++	var left: Vector3 = g[0]
++	var b := state.transform.basis
++	var reach := absf(b.x.dot(left)) * 1.1 + absf(b.z.dot(left)) * 2.75 # body half extents towards the rail
++	var side := signf(g[1])
++	var out := left * side
++	var gap: float = g[2] - absf(g[1]) - reach
++	var v := state.linear_velocity
++	var into := v.dot(out)
++	var limit := gap / state.step if gap > 0.0 else maxf(gap * 8.0, -3.0) # may just reach the face; if past it, ease back
++	if into <= limit:
++		return 0.0
++	v -= out * (into - limit)
++	rail_pos = state.transform.origin + out * reach
++	if into > 2.0:
++		v -= out * minf(into * 0.15, 1.5) # small rebound
++		if _rail_cool <= 0.0:
++			rail_hit.emit(rail_pos, into)
++		_rail_cool = 0.3
++	state.linear_velocity = v
++	var along := left.cross(Vector3.UP) # road direction
++	var fwd := b.z
++	if fwd.dot(along) < 0.0:
++		along = -along
++	var turn := fwd.signed_angle_to(along, Vector3.UP)
++	if absf(turn) > 1.2 or v.dot(fwd) < 1.0: # nearly square on, or reversing: leave the heading to the driver
++		return 0.001
++	return clampf(turn * 4.0, -2.0, 2.0) + 0.001
++
+ # Rate limit for one tilt axis: inside the cap anything goes; at the cap, only motion back toward level.
+ func _cap(angle: float, rate: float) -> float:
+ 	var over := absf(angle) - TILT_MAX
+diff --git a/scripts/main.gd b/scripts/main.gd
+index d4d69c4..a1b739c 100644
+--- a/scripts/main.gd
++++ b/scripts/main.gd
+@@ -34,6 +34,10 @@ const CP_TIME := 18.0
+ const GATE_HALF := 6.0     # trigger radius: the asphalt, not the dirt shoulder
+ const OFF_ROAD := 16.0     # lateral distance that counts as lost
+ const OFF_TIME := 3.0
++const GUARD_OFF := 8.0     # valley road: guardrail face, just inside the roadside poles
++const GUARD_BRIDGE := 6.0  # ...narrowing to the bridge's own railing
++const GUARD_BACK := 0.6
++const FALL_DEPTH := 5.0    # this far below the road = fell off: put straight back on it
+ var _cp_next := 1
+ var _cp_t := 60.0
+ var _cp_run := false
+@@ -51,6 +55,7 @@ var rpm_bar: Control
+ var map_ctl: Control
+ var speed_fx: ColorRect
+ var _off_t := 0.0
++var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
+ var _off_label: Label
+ var _rpm := 0.25
+ var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
+@@ -106,6 +111,8 @@ func _ready() -> void:
+ 
+ 	car = load("res://scripts/car.gd").new()
+ 	add_child(car)
++	if open_world:
++		car.guard = _guard_at
+ 	_place_car_at_road_start()
+ 	_build_contact_shadow()
+ 	_build_fx()
+@@ -759,6 +766,39 @@ func _terrain_collider(tm: MeshInstance3D) -> void:
+ 					if lowered[k] == 0 or hd[k] > cap:
+ 						hd[k] = minf(hd[k], cap)
+ 						lowered[k] = 1
++	# A 20 m triangle can still rise above the road between its corners: check across the full width and push down the
++	# cell wherever it does, on either way of splitting the cell.
++	for i in _trk.size():
++		var f := _tangent(i)
++		for off: float in [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0]:
++			for along: float in [0.0, 3.0]:
++				var q := _trk[i] + Vector2(f.y, -f.x) * off + f * along
++				var u := (q.x + 1500.0) / 20.0
++				var v := (q.y + 1500.0) / 20.0
++				var gx := int(u)
++				var gz := int(v)
++				if gx < 0 or gz < 0 or gx >= N - 1 or gz >= N - 1:
++					continue
++				u -= gx
++				v -= gz
++				var k := gz * N + gx
++				var h00 := hd[k]; var h10 := hd[k + 1]; var h01 := hd[k + N]; var h11 := hd[k + N + 1]
++				var d1 := h00 + (h10 - h00) * u + (h11 - h10) * v if u > v else h00 + (h11 - h01) * u + (h01 - h00) * v
++				var d2 := h00 + (h10 - h00) * u + (h01 - h00) * v if u + v < 1.0 else h11 + (h01 - h11) * (1.0 - u) + (h10 - h11) * (1.0 - v)
++				var over := maxf(d1, d2) - (minf(_trk_y[i], _trk_y[(i + 1) % _trk.size()]) - 0.5)
++				if over > 0.0:
++					for c: int in [k, k + 1, k + N, k + N + 1]:
++						hd[c] -= over
++	# Draw the same ground: the grass used to cover the road (by up to 4.5 m) where only the collider had been lowered.
++	var arr := tm.mesh.surface_get_arrays(0)
++	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
++	for vi in verts.size():
++		verts[vi].y = hd[roundi((verts[vi].z + 1500.0) / 20.0) * N + roundi((verts[vi].x + 1500.0) / 20.0)]
++	arr[Mesh.ARRAY_VERTEX] = verts
++	var ground := ArrayMesh.new()
++	ground.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
++	ground.surface_set_material(0, tm.mesh.surface_get_material(0))
++	tm.mesh = ground
+ 	var hs := HeightMapShape3D.new()
+ 	hs.map_width = N
+ 	hs.map_depth = N
+@@ -1020,6 +1060,10 @@ func _process(delta: float) -> void:
+ 			_off_label.text = "OFF TRACK  %d" % ceili(OFF_TIME - _off_t)
+ 			if _off_t >= OFF_TIME:
+ 				_respawn()
++		# Safety net on both maps: whatever threw the car off, it never drops into the void.
++		var road_y := _trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0
++		if car.global_position.y < road_y - FALL_DEPTH:
++			_respawn()
+ 		car.surface_grip = 1.0 - 0.4 * smoothstep(ROAD_HALF - 0.3, SH_IN + 1.0, o)
+ 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
+ 		speed_fx.visible = si > 0.01
+@@ -1113,6 +1157,106 @@ func _put_car(i: int, off: float, yaw: float, v: float) -> void:
+ 	car.brake_override = 0.0
+ 	_hint = i
+ 
++# ---------------- Valley guardrails ----------------
++# Continuous rail on both sides so the car always stays on the road. car.gd slides along the smooth line given by
++# _guard_at(); the visible part is a 0.8 m steel beam (on the bridge, the modelled railing). The collision walls stand
++# GUARD_BACK behind it, only as a backup.
++func _build_guardrails(world: Node) -> void:
++	var n := _trk.size()
++	var on_bridge := PackedByteArray(); on_bridge.resize(n)
++	var br := world.find_child("BridgeRail", true, false) as MeshInstance3D
++	if br:
++		var box := (br.global_transform * br.get_aabb()).grow(3.0)
++		for i in n:
++			on_bridge[i] = int(box.has_point(Vector3(_trk[i].x, _trk_y[i] + 1.0, _trk[i].y)))
++	# The bridge slab stood 10-22 cm above the road mesh that also runs across it: a step that stopped or threw the car.
++	# Sink it under the road and drive on the road mesh; the walls below replace the railing's collider.
++	var slab := world.find_child("Bridge", true, false) as MeshInstance3D
++	if slab:
++		slab.position.y -= 0.45
++	for m: MeshInstance3D in [slab, br]:
++		if m:
++			for c in m.get_children():
++				if c is StaticBody3D:
++					c.queue_free()
++	var face := PackedFloat32Array(); face.resize(n)
++	for i in n:
++		var near := 16 # samples to the bridge; the rail funnels in over ~90 m
++		for k in range(-15, 16):
++			if on_bridge[posmod(i + k, n)]:
++				near = mini(near, absi(k))
++		face[i] = lerpf(GUARD_BRIDGE, GUARD_OFF, clampf((near - 1) / 15.0, 0.0, 1.0))
++	_guard_face = face
++	var body := StaticBody3D.new()
++	body.name = "Guardrails"
++	body.add_to_group(&"rail")
++	var pm := PhysicsMaterial.new()
++	pm.friction = 0.05
++	pm.bounce = 0.05
++	body.physics_material_override = pm
++	add_child(body)
++	var st := SurfaceTool.new()
++	st.begin(Mesh.PRIMITIVE_TRIANGLES)
++	var posts: Array[Transform3D] = []
++	for side: float in [1.0, -1.0]:
++		for i in n:
++			var j := (i + 1) % n
++			var a := _guard_point(i, face[i] * side)
++			var b := _guard_point(j, face[j] * side)
++			var z := b - a
++			var zn := z.normalized()
++			var x := Vector3.UP.cross(zn).normalized()
++			var up := zn.cross(x)
++			var cs := CollisionShape3D.new()
++			# Faces meet exactly at the joints and widen behind: overlapping box ends stuck out in bends and snagged the car.
++			var pts := PackedVector3Array()
++			for h: float in [-1.0, 5.0]:
++				pts.append(a + Vector3.UP * h + x * GUARD_BACK * side)
++				pts.append(b + Vector3.UP * h + x * GUARD_BACK * side)
++				pts.append(a + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side - zn * 0.6)
++				pts.append(b + Vector3.UP * h + x * (GUARD_BACK + 0.8) * side + zn * 0.6)
++			var hull := ConvexPolygonShape3D.new()
++			hull.points = pts
++			cs.shape = hull
++			body.add_child(cs)
++			if on_bridge[i] and on_bridge[j]:
++				continue
++			for band: Array in [[0.42, 0.0, 0.6, 0.08], [0.6, 0.08, 0.78, 0.0]]: # two folded faces catch the light like a W-beam
++				_add_mark_quad(st, a + x * band[1] * side + Vector3.UP * band[0], a + x * band[3] * side + Vector3.UP * band[2],
++					b + x * band[3] * side + Vector3.UP * band[2], b + x * band[1] * side + Vector3.UP * band[0])
++			if i % 2 == 0:
++				posts.append(Transform3D(Basis(x, up, zn), a + x * 0.16 * side + Vector3.UP * 0.35))
++	st.generate_normals()
++	var steel := StandardMaterial3D.new()
++	steel.albedo_color = Color(0.72, 0.75, 0.78)
++	steel.metallic = 0.5
++	steel.roughness = 0.45
++	steel.cull_mode = BaseMaterial3D.CULL_DISABLED
++	var beam := MeshInstance3D.new()
++	beam.name = "Guardrail beam"
++	beam.mesh = st.commit()
++	beam.material_override = steel
++	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
++	add_child(beam)
++	var post := BoxMesh.new()
++	post.size = Vector3(0.1, 0.9, 0.14)
++	post.material = steel
++	_mm(post, posts, false).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
++
++# [left direction, signed offset from the centreline (+ = left), rail offset] at a world position, blended between samples.
++func _guard_at(p: Vector3) -> Array:
++	var n := _trk.size()
++	var near := _nearest(p)
++	var i := int(near.x) % n
++	var k := fposmod(near.x, 1.0)
++	var f := _tangent(posmod(i - 1, n)).lerp(_tangent(i), clampf(k + 0.5, 0.0, 1.0)).lerp(_tangent((i + 1) % n), clampf(k - 0.5, 0.0, 1.0)).normalized()
++	return [Vector3(f.y, 0.0, -f.x), near.y, lerpf(_guard_face[i], _guard_face[(i + 1) % n], k)]
++
++func _guard_point(i: int, off: float) -> Vector3:
++	var f := (_tangent(i) + _tangent(posmod(i - 1, _trk.size()))).normalized()
++	var c := _trk[i] + Vector2(f.y, -f.x) * off
++	return Vector3(c.x, _trk_y[i], c.y)
++
+ # ---------------- Track (modelled in Blender: assets/race_track.glb) ----------------
+ # Trunks, boulders, bollards and lamp poles become solid trimeshes; group "solid" keeps car.gd's hard crash response.
+ func _prop_collider(world: Node, nm: String, surf: int, grp: StringName = &"solid") -> void:
+@@ -1302,6 +1446,7 @@ func _build_track() -> void:
+ 		_ring_mat = Gfx.build_backdrop(self)
+ 		_build_world_details()
+ 		_build_signs()
++		_build_guardrails(world)
+ 		_gate = Node3D.new()
+ 		var gm := StandardMaterial3D.new()
+ 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+diff --git a/tests/barrier_test.gd b/tests/barrier_test.gd
+new file mode 100644
+index 0000000..80e1e8f
+--- /dev/null
++++ b/tests/barrier_test.gd
+@@ -0,0 +1,60 @@
++extends SceneTree
++# Throws the car at the valley guardrail all round the map, both sides, at several angles and speeds, throttle held.
++# It must stay between the rails and above the road, never tip over, and drive on after a glancing hit.
++#   godot --headless --fixed-fps 60 --path . --script res://tests/barrier_test.gd
++func _initialize() -> void:
++	var cfg := ConfigFile.new()
++	cfg.set_value("map", "name", "open")
++	cfg.save("user://map.cfg")
++	var main: Node = load("res://scenes/main.tscn").instantiate()
++	root.add_child(main)
++	_run.call_deferred(main)
++
++func _run(main: Node) -> void:
++	await process_frame
++	main.story.queue_free()
++	main.story = null
++	paused = false
++	var car: RigidBody3D = main.car
++	for i in 60:
++		await physics_frame
++	var runs := 0
++	var out := 0
++	var fell := 0
++	var tipped := 0
++	var stuck := 0
++	var glancing := 0
++	var widest := 0.0
++	var n: int = main._trk.size()
++	var starts := range(0, n, 24)
++	starts.append_array(range(460, 510, 6)) # bridge approach: the deep drops
++	for s: int in starts:
++		for side: float in [1.0, -1.0]:
++			for hit: Array in [[0.15, 60.0], [0.4, 45.0], [0.9, 30.0]]: # angle (rad), speed (m/s)
++				main._cp_t = 60.0
++				main._cp_over = 0.0
++				main._put_car(s, 0.0, hit[0] * side, hit[1])
++				car.throttle_override = 0.6
++				var worst := 0.0
++				var low := 0.0
++				var up := 1.0
++				for f in 150:
++					await physics_frame
++					var near: Vector2 = main._nearest(car.global_position)
++					worst = maxf(worst, absf(near.y))
++					low = maxf(low, main._trk_y[int(near.x) % n] - car.global_position.y)
++					up = minf(up, car.global_transform.basis.y.y)
++				runs += 1
++				widest = maxf(widest, worst)
++				var bad := ""
++				if worst > main.GUARD_OFF: out += 1; bad += " OUT"
++				if low > 3.0: fell += 1; bad += " FELL"
++				if up < 0.7: tipped += 1; bad += " TIPPED"
++				if hit[0] < 0.2:
++					glancing += 1
++					if car.linear_velocity.length() < 10.0: stuck += 1; bad += " STUCK"
++				if bad != "":
++					print("  sample %d side %d angle %.2f: off %.1f low %.1f up %.2f speed %.0f%s" % [s, side, hit[0], worst, low, up, car.linear_velocity.length() * 3.6, bad])
++	print("RESULT %d hits: %d past the rail, %d fell, %d tipped, %d/%d stuck after a glancing hit, widest %.2f m" % [runs, out, fell, tipped, stuck, glancing, widest])
++	print("PASS" if out + fell + tipped + stuck == 0 else "FAIL")
++	quit()
+diff --git a/tests/drive_test.gd b/tests/drive_test.gd
+index b06a72d..6657d25 100644
+--- a/tests/drive_test.gd
++++ b/tests/drive_test.gd
+@@ -115,16 +115,21 @@ func _touch_swerve() -> void:
+ 	car.throttle_override = 0.5
+ 	var max_yaw := 0.0
+ 	var max_slip := 0.0
++	var slip := 0.0
++	var rail_wait := 0 # a rail hit turns the car's path at once, so the slide angle means nothing for the next half second
+ 	for phase in [[1.0, 30], [-1.0, 40], [1.0, 20], [0.0, 90]]:
+ 		car.steer_override = phase[0]
+ 		for k in phase[1]:
+ 			await physics_frame
+ 			max_yaw = maxf(max_yaw, absf(car.angular_velocity.y))
+ 			var v := car.linear_velocity
++			rail_wait = 30 if car.rail_contact else rail_wait - 1
+ 			if v.length() > 5.0:
+-				max_slip = maxf(max_slip, rad_to_deg(absf(asin(clampf(v.normalized().dot(car.global_transform.basis.x), -1.0, 1.0)))))
++				slip = rad_to_deg(absf(asin(clampf(v.normalized().dot(car.global_transform.basis.x), -1.0, 1.0))))
++				if rail_wait <= 0:
++					max_slip = maxf(max_slip, slip)
+ 	car.throttle_override = 0.0
+-	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and car.global_transform.basis.y.y > 0.9, "max body slide %.1f deg, max yaw rate %.2f rad/s, still %.0f km/h" % [max_slip, max_yaw, car.linear_velocity.length() * 3.6])
++	_check("touch swerve at 140 km/h, no spin", max_slip < 12.0 and slip < 5.0 and car.linear_velocity.length() * 3.6 > 80.0 and car.global_transform.basis.y.y > 0.9, "max body slide %.1f deg, at the end %.1f deg, max yaw rate %.2f rad/s, still %.0f km/h" % [max_slip, slip, max_yaw, car.linear_velocity.length() * 3.6])
+ 
+ # Pure-pursuit autopilot round the real road: full throttle, braking for bends from the curvature ahead.
+ func _autopilot(seconds: float) -> void:
+diff --git a/tests/ground_test.gd b/tests/ground_test.gd
+new file mode 100644
+index 0000000..000a6c6
+--- /dev/null
++++ b/tests/ground_test.gd
+@@ -0,0 +1,31 @@
++extends SceneTree
++# The drawn grass must never cover the drawn road on the valley map.
++#   godot --headless --path . --script res://tests/ground_test.gd
++func _initialize() -> void:
++	var cfg := ConfigFile.new(); cfg.set_value("map","name","open"); cfg.save("user://map.cfg")
++	var main = load("res://scenes/main.tscn").instantiate()
++	root.add_child(main); _run.call_deferred(main)
++func _run(main) -> void:
++	await process_frame
++	var tm: MeshInstance3D = main.find_child("Terrain", true, false)
++	var a := tm.mesh.surface_get_arrays(0)
++	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
++	var tri := tm.mesh.generate_triangle_mesh()
++	var road: TriangleMesh = main.find_child("Road", true, false).mesh.generate_triangle_mesh()
++	var n: int = main._trk.size()
++	var bad := 0; var worst := 0.0; var tot := 0; var runs := []
++	for i in n:
++		var t: Vector2 = main._tangent(i)
++		var hit := false
++		for off in [-5.5,-3.0,0.0,3.0,5.5]:
++			var c: Vector2 = main._trk[i] + Vector2(t.y,-t.x)*off
++			var top := Vector3(c.x, 200, c.y)
++			var h := tri.intersect_ray(top, Vector3.DOWN); var g := road.intersect_ray(top, Vector3.DOWN)
++			if h.is_empty() or g.is_empty(): continue
++			tot += 1
++			var d: float = h.position.y - g.position.y
++			if d > 0.0: bad += 1; worst = maxf(worst, d); hit = true
++		if hit: runs.append(i)
++	print("RESULT grass above road at ", bad, "/", tot, " points, ", runs.size(), "/", n, " samples, worst ", worst, " m")
++	print("PASS" if bad == 0 and tot > 0 else "FAIL")
++	quit()
+diff --git a/tests/road_sweep.gd b/tests/road_sweep.gd
+index 605320d..d2f1d96 100644
+--- a/tests/road_sweep.gd
++++ b/tests/road_sweep.gd
+@@ -53,7 +53,7 @@ func _run() -> void:
+ 				var nv := car.linear_velocity
+ 				top = maxf(top, nv.length()*3.6)
+ 				var dh := Vector2(nv.x-pv.x, nv.z-pv.z).length()
+-				var wallhit := false
++				var wallhit: bool = car.rail_contact
+ 				for b in car.get_colliding_bodies():
+ 					if b.is_in_group("rail") or b.is_in_group("solid"): wallhit = true
+ 				if wallhit or absf(main._radial_off(car.global_position)) > 7.0: break
