@@ -1167,11 +1167,11 @@ car("sardar", eye=(-.36, .22, 1.55), cowl=1.30, floor=.13, sleeve=(.62, .60, .56
     vents=dict(kind="chrome", r=.030, z=.700), seats="chair", quilt="diamond", rear="bench", door=dict(pull="lever", low="seat", light=True))
 
 # FAULAD 4X4: a steel box: turbine vents, a wide sheet of glass, orange stitching, a handle for the passenger
-car("faulad", eye=(-.36, .22, 1.56), cowl=1.30, floor=.13, sleeve=(.085, .10, .065), accent=(.80, .20, .01), leather=(.052, .054, .050), soft=(.040, .041, .040), roof_cloth=(.10, .10, .10), seat=(.060, .062, .058), seat2=(.050, .066, .042), band=((.055, .072, .045), .45, .3), badge="F",
-    dash="slab", light=True, glow=(1.0, .30, .02), tint=(1.0, .50, .12), top=280, step=40, revs=7, cluster=dict(kind="arcs", h=.115, z=.738, hood="tablet", rim=None), wheel=dict(r=.180, shape="flat", spokes=((90, "wide"), (270, "wide"), (180, "pair")), hub="shield", rim="leather", grip="soft", spoke="gloss", keys=True), paddles="alu",
+car("faulad", eye=(-.36, .22, 1.56), cowl=1.30, floor=.13, sleeve=(.06, .06, .065), accent=(.62, .012, .01), leather=(.030, .030, .032), soft=(.040, .041, .040), roof_cloth=(.10, .10, .10), seat=(.034, .034, .037), seat2=(.30, .015, .015), band=((.62, .63, .66), .28, .9), badge="F",
+    dash="slab", light=True, glow=(1.0, .05, .03), tint=(1.0, .35, .30), top=280, step=40, revs=7, cluster=dict(kind="arcs", h=.115, z=.738, hood="tablet", rim=None), wheel=dict(r=.180, shape="flat", spokes=((90, "wide"), (270, "wide"), (180, "pair")), hub="shield", rim="leather", grip="soft", spoke="gloss", keys=True), paddles="alu",
     tablet=dict(z=.790, y=-.452, w=.215, h=.115), stack=dict(top=.725, low=.580, w=.215, yt=-.440, yb=-.420, skin="band", edge="alu", rows=[("switches", .625, 4), ("keys", .595, 6)]),
     console=dict(path="high", half=.105, skin="carbon", edge="alu", items=[("start", .0, -.37), ("stub", .0, -.22), ("dial", -.035, -.09, .020), ("dial", .035, -.09, .020), ("cups", 0, .04)], rest="leather"),
-    vents=dict(kind="jet", r=.036, z=.690, xs=(-.055, .055, -.545, .545)), seats="chair", quilt="flutes", rear="bench", plus=boxy, door=dict(pull="grab", band="band"))
+    vents=dict(kind="jet", r=.040, z=.690, xs=(-.095, .0, .095, -.545, .545)), seats="chair", quilt="diamond", rear="bench", plus=boxy, door=dict(pull="grab", band="band"))
 
 # NAWAB S: a quiet saloon: pale leather, open-pored wood, an upright tablet, displays instead of dials
 car("nawab", bright=True, hide=HIDE + ["Chrome"], eye=(-.36, .22, 1.25), cowl=1.10, floor=.17, sleeve=(.13, .14, .17), glove=(.060, .056, .054), accent=(.50, .36, .18), leather=(.36, .33, .29), soft=(.045, .046, .055), roof_cloth=(.36, .34, .31), seat=(.42, .385, .33), seat2=(.38, .35, .30), wood=((.105, .075, .052), (.050, .034, .024)), badge="N", dash="tier", light=True, glow=(.45, .62, 1.0),

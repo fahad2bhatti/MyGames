@@ -509,7 +509,7 @@ def sardar(c):
     c.exhaust(.55, .49, .06, out=.09)
 
 
-FAULAD = dict(paint=(.055, .085, .045), second=(.012, .012, .013), rim_color=(.02, .021, .024), caliper=(.75, .12, .01), rim="pairs6", flare=.055, gap=.055, haunch=(.006, .008), round=(.22, .04, .04), skirt=False, roof_edge=(1, .10),
+FAULAD = dict(paint=(.028, .031, .036), second=(.012, .012, .013), rim_color=(.014, .015, .017), caliper=(.62, .012, .01), rim="pairs6", flare=.055, gap=.055, haunch=(.006, .008), round=(.22, .04, .04), skirt=False, roof_edge=(1, .10),
               body=[(-2.22, .78, .44, .90, .48, .92, .90, .90, 1.08, .55, 1.09, 1.09), (-2.12, .88, .38, .94, .46, .96, .95, .94, 1.14, .60, 1.15, 1.15),
                     (-1.00, .88, .36, .94, .44, .96, .98, .94, 1.20, .60, 1.20, 1.21), (2.00, .88, .36, .94, .44, .96, .98, .94, 1.20, .60, 1.20, 1.21),
                     (2.14, .84, .42, .92, .48, .94, .96, .92, 1.18, .58, 1.19, 1.19)],
@@ -521,46 +521,58 @@ FAULAD = dict(paint=(.055, .085, .045), second=(.012, .012, .013), rim_color=(.0
 
 
 def faulad(c):
-    c.mouth([(-.56, .70), (.56, .70), (.62, .78), (.62, .98), (.56, 1.05), (-.56, 1.05), (-.62, .98), (-.62, .78)], -2.03, "h", 3, "trim", "metal", .045, .030)
+    # a narrow grille of upright bright slats between two round lamps with a ring of light
+    c.mouth([(-.50, .74), (.50, .74), (.54, .80), (.54, 1.04), (.50, 1.08), (-.50, 1.08), (-.54, 1.04), (-.54, .80)], -2.03, "v", 11, "chrome", "metal", .010, .020)
     c.skin()
-    ring = [(.75 + .105 * math.cos(2 * PI * k / 12), .93 + .105 * math.sin(2 * PI * k / 12)) for k in range(12)]  # one round lamp a side
-    c.lamp(ring[6:] + ring[:1], ring[6::-1], [ring[1:6]], [(.75, .93, .062)])
-    for s in (-1, 1):  # indicator pods on the fenders, hinges on the doors
-        z = c.on((s * .78, -1.90, 3), TOP).z
-        loft(c.det["trim"], [[(s * .78 + x, y, z + h) for x, h in ((-.06, -.02), (.06, -.02), (.04, k), (-.04, k))] for y, k in ((-2.00, .02), (-1.94, .07), (-1.80, .075))])
+    ring = [(.75 + .12 * math.cos(2 * PI * k / 12), .93 + .12 * math.sin(2 * PI * k / 12)) for k in range(12)]
+    c.lamp(ring[6:] + ring[:1], ring[6::-1], [], [(.75, .93, .062)])
+    for s in (-1, 1):
+        y = c.on((s * .75, -3, .93), FRONT).y - .02
+        frame(c.det["drl"], [Vector((s * .75 + .112 * math.cos(2 * PI * k / 24), y, .93 + .112 * math.sin(2 * PI * k / 24))) for k in range(24)], .016)
+        frame(c.det["chrome"], [Vector((s * .75 + .14 * math.cos(2 * PI * k / 24), y + .01, .93 + .14 * math.sin(2 * PI * k / 24))) for k in range(24)], .010)
+        z = c.on((s * .78, -1.90, 3), TOP).z  # indicator pods on the fenders
+        loft(c.det["trim"], [[(s * .78 + x, y_, z + h) for x, h in ((-.06, -.02), (.06, -.02), (.04, k), (-.04, k))] for y_, k in ((-2.00, .02), (-1.94, .07), (-1.80, .075))])
         bar(c.det["amber"], (s * .75, -1.992, z + .025), (s * .81, -1.992, z + .025), .012, .022)
-        for y in (-.80, .14):
+        for y_ in (-.80, .14):
             for h in (.68, 1.08):
-                p = c.sk.on((s * 2, y, h), (-s, 0, 0), .014)
+                p = c.sk.on((s * 2, y_, h), (-s, 0, 0), .014)
                 box(c.det["trim"], p, (.03, .12, .045))
-    c.tail_lamp([(.72, .74), (.86, .74)], [(.72, 1.04), (.86, 1.04)])
+    c.tail_lamp([(.66, .66), (.86, .66)], [(.66, .76), (.86, .76)])
     c.bumper(-1, .55, .22, "trim", 1.90, .18)
     c.bumper(1, .55, .20, "trim", 1.90, .18)
     c.splitter("metal", .43, [(0, -2.30), (.46, -2.28), (.60, -2.05)])
-    c.plates(.56, .82, "JR 225")
-    c.badge(1.10, "FAULAD", 1.08, .08)
+    c.plates(.56, .50, "JR 225")
+    c.badge(1.135, "FAULAD", .93, .065)
     c.doors([(-.84, 1.14), (-.84, .46), (.10, .46), (.10, 1.18)], [(.10, .46), (.90, .46), (1.06, .95), (1.06, 1.18)])
     c.handles([(-.18, 1.04), (.68, 1.04)], "trim")
+    nose = c.sk.on((0, -3, .55), FRONT).y - .07
+    for z in (.44, .66):  # the guard in front of the bumper: two rails and four posts
+        bar(c.det["trim"], (-.82, nose, z), (.82, nose, z), .05, .05)
     for s in (-1, 1):
+        for x in (.36, .82):
+            bar(c.det["trim"], (s * x, nose, .42), (s * x, nose, .69), .055, .055)
+        bar(c.det["trim"], (s * .82, nose, .66), (s * .92, nose + .30, .66), .05, .05)
         c.lines("trim", U([(s * .70, -1.02), (s * .70, -2.10)]), TOP)
-        c.lines("trim", X(s, [(-.90, .78), (.0, .78), (.84, .78)]), (-s, 0, 0), .085, .004, .006)  # rubbing strip
-        loft(c.det["metal"], [[(s * x, y, z) for x, z in ((.88, .38), (1.07, .36), (1.08, .41), (.88, .45))] for y in (-.92, .86)])
-        for x in (.18, .52):  # lamps on the roof edge
-            lathe(c.det["trim"], (s * x, -.64, 2.00), (0, -1, 0), [(-.08, 0), (-.07, .06), (.02, .075)], 0, 14)
-            lathe(c.det["drl"], (s * x, -.66, 2.00), (0, -1, 0), [(0, .066), (.012, .05), (.016, 0)], 0, 14)
-        bar(c.det["trim"], (s * .72, -.62, 1.90), (s * .72, -.62, 1.97), .04, .06)
-        tube_y = c.sk.on((s * .80, -3, .52), FRONT).y
-        bar(c.det["red"], (s * .40, tube_y - .02, .50), (s * .40, tube_y - .09, .50), .05, .09)  # tow hooks
+        c.lines("trim", X(s, [(-.90, .92), (.0, .92), (.84, .92)]), (-s, 0, 0), .055, .004, .014)  # rubbing strip
+        c.lines("trim", X(s, [(1.18, .92), (1.90, .92)]), (-s, 0, 0), .055, .004, .014)
+        bar(c.det["trim"], (s * .97, -.95, .40), (s * .97, .90, .40), .17, .045)  # running board with a bright tube along it
+        bar(c.det["chrome"], (s * 1.055, -.96, .41), (s * 1.055, .91, .41), .045, .045)
+        box(c.det["trim"], (s * .88, .565, .355), (.10, .24, .09))  # what the pipes hang from
+        for y_ in (.50, .63):  # the pipes come out of the side, ahead of the rear wheel
+            lathe(c.det["titan"], (s * .86, y_, .30), (s, 0, 0), [(0, .05), (.19, .055), (.215, .060), (.215, .048), (.10, .042)], 0, 16)
+            lathe(c.det["trim"], (s * 1.02, y_, .30), (s, 0, 0), [(0, .047), (.001, 0)], 0, 16)
+    for x in (-.55, -.33, -.11, .11, .33, .55):  # ribs along the roof
+        c.lines("trim", U([(x, -.45), (x, 1.85)]), TOP, .03, .002, .010, 24)
+    bar(c.det["red"], (-.22, 2.07, 1.86), (.22, 2.07, 1.86), .02, .025)  # third brake light
     c.mirrors(-.80, 1.30, "trim")
-    c.exhaust(.58, .52, .06, out=.09)
-    # the spare on the tail door
-    before = set(bpy.data.objects)
-    H.wheel("Spare", 1, 0, .38, .25, .125 + .02, "pairs6", c.M)
-    o = (set(bpy.data.objects) - before).pop()
+    # the spare on the tail door, under a hard cover with a bright rim
     y = c.sk.on((0, 3, 1.02), BACK).y
-    o.rotation_euler.z = PI / 2
-    o.location = (0, y + .14, 1.02)
-    box(c.det["trim"], (0, y + .03, 1.02), (.30, .10, .30))
+    bm = bmesh.new()
+    lathe(bm, (0, y, 1.02), (0, 1, 0), [(.02, .34), (.02, .405), (.22, .405), (.25, .385)], 1, 40)
+    lathe(bm, (0, y, 1.02), (0, 1, 0), [(.25, .385), (.262, .30), (.268, .10), (.268, 0)], 0, 40)
+    obj("Spare", bm, c.M["trim"], c.M["chrome"])
+    lathe(c.det["chrome"], (0, y + .268, 1.02), (0, 1, 0), [(0, .075), (.012, .07), (.012, .058), (0, .055)], 0, 28)
+    lettering(c.det["chrome"], "FAULAD", .055, lambda a, b: (-a, y + .272, .87 + b), fine=3)
 
 
 NAWAB = dict(paint=(.012, .013, .02), second=(.36, .26, .13), rim_color=(.66, .67, .70), caliper=(.03, .03, .035), rim="slots", seal="chrome", bezel="chrome", fin=1.62,

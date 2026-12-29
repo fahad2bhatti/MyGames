@@ -39,7 +39,7 @@ CARS = {
     "bagola": dict(lift=0.24, tips=[(-0.30, 2.10, 0.56), (0.30, 2.10, 0.56)], mid=True, scoop=(1.40, 0.24), deck=1.72, wing=1.92, wing_z=0.32),
     # the luxury cars (luxury_cars.py). tips y None: taken from the car's own pipes. tip: radius of the new ones
     "sardar": dict(lift=0.22, tips=[(-0.55, None, 0.49), (0.55, None, 0.49)], tip=0.068, scoop=(-1.5, 0.3), deck=1.7, wing=1.88, wing_z=-0.05),
-    "faulad": dict(lift=0.22, tips=[(-0.58, None, 0.52), (0.58, None, 0.52)], tip=0.068, scoop=(-1.55, 0.3), deck=1.62, wing=1.8, wing_z=-0.07),
+    "faulad": dict(lift=0.22, tips=[(-0.58, 2.16, 0.43), (0.58, 2.16, 0.43)], tip=0.068, scoop=(-1.55, 0.3), deck=1.62, wing=1.8, wing_z=-0.07),
     "nawab": dict(tips=[(-0.52, None, 0.40), (0.52, None, 0.40)], tip=0.075, scoop=(-1.6, 0.26), deck=1.98, wing=2.14, wing_z=0.24),
     "badshah": dict(tips=[(-0.55, None, 0.45), (0.55, None, 0.45)], tip=0.072, scoop=(-1.6, 0.26), deck=2.05, wing=2.2, wing_z=0.24),
     "shahanshah": dict(tips=[(x, None, 0.40) for x in (-0.62, -0.46, 0.46, 0.62)], tip=0.062, scoop=(-1.35, 0.28), deck=1.88, wing=2.03, wing_z=0.28),
