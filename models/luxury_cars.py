@@ -822,7 +822,7 @@ def baaz(c):
 
 
 # Rear-engined sports car: round eyes on fenders that stand higher than the bonnet, one line from the roof to the tail, wide hips.
-SHIKRA = dict(paint=(.95, .56, .002), second=(.012, .012, .013), rim_color=(.032, .033, .037), caliper=(.62, .012, .01), rim="forged", haunch=(.034, .024), round=(.42, .10, .09), fine=78, hips=.065, gap=.024,
+SHIKRA = dict(paint=(.085, .52, .018), second=(.012, .012, .013), rim_color=(.014, .015, .017), caliper=(.90, .60, .004), rim="forged", haunch=(.034, .024), round=(.42, .10, .09), fine=78, hips=.065, gap=.024,
               marker=False, sensors=(.45, .80), reflector=False, cap=(-.79, .745), cowl=.61, most=66000,
               body=[(-2.25, .58, .17, .70, .24, .72, .40, .66, .50, .45, .52, .525), (-2.05, .79, .14, .86, .24, .88, .48, .82, .665, .54, .585, .565),
                     (-1.80, .86, .13, .92, .25, .935, .56, .875, .80, .60, .67, .635), (-1.28, .88, .13, .94, .27, .955, .62, .89, .875, .62, .775, .735),
@@ -869,12 +869,23 @@ def shikra(c):
             x = s * (.045 + k * .048)
             c.lines("trim", U([(x, 1.70), (x * 1.03, 1.93)]), TOP, .026, .003, 0, 8)
             c.lines("paint", U([(x + s * .024, 1.70), (x * 1.03 + s * .024, 1.93)]), TOP, .010, .006, .004, 8)
-        lettering(det["trim"], "SHIKRA F6", .078, lambda a, b: c.sk.on((s * 2, -.10 + s * a, .375 + b), d, .003), fine=3)
+        c.sk.panel(det["trim"], X(s, [(-.62, .325), (.0, .325), (.62, .335)]), X(s, [(-.58, .455), (.0, .455), (.66, .465)]), d, .004, 24, 3)  # the stripe along the door
+        lettering(det["paint"], "SHIKRA RS", .098, lambda a, b: c.sk.on((s * 2, -.04 + s * a, .39 + b), d, .010), fine=3, fat=.035)
         c.sk.panel(det["trim"], X(s, [(.452, .962), (.568, .967)]), X(s, [(.452, 1.168), (.568, 1.162)]), d, .005, 3, 5)  # the pillar between the windows
         for k in range(4):  # louvres over the front wheels
             c.lines("trim", U([(s * .70, -1.40 + k * .06), (s * .845, -1.385 + k * .06)]), TOP, .026, .004, 0, 8)
-    roof = [(-.36, -.02), (-.20, -.055), (.20, -.055), (.36, -.02)], [(-.36, .50), (-.20, .52), (.20, .52), (.36, .50)]
-    c.sk.panel(det["second"], U(roof[0]), U(roof[1]), TOP, .003, 14, 10)  # glass roof
+    roof = [(-.45, .0), (-.20, -.055), (.20, -.055), (.45, .0)], [(-.40, .82), (-.20, .84), (.20, .84), (.40, .82)]
+    c.sk.panel(det["carbon"], U(roof[0]), U(roof[1]), TOP, .004, 14, 14)  # carbon roof
+    c.sk.panel(det["carbon"], U([(-.30, -2.0), (0, -2.02), (.30, -2.0)]), U([(-.56, -.96), (0, -1.0), (.56, -.96)]), TOP, .006, 18, 20)  # carbon bonnet
+    for s in (-1, 1):
+        c.sk.panel(det["trim"], U([(s * .07, -1.62), (s * .25, -1.56)]), U([(s * .09, -1.30), (s * .31, -1.24)]), TOP, .012, 6, 5)  # nostril
+        for k in range(3):  # open slats on top of the front fenders
+            c.lines("carbon", U([(s * .66, -1.12 + k * .075), (s * .84, -1.06 + k * .075)]), TOP, .042, .006, .012, 8)
+        for k in range(2):  # LED points in the round lamps
+            for j in (-1, 1):
+                p = c.sk.on((s * (.695 + j * .036), -3, .69 + (k * 2 - 1) * .032), FRONT, .040)
+                if p:
+                    box(det["drl"], p, (.022, .010, .018))
     c.lines("tail", U([(-.26, 1.655), (.26, 1.655)]), TOP, .014, .008, .003, 14)  # third brake light
     rows = []  # the tail kicks up: a spoiler from hip to hip
     for k in range(17):
@@ -884,6 +895,13 @@ def shikra(c):
         h = .052 * (1 - .55 * (abs(x) / .80) ** 3)
         rows.append([(x, y - .17, c.on((x, y - .17, 3), TOP).z - .004), (x, y - .07, z + h * .42), (x, y + .035, z + h), (x, y + .045, z + h - .010), (x, y + .015, z + h * .35 - .02), (x, y - .03, z - .05)])
     loft(det["wing"], rows)
+    sec = [(-.5, 0), (-.4, .06), (-.1, .085), (.3, .05), (.5, .01), (.5, -.012), (0, -.035), (-.4, -.03)]  # the big wing over it
+    loft(det["wing"], [[(f * .86, 2.13 - .03 * f * f + a * .32, 1.285 + .20 * (b + a * .12)) for a, b in sec] for f in [k / 8 - 1 for k in range(17)]])
+    for s in (-1, 1):
+        plate(det["wingc"], [(s * .875, 1.93, 1.19), (s * .875, 2.33, 1.22), (s * .875, 2.33, 1.335), (s * .875, 2.02, 1.32)], (1, 0, 0), .016)
+        foot = c.on((s * .40, 1.78, 3), TOP).z
+        neck = [(1.66, foot - .03), (1.86, foot - .03), (2.02, 1.10), (2.14, 1.30), (2.10, 1.335), (2.00, 1.30), (1.88, 1.12)]  # swan neck: it takes the blade from above
+        plate(det["wingc"], [(s * .40, y, z) for y, z in neck], (1, 0, 0), .022)
     c.sk.panel(det["trim"], B([(-.60, .335), (0, .335), (.60, .335)]), B([(-.52, .485), (0, .50), (.52, .485)]), BACK, .008, 24, 4)  # the dark middle of the bumper
     for s in (-1, 1):
         p = c.sk.on((s * .125, 3, .405), BACK)

@@ -1215,7 +1215,7 @@ car("baaz", cut=True, scoops=True, hide=["Body$", "Body_Details", "Chrome", "Bod
     vents=dict(kind="hex", r=.028, z=.690), seats="bucket", belt="red", plus=racer, door=dict(pull="strap", band="carbon", low="carbon", rest=False, speaker=None))
 
 # SHIKRA F6: a driver's car: a big rev counter in the middle, a stopwatch on a level dashboard, a thin round wheel, yellow belts and stitches
-car("shikra", eye=(-.36, .28, 1.07), cowl=.905, sleeve=(.085, .085, .092), accent=(.80, .42, .01), leather=(.050, .049, .052), soft=(.040, .040, .043), roof_cloth=(.080, .079, .083), seat=(.052, .051, .055), seat2=(.10, .10, .105), band=((.30, .305, .32), .34, .9), badge="F6",
+car("shikra", eye=(-.36, .28, 1.07), cowl=.905, sleeve=(.085, .085, .092), accent=(.085, .52, .018), leather=(.050, .049, .052), soft=(.040, .040, .043), roof_cloth=(.080, .079, .083), seat=(.052, .051, .055), seat2=(.10, .10, .105), band=((.30, .305, .32), .34, .9), badge="F6",
     dash="slab", light=True, tint=(1.0, .80, .45), glow=(1.0, .55, .08), top=400, step=50, revs=9, cluster=dict(kind="five", h=.116, z=.722, hood="arch"), wheel=dict(r=.176, dish=.020, spokes=((90, "slot"), (270, "slot"), (180, "pair")), hub="round", rim="soft", grip="leather", mark="accent", spoke="alu", keys=True), clutch=True,
     stack=dict(top=.735, low=.578, w=.212, yt=-.440, yb=-.418, skin="gloss", edge="alu", rows=[("screen", .692, .188, .084), ("switches", .626, 5), ("keys", .597, 6)]),
     console=dict(path="high", half=.090, skin="carbon", edge="alu", items=[("start", .0, -.36), ("ball", .0, -.20, "alu"), ("dial", 0, -.075, .020), ("cups", 0, .05)], rest="seat"),
