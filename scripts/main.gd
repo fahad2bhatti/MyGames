@@ -898,6 +898,12 @@ static func _near_lines(l: PackedVector2Array, last: int, step: int, me: Vector2
 		a_near = b_near
 	return out
 
+func _roads_near(me: Vector2, far: float) -> Array[PackedVector2Array]: # the road of the drive, the others: pairs of points
+	var roads := PackedVector2Array()
+	for l: PackedVector2Array in (borders.map_lines if borders else []) + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []):
+		roads.append_array(_near_lines(l, l.size() - 1, 2, me, far))
+	return [_near_lines(_trk, _trk.size(), 3, me, far), roads]
+
 func _draw_map() -> void:
 	var sz := map_ctl.size.x
 	var c := Vector2(sz, sz) * 0.5
@@ -910,12 +916,11 @@ func _draw_map() -> void:
 		map_ctl.draw_circle(c, sz * 0.5, Color(0.04, 0.05, 0.07, 0.55))
 		var far := (sz * 0.5 - 4.0) / kk
 		map_ctl.draw_set_transform(c - me * kk, 0.0, Vector2.ONE * kk) # the roads in metres
-		var ring := _near_lines(_trk, _trk.size(), 3, me, far)
+		var near := _roads_near(me, far)
+		var ring := near[0]
+		var roads := near[1]
 		if ring:
 			map_ctl.draw_multiline(ring, Color(0.8, 0.84, 0.92, 0.85), 4.0 / kk)
-		var roads := PackedVector2Array()
-		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []):
-			roads.append_array(_near_lines(l, l.size() - 1, 2, me, far))
 		if roads:
 			map_ctl.draw_multiline(roads, Color(1.0, 0.86, 0.6, 0.85), 4.0 / kk)
 		map_ctl.draw_set_transform(Vector2.ZERO)
@@ -1401,6 +1406,9 @@ func _process(delta: float) -> void:
 			cockpit.look = cockpit.look.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta)) # eyes back on the road
 		cockpit.weather(weather.wet(), weather.air, weather.mode == "NIGHT" or weather.covered())
 		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
+		if cockpit.wants_roads():
+			var near := _roads_near(Vector2(car.global_position.x, car.global_position.z), 400.0)
+			cockpit.set_roads(near[0], near[1])
 		cam.fov = 65.0 if car.front_rotor else cockpit.FOV
 		cam.global_transform = seen * car.body.transform * cockpit.head()
 		return

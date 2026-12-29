@@ -42,6 +42,13 @@ def materials(name, accent, S):
              glass=mat("Cockpit_Glass", (.02, .03, .04), .05), screen=mat("Cockpit_Screen", (.004, .005, .007), .2), mirror=mat("Cockpit_Mirror", (.42, .46, .50), .08, 1.0),
              ivory=mat("Cockpit_Ivory", (.70, .67, .60), .3), band=mat("Cockpit_Band", *S.get("band", ((.016, .017, .02), .42))), seat=mat("Cockpit_Seat", S.get("seat", leather), .75), seat2=mat("Cockpit_Seat2", S.get("seat2", soft), .85))
     H.texture(M["carbon"], name + "_weave", H.weave() * 1.7)
+    if S.get("perf", True):  # leather with small holes, two to a centimetre
+        y, x = np.mgrid[0:32, 0:32] % 16 - 7.5
+        y2 = (np.mgrid[0:32, 0:32][0] // 16) * 8
+        x = (np.mgrid[0:32, 0:32][1] + y2) % 16 - 7.5
+        k = np.where(np.hypot(x, y) < 3.4, .25, 1.0)
+        lin = np.dstack([k * c for c in S.get("seat", leather)])
+        H.texture(M["seat"], name + "_seat", np.where(lin < .0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - .055))
     if "wood" in S:
         H.texture(M["band"], name + "_wood", grain(*S["wood"]))
     next(n for n in M["glass"].node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Alpha"].default_value = .16
@@ -535,8 +542,11 @@ def shaheen(car, det, M, S):
             bar(det["accent"], Vector(a[4]) + Vector((-s * .001, 0, 0)), Vector(b[4]) + Vector((-s * .001, 0, 0)), .003, .003)
         q = [(-.44, .634, .010), (-.38, .640, .050), (-.20, .625, .062), (.05, .612, .064), (.25, .606, .060), (.34, .606, .010)]  # arm rest
         loft(det["leather"], [[(s * (card(y, .62) - a * w), y, z + b) for a, b in ((-.1, .0), (.8, .0), (1, -.012), (.96, -.040), (.5, -.060), (-.1, -.066))] for y, z, w in q])
-        for k in range(2):  # window switches
-            box(det["alu"], (s * (card(-.27, .62) - .034), -.31 + k * .045, .637), (.016, .026, .010), 0, .8)
+        box(det["gloss"], (s * (card(-.27, .62) - .034), -.285, .637), (.052, .120, .006), 0, .94)
+        for k in range(4 if s < 0 else 1):  # window switches, all four for the driver
+            at = Vector((s * (card(-.27, .62) - .034) + (k % 2 * .022 - .011 if s < 0 else 0), -.315 + k // 2 * .042, .643))
+            box(det["alu"], at, (.016, .030, .009), 0, .8)
+            box(det["dark"], at + Vector((0, .004, .0045)), (.011, .003, .001))
         pull = [Vector((s * (card(y, .70) - w), y, z)) for y, z, w in ((-.13, .700, .008), (-.10, .703, .024), (-.02, .706, .032), (.06, .708, .024), (.09, .706, .008))]
         for a, b in zip(pull, pull[1:]):  # strap that opens the door
             strip(det["accent"], [[a + Vector((0, 0, h)) for h in (-.012, .012)], [b + Vector((0, 0, h)) for h in (-.012, .012)]])
@@ -580,15 +590,16 @@ def shaheen(car, det, M, S):
     return dict(HEX, open=False, rim=.168, **windscreen(car["Window"], M, eye))
 
 
-def mirror(det, cabin, c):
+def mirror(det, cabin, c, oval=False, visors=True):
     n = Vector((-.42, 1, -.08)).normalized()
     u = Vector((0, 0, 1)).cross(n).normalized()
     v = n.cross(u)
-    ring = lambda k, d: [c + u * a * k + v * b * k + n * d for a, b in ((-.084, -.014), (-.070, -.025), (.070, -.025), (.084, -.014), (.078, .022), (-.078, .022))]
+    edge = [(.088 * math.cos(PI * k / 10), .027 * math.sin(PI * k / 10)) for k in range(20)] if oval else ((-.084, -.014), (-.070, -.025), (.070, -.025), (.084, -.014), (.078, .022), (-.078, .022))
+    ring = lambda k, d: [c + u * a * k + v * b * k + n * d for a, b in edge]
     loft(det["gloss"], [ring(.7, -.022), ring(1.0, -.010), ring(1.0, .003), ring(.94, .004)])
     loft(det["mirror"], [ring(.92, .0045), ring(.5, .0050)])
     bar(det["gloss"], c - n * .02, c + Vector((0, .030, .075)), .016, .012)
-    for s in (-1, 1):  # sun visors
+    for s in (-1, 1) if visors else ():  # sun visors
         pts = [cabin.tree.ray_cast(Vector((s * x, y, .9)), Vector((0, 0, 1)))[0] for x, y in ((.15, .08), (.48, .10), (.46, .20), (.15, .19))]
         if all(pts):
             plate(det["leather"], [p - Vector((0, 0, .022)) for p in pts], (0, 0, 1), .014)
@@ -601,8 +612,8 @@ def smooth(a, b, x):
 
 # How the game draws the instruments (scripts/cockpit.gd). Places are in heights of the display, from its middle: right, up; then the size of
 # the letters. Side: -1 the text begins there, 0 is centred, 1 ends there.
-HEX = dict(dial="hex", top=440, tint=(1.0, .45, .05), text=dict(gear=(0, -.20, .36, 0), speed=(-.36, -.13, .30, 1), unit=(-.38, -.38, .12, 1), cruise=(.36, -.13, .14, -1), note=(.36, -.41, .10, -1), odo=(.36, -.27, .10, -1)))
-CARS = {"shaheen": dict(make=shaheen, accent=(.80, .23, .006))}
+HEX = dict(dial="hex", top=440, tint=(.55, 1.0, .20), text=dict(gear=(0, -.20, .36, 0), speed=(-.36, -.13, .30, 1), unit=(-.38, -.38, .12, 1), cruise=(.36, -.13, .14, -1), note=(.36, -.41, .10, -1), odo=(.36, -.27, .10, -1)))
+CARS = {"shaheen": dict(make=shaheen, accent=(.20, .50, .010))}
 
 
 # ---------------- build ----------------
@@ -679,8 +690,9 @@ def build(name):
     assert told["open"] or {"Glass_L", "Glass_R"} <= {o.name for o in bpy.data.objects}
     for k, bm in det.items():
         if bm.faces:
+            holes = lambda f: [(v.co.x * 50, (v.co.y if abs(f.normal.z) > .6 else v.co.z) * 50) for v in f.verts]
             along = lambda f: [(v.co.y * 5, v.co.x * 12) if abs(f.normal.z) > .6 else (v.co.x * 5, v.co.z * 12) for v in f.verts]
-            obj("In_" + k.capitalize(), bm, M[k], uv=along if k == "band" and "wood" in S else None)
+            obj("In_" + k.capitalize(), bm, M[k], uv=along if k == "band" and "wood" in S else holes if k == "seat" else None)
         else:
             bm.free()
     e = bpy.data.objects.new("Eye", None)
@@ -708,7 +720,8 @@ def build(name):
     return Vector((D, eye.y, eye.z))
 
 
-VIEWS = dict(front=((0, -1, -.17), 64), down=((0, -.75, -.62), 64), left=((.85, -.62, -.25), 64), right=((-.9, -.40, -.16), 64), back=((.8, .45, -.10), 70))
+VIEWS = dict(front=((0, -1, -.17), 64), down=((0, -.75, -.62), 64), left=((.85, -.62, -.25), 64), right=((-.9, -.40, -.16), 64), back=((.8, .45, -.10), 70),
+             wide=((0, -1, -.30), 88, (0, .33, .03)))  # wide: from between the seats, as the reference pictures of the cabins are taken
 
 
 def pictures(name, out, eye, views):
@@ -728,8 +741,10 @@ def pictures(name, out, eye, views):
     sc.camera, sc.render.engine, sc.cycles.samples, sc.cycles.use_denoising = co, "CYCLES", 5, True
     sc.render.resolution_x, sc.render.resolution_y = 760, 342
     for k in views:
-        d, fov = VIEWS[k]
-        co.location, co.rotation_euler, cam.angle_y = eye, Vector(d).to_track_quat("-Z", "Y").to_euler(), math.radians(fov)
+        d, fov, off = (*VIEWS[k], (0, 0, 0))[:3]
+        if k == "wide":
+            off = (-eye.x, CARS[name].get("seen_from", off[1]), off[2])
+        co.location, co.rotation_euler, cam.angle_y = eye + Vector(off), Vector(d).to_track_quat("-Z", "Y").to_euler(), math.radians(fov)
         sc.render.filepath = os.path.join(out, "%s_%s.png" % (name, k))
         bpy.ops.render.render(write_still=True)
 
