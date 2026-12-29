@@ -1,15 +1,22 @@
 extends Node
-# The world has three regions: home (the valley, FALCON PASS and the city), the northern road and the desert. A drive starts
+# The world has regions: home (the valley, FALCON PASS and the city), the northern road and the desert; and, not joined to them,
+# Islamabad and the eight places north of it (pak.gd), each behind the next tunnel. A drive starts
 # with one of them; in free drive the neighbours are built while the car is on the road, so that it drives on into them without
 # a stop. The scripts of a region know nothing of this: they fill in a second main.gd that never enters the scene, on a thread
 # of its own, and then its nodes move over to the real one, a few in every frame. main.gd's _enter() does the crossing; here is
-# when it happens, and which region is seen and which one lives.
+# when it happens, and which region is seen and which one lives. Of the chain from Islamabad a place is built when the car comes
+# near to its tunnel, and freed again when it is far behind: a phone could not hold them all.
 
 const Gfx := preload("res://scripts/gfx.gd")
 const Borders := preload("res://scripts/borders.gd")
-const NEXT := {open = ["north"], north = ["open", "desert"], desert = ["north"], islamabad = []}
+const Islamabad := preload("res://scripts/islamabad.gd")
+const Pak := preload("res://scripts/pak.gd")
+const NEXT := {open = ["north"], north = ["open", "desert"], desert = ["north"]}
 const PER_MAP := ["_trk", "_trk_y", "_guard_face", "_gate", "_ring_mat", "valley", "city", "mountain", "north", "desert", "own"] # what main.gd knows of one
-const SIGHT := {open = 700.0, north = 3200.0, desert = 3200.0, islamabad = 0.0} # m from its border: closer than this it can be seen from the next one
+const SIGHT := {open = 700.0, north = 3200.0, desert = 3200.0} # m from its border: closer than this it can be seen from the next one
+const TUNNEL := 400.0   # m from its border: the same for the chain from Islamabad, of which only the tunnel is seen
+const SOON := 3000.0    # m from its border: here the next place of that chain is built; 36 s at 300 km/h
+const PAST := 4000.0    # ...and here it is freed again
 const OVER := 10.0      # m past a border: no going to and fro on it
 const SLICE := 3000     # microseconds of a frame for moving nodes over
 const LOT := 40         # nodes: a branch with more than this moves over bit by bit
@@ -20,7 +27,8 @@ var slowest := 0.0      # ms the longest slice took, for the tests
 var _main: Node
 var _early: Resource
 var _work: Build        # what is being built
-var _shown := {}        # name -> bool
+var _shown := {}        # name -> 0 nothing of it, 1 its tunnels, 2 all
+var _waste: Array[Node] = [] # of regions left behind: freed bit by bit
 static var _left := []  # Builds of scenes that have gone
 static var _ahead: Build # for the scene that is loaded next: begun on the page of a FREE ROAM room, or in the drive before
 
@@ -52,7 +60,7 @@ class Build extends RefCounted:
 					points.append([n, v])
 		nodes = other.get_children().filter(func(n: Node) -> bool: return n != other.sfx)
 		for n: Node in nodes:
-			steady(n)
+			steady(n, other)
 			switch(n, "process_mode", false, Node.PROCESS_MODE_DISABLED)
 			if n is Node3D:
 				switch(n, "visible", false, false)
@@ -74,7 +82,10 @@ class Build extends RefCounted:
 		other.free()
 
 	# A region whose scripts sleep keeps its ground: only what drives or lies about loose leaves the physics.
-	static func steady(n: Node) -> void:
+	# From Islamabad on the lands lie over each other where the road turns: there only the tunnels stay.
+	static func steady(n: Node, of: Node) -> void:
+		if of.own is Islamabad and n != of.own._ways:
+			return
 		for b: Node in [n] + n.find_children("*", "StaticBody3D", true, false):
 			if b is StaticBody3D:
 				b.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE
@@ -95,15 +106,15 @@ func start(main: Node) -> void: # with the region that main.gd has just built it
 	_main = main
 	_keep(main.map_name, main, main.get_children())
 	for n in built[main.map_name].nodes:
-		Build.steady(n)
-	if main.map_name != "open":
+		Build.steady(n, main)
+	if main.map_name in ["north", "desert"]:
 		_early = load("res://assets/open_world.glb") # its large collision shapes would hold up a frame of the drive
 
 func _keep(nm: String, from: Node, nodes: Array) -> void:
 	built[nm] = {nodes = nodes}
 	for v: String in PER_MAP:
 		built[nm][v] = from.get(v)
-	_shown[nm] = true
+	_shown[nm] = 2
 
 # ---------------- Crossing ----------------
 func _physics_process(_delta: float) -> void:
@@ -114,14 +125,14 @@ func _physics_process(_delta: float) -> void:
 		cross(to)
 	for nm: String in built:
 		var here: bool = nm == _main.map_name
-		_show(nm, here or _far(nm, p) < SIGHT[nm])
+		_show(nm, 2 if here else int(_far(nm, p) < TUNNEL) if chained(nm) else 2 * int(_far(nm, p) < SIGHT[nm]))
 		var far: ShaderMaterial = built[nm]._ring_mat
 		if far and not here and _shown[nm]: # weather.gd tends only the mountains of the region the car is in
 			var look: Dictionary = _main.weather._look
 			far.set_shader_parameter("dim", look.get("dim", 1.0))
 			far.set_shader_parameter("mist", look.get("mist", 0.0))
 			far.set_shader_parameter("haze", look.get("haze", _main._env.fog_light_color)) # a clear desert sets its own below
-	if _main.desert == null and _shown.get("desert", false):
+	if _main.desert == null and _shown.get("desert", 0):
 		built.desert.desert.light(_delta)
 
 func cross(to: String) -> void: # into a region that is built
@@ -131,20 +142,33 @@ func cross(to: String) -> void: # into a region that is built
 		_live(was, false)
 		_live(to, true)
 
+static func chained(nm: String) -> bool: # one of the places from Islamabad to the north
+	return nm == "islamabad" or nm in Pak.ORDER
+
+static func beside(nm: String) -> Array: # where one can drive on to
+	if not chained(nm):
+		return NEXT.get(nm, [])
+	var all: Array = ["islamabad"] + Pak.ORDER
+	var i := all.find(nm)
+	return all.slice(maxi(i - 1, 0), i) + all.slice(i + 1, i + 2)
+
 static func of(p: Vector3) -> String:
 	return "open" if p.z > Borders.BORDER[0] else "north" if p.z > Borders.BORDER[1] else "desert"
 
 func _at(p: Vector3) -> String:
+	if _main.own is Islamabad:
+		var to: String = _main.own.next(p, OVER)
+		return to if to else _main.map_name
 	match _main.map_name:
 		"open":
 			return "north" if p.z < Borders.BORDER[0] - OVER else "open"
 		"north":
 			return "open" if p.z > Borders.BORDER[0] + OVER else "desert" if p.z < Borders.BORDER[1] - OVER else "north"
-		"islamabad": # no way in or out yet
-			return "islamabad"
 	return "north" if p.z > Borders.BORDER[1] + OVER else "desert"
 
 func _far(nm: String, p: Vector3) -> float: # m from p to the region
+	if chained(nm):
+		return _main.own.to_border(p, nm)
 	if nm == "desert":
 		return p.z - Borders.BORDER[1]
 	return Borders.BORDER[0] - p.z if nm == "open" else maxf(p.z - Borders.BORDER[0], Borders.BORDER[1] - p.z)
@@ -157,13 +181,14 @@ func _live(nm: String, on: bool) -> void:
 	for n: Node in _nodes(nm):
 		Build.switch(n, "process_mode", on, Node.PROCESS_MODE_DISABLED)
 
-func _show(nm: String, on: bool) -> void:
-	if _shown[nm] == on:
+func _show(nm: String, how: int) -> void:
+	if _shown[nm] == how:
 		return
-	_shown[nm] = on
+	_shown[nm] = how
+	var ways: Node = built[nm].own._ways if chained(nm) else null
 	for n: Node in _nodes(nm):
 		if n is Node3D:
-			Build.switch(n, "visible", on, false)
+			Build.switch(n, "visible", how == 2 or how == 1 and n == ways, false)
 
 # ---------------- Building ----------------
 func _process(_delta: float) -> void:
@@ -186,11 +211,37 @@ func _process(_delta: float) -> void:
 				p[0].set(p[1], _main)
 	elif _work:
 		_move()
-	elif _main.roam and _left.is_empty():
-		for nm: String in [want] + NEXT[_main.map_name]:
-			if nm != "" and not built.has(nm):
+	elif _main.roam and _left.is_empty() and _waste.is_empty():
+		var p: Vector3 = _main.car.global_position
+		for nm: String in built.keys(): # before the next one is built: never three of them in the memory
+			if nm != _main.map_name and chained(nm) and _far(nm, p) > PAST:
+				_drop(nm)
+				return
+		for nm: String in [want] + beside(_main.map_name):
+			if nm != "" and not built.has(nm) and (not chained(nm) or _far(nm, p) < SOON):
 				_work = _begin(nm)
 				return
+	if _waste:
+		_sweep()
+
+func _drop(nm: String) -> void:
+	for other: String in built:
+		if other != nm and chained(other):
+			built[other].own.gate(nm, false)
+	_waste.assign(_nodes(nm))
+	built.erase(nm)
+	_shown.erase(nm)
+
+func _sweep() -> void: # from the last leaf up: a whole branch at once would hold up a frame
+	var from := Time.get_ticks_usec()
+	while _waste and Time.get_ticks_usec() - from < SLICE:
+		var n: Node = _waste.back()
+		if n.get_child_count():
+			_waste.append(n.get_child(-1))
+		else:
+			_waste.pop_back()
+			n.free()
+	slowest = maxf(slowest, (Time.get_ticks_usec() - from) / 1000.0)
 
 func _begin(nm: String) -> Build:
 	var w := Build.new()
@@ -219,11 +270,15 @@ func _move() -> void:
 func _ready_now() -> void:
 	var nm := _work.name
 	_keep(nm, _work.other, _work.nodes.filter(func(n: Node) -> bool: return n.name != &"ValleyTraffic"))
-	_shown[nm] = false
+	_shown[nm] = 0
 	if built[nm].desert:
 		built[nm].desert.dress()
 	_work.drop()
 	_work = null
+	for other: String in built:
+		if chained(nm) and other in beside(nm):
+			built[nm].own.gate(other, true)
+			built[other].own.gate(nm, true)
 	for k in 2:
 		if built.has(["open", "desert"][k]) and built.has("north"):
 			_main.borders.open(k)

@@ -24,8 +24,9 @@ const LAND := [[-26850, Color(0.42, 0.31, 0.17)], [-22500, Color(0.42, 0.31, 0.1
 const PLACES := [["DESERT", Vector2(100, -25900)], ["SEHRABAD", Vector2(-880, -25620)], ["LARKHAVEN", Vector2(-300, -3150)], ["BARFANI TOP", Vector2(-118, -14015)],
 	["SHEESHA PASS", Vector2(88, -11864)], ["CHEENAR PASS", Vector2(-212, -9370)], ["VALLEY", Vector2(70, 0)], ["FALCON PEAK", Vector2(-800, -1650)]]
 
-const ISB := preload("res://scripts/islamabad.gd") # not joined to the rest yet: there the map shows only itself
-const ISB_LAND := [[2600, Color(0.10, 0.20, 0.09)], [5000, Color(0.13, 0.23, 0.10)], [6000, Color(0.30, 0.29, 0.20)], [7400, Color(0.30, 0.29, 0.20)]]
+const ISB := preload("res://scripts/islamabad.gd") # Islamabad and the places north of it are a world of their own
+const Pak := preload("res://scripts/pak.gd")
+const ISB_LAND := [[2600, Color(0.13, 0.23, 0.10)], [7400, Color(0.13, 0.23, 0.10)]]
 const ISB_PLACES := [["FAISAL MASJID", Vector2(-1208, 6192)], ["FAISAL AVENUE", Vector2(-640, 6950)], ["DAMAN-E-KOH", Vector2(450, 5050)], ["PIR SOHAWA", Vector2(760, 2950)], ["F-7", Vector2(300, 6600)], ["E-7", Vector2(-250, 6280)]]
 
 var pin := Vector2.INF   # x, z; INF = none
@@ -50,10 +51,17 @@ var _moved := false      # this touch is no tap
 
 func setup(m: Node) -> void:
 	_main = m
-	if m.map_name == "islamabad":
+	if m.own is ISB:
 		_world = Rect2(ISB.Data.AT, Vector2(ISB.Data.SIZE) * ISB.Data.CELL)
 		_bands = ISB_LAND
-		_places = ISB_PLACES
+		_places = ISB_PLACES.duplicate()
+		for nm: String in Pak.ORDER:
+			var r: Array = Pak.Places.ROADS[nm]
+			for i in range(0, r.size(), 2):
+				_world = _world.expand(Vector2(r[i], r[i + 1]))
+			var k := r.size() / 4 * 2
+			_places.append([Pak.Places.PLACES[nm].title, Vector2(r[k], r[k + 1])])
+		_world = _world.grow(600.0)
 	_u = m._ui_size.y / 390.0
 	layer = 9 # under the pause menu
 	visible = false
@@ -271,10 +279,15 @@ func _snap(q: Vector2) -> Vector2:
 
 # ---------------- Roads ----------------
 func _roads() -> void:
-	if _main.map_name == "islamabad":
-		for l in _main.own.map_lines:
-			_line(l, 1, STREET, 8.0)
-		_line(_main._trk, 3, ROAD, 10.0)
+	if _main.own is ISB:
+		var town := ISB.streets()
+		for l in town:
+			_line(l, 1 if l != town[-1] else 3, STREET if l != town[-1] else ROAD, 8.0)
+		for nm: String in Pak.ORDER:
+			var pts := PackedVector2Array()
+			for i in range(0, Pak.Places.ROADS[nm].size(), 2):
+				pts.append(Vector2(Pak.Places.ROADS[nm][i], Pak.Places.ROADS[nm][i + 1]))
+			_line(pts, 1, ROAD, 12.0)
 		return
 	var ring := _points(preload("res://scripts/world_data.gd").pts(), 3)
 	for d: Dictionary in City.LINKS:
@@ -340,7 +353,7 @@ func _draw_land() -> void:
 				taken.append(box)
 				_text(_land, box.position + Vector2(0, size_px), p[0], 13.0, Color(1, 1, 1, 0.85))
 				break
-	if _main.map_name == "islamabad":
+	if _main.own is ISB:
 		var w := Look.font().get_string_size(ISB.CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(11 * _u)).x
 		_text(_land, Vector2(_free.end.x - w - 14.0 * _u, size.y - 10.0 * _u), ISB.CREDIT, 11.0, Color(1, 1, 1, 0.8))
 

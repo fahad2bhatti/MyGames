@@ -6,6 +6,8 @@ extends Node3D
 const Gfx := preload("res://scripts/gfx.gd")
 const CHUNK := 160.0 # m: one draw per kind and square; bigger squares, fewer draws (trees change over one by one in the shader)
 const CHUNK_LOW := 40.0 # ...of the near models and bushes on LOW: with big squares a Mali-G52 worked through 1300 trees to show 24 (10 of 31 ms)
+const CHUNK_PINE := 64.0 # ...and of the pines near by, also on HIGH: half as many triangles, most of them saved in the shadows
+const CHUNK_DEEP := 320.0 # ...and of a wood nobody comes near to, all of one kind
 const REACH := 800.0
 const BUSH_REACH := 160.0
 const KINDS := 3 # Tree0, Tree1, Tree2
@@ -180,8 +182,79 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		_models.free()
 
+# A pine: tiers of drooping branches round a trunk. No picture is needed for it, so far ones stay solid and cost a few triangles each.
+const PINE := """
+varying float snow;
+varying vec3 v_col;
+void vertex() {
+	v_col = COLOR.rgb;
+	FADE_VERTEX;
+	snow = INSTANCE_CUSTOM.r * smoothstep(0.05, 0.55, normalize(MODEL_NORMAL_MATRIX * NORMAL).y);
+	VERTEX.x += sin(TIME * 1.3 + MODEL_MATRIX[3].x * 0.7 + MODEL_MATRIX[3].z * 0.4) * 0.0009 * VERTEX.y * VERTEX.y;
+	if (HIDDEN) VERTEX = vec3(0.0);
+}
+void fragment() {
+	if (GAP) discard;
+	ALBEDO = mix(v_col, vec3(0.76, 0.80, 0.87), snow);
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.1;
+}
+"""
+
+func _pine(key: String) -> ArrayMesh: # Pine0 to Pine2, PineFar0 to PineFar2
+	var far := key.begins_with("PineFar")
+	var kind := int(key.right(1))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7 + kind
+	var tall: float = [13.0, 15.5, 11.0][kind]
+	var wide: float = [2.7, 2.5, 3.0][kind]
+	var tiers := 4 if far else 7
+	var arms := 4 if far else 7
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var put := func(p: Vector3, n: Vector3, c: Color) -> void:
+		st.set_color(c)
+		st.set_normal(n.normalized())
+		st.add_vertex(p)
+	var ring := func(a: float, r: float, y: float) -> Vector3: return Vector3(cos(a) * r, y, sin(a) * r)
+	var bark := Color(0.95, 0.42, 0.34) # times the tint of the leaves
+	for k in 0 if far else 5:
+		var a := k * TAU / 5
+		var b := a + TAU / 5
+		for v: Array in [[a, 0.24, -0.5], [a, 0.13, tall * 0.5], [b, 0.24, -0.5], [b, 0.24, -0.5], [a, 0.13, tall * 0.5], [b, 0.13, tall * 0.5]]:
+			put.call(ring.call(v[0], v[1], v[2]), ring.call(v[0], 1.0, 0.0), bark)
+	for t in tiers:
+		var k := float(t) / tiers
+		var y := lerpf(tall * 0.19, tall * 0.93, k)
+		var r := wide * pow(1.0 - k, 0.8) * rng.randf_range(0.9, 1.08) + 0.12
+		var top := Vector3(0, minf(y + tall / tiers * 1.55, tall), 0)
+		var turn := rng.randf() * TAU
+		for a in arms:
+			var at := turn + a * TAU / arms
+			var gap := PI / arms
+			var tip: Vector3 = ring.call(at + rng.randf_range(-0.12, 0.12), r * rng.randf_range(0.82, 1.12), y - r * 0.24)
+			var low: Vector3 = ring.call(at - gap, r * 0.52, y + r * 0.10)
+			var high: Vector3 = ring.call(at + gap, r * 0.52, y + r * 0.10)
+			var up := Vector3.UP * 0.75
+			var light := rng.randf_range(0.85, 1.15)
+			for tri: Array in [[top, low, tip], [top, tip, high]]:
+				for p: Vector3 in tri:
+					var shade := 1.05 * light if p == tip else 0.42 if p == top else 0.36
+					put.call(p, Vector3(cos(at), 0, sin(at)) + up, Color(shade, shade, shade))
+	st.index()
+	var m := ShaderMaterial.new()
+	m.shader = _tree_shader(key.left(-1), "render_mode cull_disabled;\n", PINE.replace("HIDDEN", "fade_d < turn_at - fade_m || fade_d >= gone_at" if far else "fade_d >= turn_at")
+		.replace("GAP", "dither(FRAGCOORD.xy) >= smoothstep(turn_at - fade_m, turn_at, fade_d) || dither(FRAGCOORD.xy) < smoothstep(gone_at - fade_m * 2.0, gone_at, fade_d)" if far
+			else "dither(FRAGCOORD.xy) < smoothstep(turn_at - fade_m, turn_at, fade_d)"))
+	m.set_shader_parameter("fade_m", _fade())
+	st.set_material(m)
+	return st.commit()
+
 func _mesh_for(key: String) -> Mesh:
 	if _meshes.has(key):
+		return _meshes[key]
+	if key.begins_with("Pine"):
+		_meshes[key] = _pine(key)
 		return _meshes[key]
 	var mi := _models.find_child(key, true, false) as MeshInstance3D
 	if mi == null or mi.mesh == null:
@@ -218,15 +291,16 @@ func _jitter_tint(base: Color, idx: int) -> Color:
 func grove(at: Array[Transform3D], tints: Array[Color], bare := false, snow := 0.0, reach := REACH, model := "Tree") -> void:
 	if at.is_empty():
 		return
-	var is_dot := model == "Dot"
-	var near := (150.0 if model == "Wood" else 120.0) * (1.0 if Gfx.high() else 0.4)
-	var n_kinds := BARE if bare else KINDS
+	var pine := model.begins_with("Pine")
+	var is_dot := model in ["Dot", "PineFar"] # nobody comes near them
+	var near := (150.0 if model == "Wood" else 100.0 if pine else 120.0) * (1.0 if Gfx.high() else 0.4)
+	var n_kinds := 1 if model == "PineFar" else BARE if bare else KINDS
 	for i in at.size():
 		stems.append(at[i].origin)
 	var cast_near := Gfx.high() and not is_dot
-	var far := _split(at, tints, n_kinds, CHUNK)
+	var far := _split(at, tints, n_kinds, CHUNK_DEEP if model == "PineFar" else CHUNK)
 	for near_part: bool in [true, false]:
-		var chunks := far if Gfx.high() or not near_part else _split(at, tints, n_kinds, CHUNK_LOW)
+		var chunks := far if Gfx.high() and not pine or not near_part or is_dot else _split(at, tints, n_kinds, CHUNK_PINE if Gfx.high() else CHUNK_LOW)
 		for c: Vector2i in chunks:
 			for v: int in chunks[c]:
 				var list: Array[Transform3D] = chunks[c][v][0]
@@ -240,7 +314,7 @@ func grove(at: Array[Transform3D], tints: Array[Color], bare := false, snow := 0
 				var custom := Color(snow, turn, reach, 1.0)
 
 				if near_part and not is_dot and near > 1.0:
-					var hero_name := ("Bare" if bare else "Tree") + str(v)
+					var hero_name := ("Pine" if pine else "Bare" if bare else "Tree") + str(v)
 					var hero_mesh := _mesh_for(hero_name)
 					if hero_mesh:
 						var mm := MultiMesh.new()
@@ -261,7 +335,7 @@ func grove(at: Array[Transform3D], tints: Array[Color], bare := false, snow := 0
 				# Phase 5.18: 2-plane billboard for distant chunks
 				var bb_start := 0.0 if is_dot else near
 				if not near_part and reach > bb_start:
-					var bb_name := "BillboardBare0" if bare else ("Billboard" + str(v))
+					var bb_name := "PineFar" + str(v) if pine else "BillboardBare0" if bare else ("Billboard" + str(v))
 					var bb_mesh := _mesh_for(bb_name)
 					if bb_mesh:
 						var mm_bb := MultiMesh.new()

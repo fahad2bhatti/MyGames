@@ -1,6 +1,7 @@
 extends CanvasLayer
 # Start screen and main menu, drawn over the loaded game (which stays paused underneath). Also owns the back button.
 
+const Pak := preload("res://scripts/pak.gd")
 const Car := preload("res://scripts/car.gd")
 const Story := preload("res://scripts/story.gd")
 const Delivery := preload("res://scripts/delivery.gd")
@@ -24,6 +25,7 @@ const SHOTS := {
 	mp = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	settings = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	free = [Vector3(5.2, 1.5, 5.6), Vector3(0, 0.6, 0), 37.0, Vector2(-1.5, -0.2), 0.0],
+	pak = [Vector3(5.2, 1.5, 5.6), Vector3(0, 0.6, 0), 37.0, Vector2(-1.5, -0.2), 0.0],
 	room = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	engine = [Vector3(-3.3, 2.5, 5.2), Vector3(0, 0.7, 0.4), 36.0, Vector2(-0.2, -0.3), 0.0],
 	engine_rear = [Vector3(-3.4, 2.8, 5.2), Vector3(0, 0.6, 0.4), 36.0, Vector2(-0.2, -0.3), PI], # engine behind the seats
@@ -36,7 +38,7 @@ const SHOTS := {
 const STILL := 1.0 # s after the last change; the reflections need a few frames
 const TABS := {engine = "ENGINE", brakes = "BRAKES", paint = "PAINT", spoiler = "SPOILER", rims = "RIMS", kit = "BODY KIT"}
 
-static var page := "start" # "start", "menu", "free", "garage", "settings", "mp", "room" or "" (driving); static so it survives a scene reload
+static var page := "start" # "start", "menu", "free", "pak" (from Islamabad to Passu), "garage", "settings", "mp", "room" or "" (driving); static so it survives a scene reload
 static var mode := "story" # what DRIVE started: "story", "delivery", "net" or "" (free drive)
 
 var main: Node
@@ -50,6 +52,8 @@ var _awake := 0.0 # s the showroom is still drawn: nothing moves there most of t
 var _start: Control
 var _menu: Control
 var _free: Control
+var _pak: Control
+var _pak_btns := {} # map -> its button
 var _garage: Control
 var _start_btn: Button
 var _story_btn: Button
@@ -89,6 +93,7 @@ func setup(m: Node) -> void:
 	_start = _build_start()
 	_menu = _build_menu()
 	_free = _build_free()
+	_pak = _build_pak()
 	_garage = _build_garage()
 	add_child(net_menu)
 	net_menu.setup(self)
@@ -102,6 +107,7 @@ func open(p: String) -> void:
 	_start.visible = p == "start"
 	_menu.visible = p == "menu"
 	_free.visible = p == "free"
+	_pak.visible = p == "pak"
 	_garage.visible = p == "garage"
 	if p != "" and p != "room":
 		Room.drop()
@@ -127,7 +133,9 @@ func open(p: String) -> void:
 	if p == "menu":
 		(_free_btn if _story_btn.disabled else _story_btn).grab_focus()
 	elif p == "free":
-		(_isb_btn if main.map_name == "islamabad" else _north_btn if main.north else _desert_btn if main.desert else _city_btn).grab_focus()
+		(_isb_btn if main.map_name in _pak_btns else _north_btn if main.north else _desert_btn if main.desert else _city_btn).grab_focus()
+	elif p == "pak":
+		_pak_btns.get(main.map_name, _pak_btns.islamabad).grab_focus()
 	elif p == "garage":
 		_garage_next.grab_focus()
 	elif p == "start":
@@ -173,6 +181,8 @@ func _back() -> void:
 		open("start")
 	elif page in ["garage", "settings", "mp", "free"]:
 		open("menu")
+	elif page == "pak":
+		open("free")
 	elif page == "room":
 		open("mp")
 	elif main.story and main.story._card:
@@ -477,7 +487,7 @@ func _build_free() -> Control:
 	col.add_child(_label("FREE DRIVE", 34))
 	col.add_child(_gap())
 	var cards: Array[Button] = []
-	for d: Array in [["CITY", "Streets, highway and mountain"], ["DESERT", "Old town, dunes, canyon, oasis"], ["NORTHERN ROAD", "Highway, three mountains, desert road"], ["ISLAMABAD", "The great mosque, sectors, Margalla hills"]]:
+	for d: Array in [["CITY", "Streets, highway and mountain"], ["DESERT", "Old town, dunes, canyon, oasis"], ["NORTHERN ROAD", "Highway, three mountains, desert road"], ["ISLAMABAD TO HUNZA", "Motorway, Murree, Naran, Babusar, Passu"]]:
 		var c := _card(d[0], d[1], d[0] == "DESERT")
 		c[0].custom_minimum_size = Vector2(_px(300), _px(52))
 		c[0].size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -490,7 +500,33 @@ func _build_free() -> Control:
 	_north_btn = cards[2]
 	_north_btn.pressed.connect(_drive.bind("", "north"))
 	_isb_btn = cards[3]
-	_isb_btn.pressed.connect(_drive.bind("", "islamabad"))
+	_isb_btn.pressed.connect(open.bind("pak"))
+	col.add_child(_gap())
+	var back := _button("BACK", 17)
+	back.custom_minimum_size = Vector2(_px(120), _px(44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	back.pressed.connect(_back)
+	col.add_child(back)
+	return s[0]
+
+func _build_pak() -> Control: # where on the way from Islamabad to the north to begin
+	var s := _screen([[Vector2(0, 0.5), Vector2(0.6, 0.5), 0.88], [Vector2(0, 0), Vector2(0.4, 0.45), 0.9]])
+	var col := _stack(true, 10)
+	s[1].add_child(col)
+	col.add_child(_label("ISLAMABAD TO HUNZA", 30))
+	col.add_child(_label("One road, 85 km. Start anywhere, drive on through the tunnels.", 14, SUB))
+	col.add_child(_gap())
+	var grid := GridContainer.new()
+	grid.columns = 3
+	for side in ["h_separation", "v_separation"]:
+		grid.add_theme_constant_override(side, _px(8))
+	col.add_child(grid)
+	for nm: String in ["islamabad"] + Pak.ORDER:
+		var b := _button(Pak.Places.PLACES[nm].title if nm in Pak.ORDER else "ISLAMABAD", 16)
+		b.custom_minimum_size = Vector2(_px(148), _px(48))
+		b.pressed.connect(_drive.bind("", nm))
+		grid.add_child(b)
+		_pak_btns[nm] = b
 	col.add_child(_gap())
 	var back := _button("BACK", 17)
 	back.custom_minimum_size = Vector2(_px(120), _px(44))

@@ -185,7 +185,7 @@ func names() -> Array: # what this map can have
 	return ["CLEAR", "STORM", "NIGHT"] if _main.desert else NAMES
 
 func _key() -> String:
-	return "north" if _main.north else "name"
+	return "north" if _main.north else "pak" if _main.map_name != "islamabad" and _main.own and not _main.desert else "name"
 
 func next() -> void:
 	apply(names()[(names().find(mode) + 1) % names().size()])
@@ -282,7 +282,7 @@ func _show(look: Dictionary, wet: float) -> void:
 	get_tree().call_group(&"headlights", &"set_headlights", _lamp.visible)
 
 func covered() -> bool: # the car is in a tunnel
-	return _main.city and _main.city.in_tunnel(_main.car.global_position) or _main.borders and _main.borders.inside(_main.car.global_position)
+	return _main.city and _main.city.in_tunnel(_main.car.global_position) or _main.borders and _main.borders.inside(_main.car.global_position) or _main.own and _main.own.has_method("deep") and _main.own.deep(_main.car.global_position) > 6.0
 
 func wet() -> float: # how hard it rains on the car, 0..1
 	return _main.sfx.rain if _rain.visible else 0.0

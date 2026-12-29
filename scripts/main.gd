@@ -10,6 +10,7 @@ const Fantasy := preload("res://scripts/fantasy_trees.gd")
 const Desert := preload("res://scripts/desert.gd")
 const North := preload("res://scripts/north.gd")
 const Islamabad := preload("res://scripts/islamabad.gd")
+const Pak := preload("res://scripts/pak.gd") # an Islamabad too
 const Look := preload("res://scripts/look.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
@@ -90,7 +91,7 @@ var _off_label: Label
 var city: Node3D            # while the car is at home: in the valley, on the mountain, in the city
 var mountain: Node3D # the road over FALCON PASS
 var valley: Node3D   # the ground of that map, and what stands beside the ring road
-var own: Node3D      # the desert, the northern road or Islamabad, whichever the car is in
+var own: Node3D      # the desert, the northern road, Islamabad or a place north of it, whichever the car is in
 var north: Node3D
 var desert: Node3D   # open, but without the city, the mountain, gates and traffic
 var map_name := "open" # the region the car is in, or the circuit
@@ -161,9 +162,9 @@ func _build_map() -> void: # also called by regions.gd, for a region that the ca
 		add_child(north)
 		own = north
 		north.build(self)
-	elif map_name == "islamabad":
-		own = Islamabad.new()
-		own.name = "Islamabad"
+	elif Regions.chained(map_name):
+		own = Islamabad.new() if map_name == "islamabad" else Pak.new()
+		own.name = map_name.capitalize()
 		add_child(own)
 		own.build(self)
 	elif open_world:
@@ -187,6 +188,7 @@ func _set_up() -> void:
 		borders = Borders.new()
 		add_child(borders)
 		borders.build()
+		borders.visible = not own is Islamabad
 		add_child(regions)
 	_build_sky()
 	Gfx.apply(self)
@@ -214,7 +216,7 @@ func _set_up() -> void:
 
 	cam.fov = 65.0
 	cam.near = 0.1
-	cam.far = 5000.0 if open_world else 1400.0 # from FALCON PASS to the mountains at the far end
+	cam.far = 9000.0 if own is Islamabad else 5000.0 if open_world else 1400.0 # from FALCON PASS to the mountains at the far end; high ranges are seen from further off
 	cam.cull_mask &= ~(Cockpit.OUT | 512) # 512: city_light.gd puts it on every part of the car at night
 	add_child(cam)
 
@@ -631,7 +633,7 @@ func _place_car_at_road_start() -> void:
 		_set_car(at[0], at[1], 0.0)
 	elif north:
 		_put_car(north.start()[0], north.start()[1], 0.0, 0.0)
-	elif map_name == "islamabad":
+	elif own is Islamabad:
 		var at: Array = own.start()
 		_set_car(at[0], at[1], 0.0, at[2])
 	else:
@@ -923,7 +925,7 @@ func _draw_map() -> void:
 		if ring:
 			map_ctl.draw_multiline(ring, Color(0.8, 0.84, 0.92, 0.85), 4.0 / kk)
 		var roads := PackedVector2Array()
-		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else own.map_lines if map_name == "islamabad" else []):
+		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else own.map_lines if own is Islamabad else []):
 			roads.append_array(_near_lines(l, l.size() - 1, 2, me, far))
 		if roads:
 			map_ctl.draw_multiline(roads, Color(1.0, 0.86, 0.6, 0.85), 4.0 / kk)
@@ -1028,7 +1030,7 @@ func _build_pause_ui() -> void:
 		Gfx.apply(self))
 	resb.pressed.connect(func(): resb.text = "PICTURE: " + Gfx.resolution_name())
 	var skyb: Button = add.call(1, "WEATHER", func(): weather.next())
-	var map_text := func() -> String: return "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH", islamabad = "ISLAMABAD"}[map_name]
+	var map_text := func() -> String: return "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH"}.get(map_name, own.title() if own is Islamabad else "")
 	var mapb: Button = add.call(1, map_text.call(), func():
 		var cfg := ConfigFile.new()
 		cfg.set_value("map", "name", "circuit" if map_name == "open" else "open")
@@ -1349,7 +1351,7 @@ func _process(delta: float) -> void:
 			_lap_update(delta)
 		var on := _place(car.global_position)
 		var way: bool = open_world and borders.on(car.global_position) >= 0 # between two regions
-		var bar: String = borders.loading(car.global_position) if way else ""
+		var bar: String = borders.loading(car.global_position) if way else own.loading(car.global_position) if own is Islamabad else ""
 		if bar:
 			lap_label.visible = true # _race_update() sets it anew every frame
 			lap_label.text = bar
@@ -1363,7 +1365,7 @@ func _process(delta: float) -> void:
 			if _off_t >= OFF_TIME:
 				_respawn()
 		# Safety net on both maps: whatever threw the car off, it never drops into the void.
-		var road_y: float = borders.road_y(car.global_position) if way else own.ground(car.global_position) if own and not borders.inside(car.global_position) else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
+		var road_y: float = borders.road_y(car.global_position) if way else own.floor_at(car.global_position) if own is Islamabad else own.ground(car.global_position) if own and not borders.inside(car.global_position) else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
@@ -1437,7 +1439,7 @@ func _nearest(p: Vector3) -> Vector2:
 	var n := _trk.size()
 	var best := 0
 	var bd := INF
-	if map_name == "islamabad" and q.distance_squared_to(_trk[_hint]) > 90000.0: # its streets are far from this road, for minutes
+	if own is Islamabad and q.distance_squared_to(_trk[_hint]) > 90000.0: # its streets are far from this road, for minutes
 		_hint = own.hint(q)
 	for pass_n in 2:
 		var lo := _hint - 30 if pass_n == 0 else 0
@@ -1446,13 +1448,13 @@ func _nearest(p: Vector3) -> Vector2:
 			var d := q.distance_squared_to(_trk[posmod(j, n)])
 			if d < bd:
 				bd = d; best = posmod(j, n)
-		if bd < 90000.0 or (city and q.y < -1000.0) or map_name == "islamabad": # 300 m: only a teleport needs the full scan; north of the valley there is no ring
+		if bd < 90000.0 or (city and q.y < -1000.0) or own is Islamabad: # 300 m: only a teleport needs the full scan; north of the valley there is no ring
 			break
 	_hint = best
 	var a := _trk[best]
 	var fw := (_trk[(best + 1) % n] - a)
 	var t := (q - a).dot(fw) / fw.length_squared()
-	if t < 0.0 and best == 0 and (north or map_name == "islamabad"): # these roads do not close: before the first point
+	if t < 0.0 and best == 0 and (north or own is Islamabad): # these roads do not close: before the first point
 		return Vector2(0.0, a.x - q.x)
 	if t < 0.0: # behind the sample: use the previous segment
 		a = _trk[posmod(best - 1, n)]
@@ -1465,7 +1467,7 @@ func _nearest(p: Vector3) -> Vector2:
 
 # The city (with its highway) or the mountain road if p is there, null on the ring road and the circuit.
 func _place(p: Vector3) -> Node:
-	if map_name == "islamabad":
+	if own is Islamabad:
 		return own
 	if mountain and mountain.where(p).x >= 0.0:
 		return mountain

@@ -225,7 +225,7 @@ func _ahead() -> void: # FREE ROAM builds the northern road from the room's page
 		_check(main.race != null and main.roam and main.regions._work == work and Regions._ahead == null and Regions._left.is_empty(), "START%s takes it over" % (" long after" if done else ""))
 		var from := Time.get_ticks_msec()
 		await _built("north")
-		_check(main.borders._shut[0].disabled and (not done or Time.get_ticks_msec() - from < 8000), "   the bar opens")
+		_check(main.borders.shut(main.borders._bars[0]).disabled and (not done or Time.get_ticks_msec() - from < 8000), "   the bar opens")
 	Room.drop()
 	await _begin("open")
 	var begun: Object = main.regions._work

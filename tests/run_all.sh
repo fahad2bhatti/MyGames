@@ -56,7 +56,11 @@ for p in rules caught gate escape crowd fast many screens; do run "police $p" --
 for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
 for p in land walls lost weather town streets folk things "body 11" "body 12" lap "lap 7" "lap 11" "lap 12"; do run "desert $p" --script res://tests/desert_test.gd -- $p; done
 for p in south "0 up" "0 down" "1 up" "1 down" "2 up" "2 down" dry far stops life; do run "north $p" --fixed-fps 60 --script res://tests/north_test.gd -- $p; done
-for p in land walls lost map up down; do run "islamabad $p" --script res://tests/islamabad_test.gd -- $p; done
+for p in land walls lost map up down exit; do run "islamabad $p" --script res://tests/islamabad_test.gd -- $p; done
+for p in motorway murree nathia abbott naran babusar hunza passu; do run "northern places: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- road $p; done
+for p in "motorway 1" "murree -1" "nathia 1" "abbott -1" "naran 1" "babusar -1" "hunza 1" "passu -1"; do run "northern places, end to end: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- drive $p; done
+for p in "motorway -1" "motorway 1" "nathia 1" "babusar 1" "hunza 1"; do run "northern places, through the tunnel: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- cross $p; done
+run "northern places: the one behind is freed" --fixed-fps 60 --script res://tests/pak_test.gd -- free murree 1
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway and northern road tests leave a tuned STREET COUPE behind
 for p in north desert home ahead; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
 run "inside of the car" --script res://tests/cockpit_test.gd

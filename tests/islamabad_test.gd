@@ -1,7 +1,7 @@
 extends SceneTree
 # ISLAMABAD: asphalt under the wheels on every street and up the mountain, nothing in the way, houses and rails that hold, the
 # way back from outside, and how much there is to draw.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/islamabad_test.gd        -- land | walls | lost | map | up | down runs one part
+#   godot --headless --fixed-fps 60 --path . --script res://tests/islamabad_test.gd        -- land | walls | lost | map | up | down | exit runs one part
 var main: Node
 var car: RigidBody3D
 var land: Node3D
@@ -30,7 +30,7 @@ func _run() -> void:
 	for i in 60:
 		await physics_frame
 	var part := OS.get_cmdline_user_args()
-	for p in ["land", "walls", "lost", "map", "up", "down"]:
+	for p in ["land", "walls", "lost", "map", "up", "down", "exit"]:
 		if part.is_empty() or p in part:
 			await call("_" + p)
 	var cfg := ConfigFile.new() # the tests after this one expect the valley
@@ -51,7 +51,7 @@ func _land() -> void:
 	var r := all.slice(land.Data.PARTS.ROADS[0], land.Data.PARTS.ROADS[0] + land.Data.PARTS.ROADS[1])
 	var at := 0
 	var steep := 0.0
-	for line: PackedVector3Array in land._streets:
+	for line: PackedVector3Array in land._streets.slice(0, -1): # the last one is the way to the motorway
 		var half: float = r[at]
 		var data := at + 3
 		at += 3 + 5 * line.size()
@@ -69,6 +69,13 @@ func _land() -> void:
 					bad.append(["nothing" if hit.is_empty() else str(hit.collider.get_parent().name), p.snappedf(1.0), 0.0 if hit.is_empty() else snappedf(hit.position.y - p.y, 0.01)])
 	_check(bad.is_empty() and steep < 0.2, "streets whole and clear: %d of %d places wrong %s, steepest %.0f %%" % [bad.size(), spots, str(bad.slice(0, 5)), steep * 100.0])
 	bad = []
+	var exit: PackedVector3Array = land._streets[-1]
+	for i in range(2, exit.size() - 1):
+		var hit := _down_from(exit[i])
+		if hit.is_empty() or not str(hit.collider.get_parent().name).begins_with("Road") or absf(hit.position.y - exit[i].y) > 0.08 or land.lost(exit[i]):
+			bad.append([i, "nothing" if hit.is_empty() else str(hit.collider.get_parent().name)])
+	_check(bad.is_empty(), "and the way into the tunnel to the motorway: %d of %d wrong %s" % [bad.size(), exit.size(), str(bad.slice(0, 5))])
+	bad = []
 	for i in range(3, main._trk.size() - 6):
 		for share: float in [-0.9, 0.0, 0.9]:
 			var p: Vector3 = land.point(i, share * land.HALF)
@@ -79,9 +86,11 @@ func _land() -> void:
 	bad = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	for k in 3000: # the ground is solid everywhere
+	for k in 3000: # the ground is solid everywhere; over the tunnel to the motorway it is cut open
 		var p := Vector3(rng.randf_range(-1590, 1590), 0, rng.randf_range(2610, 7390))
 		p.y = land.ground(p + Vector3(0.013, 0, 0.017))
+		if land.floor_at(Vector3(p.x, exit[-1].y, p.z)) == exit[-1].y or Vector2(p.x - exit[-1].x, p.z - exit[-1].z).length() < 240.0 and Array(exit.slice(land.Data.EXIT_MOUTH - 6)).any(func(q: Vector3) -> bool: return Vector2(p.x - q.x, p.z - q.z).length() < 22.0):
+			continue
 		var hit := _down_from(p, 1.0, 1.0)
 		if hit.is_empty() or hit.position.y < p.y - 0.05:
 			bad.append(p.snappedf(1.0))
@@ -156,6 +165,53 @@ func _map() -> void:
 	_check(map._lines.size() > 100 and map._world.has_point(Vector2(car.global_position.x, car.global_position.z)) and is_equal_approx(map._k, map._least()), "the big map shows this map alone: %d roads" % map._lines.size())
 	_check(land.CREDIT.contains("OpenStreetMap"), "and names the source of its data")
 	map.close()
+
+func _exit() -> void: # from the avenue through the tunnel to its mouth on the motorway, and home again
+	main._set_car(land.ends[0].line[3] + Vector3.UP * 0.5, Vector2(0, 1), 0.0)
+	car.freeze = true
+	var from := Time.get_ticks_msec()
+	while not main.regions.built.has("motorway") and Time.get_ticks_msec() - from < 100000:
+		await physics_frame
+	_check(main.regions.built.has("motorway"), "the motorway is built from Islamabad")
+	var there: Node3D = main.regions.built.motorway.own
+	var path: PackedVector3Array = land.ends[0].line.duplicate()
+	var on: PackedVector3Array = there.ends[0].line.duplicate()
+	on.reverse()
+	path.append_array(on.slice(1))
+	await _follow(path, "motorway")
+	path.reverse()
+	await _follow(path, "islamabad")
+
+func _follow(line: PackedVector3Array, to: String) -> void: # on the right half of a road
+	var path := PackedVector3Array()
+	for i in line.size():
+		var d := line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]
+		path.append(line[i] + Vector3(-d.z, 0, d.x).normalized() * 4.0)
+	var face := path[4] - path[3]
+	main._set_car(path[3] + Vector3.UP * 0.5, Vector2(face.x, face.z).normalized(), 10.0)
+	car.freeze = false
+	var at := 3
+	var t := 0
+	var rail := 0
+	var stuck := 0
+	var jump := 0.0
+	var before := car.linear_velocity
+	while at < path.size() - 8 and t < 6000 and stuck < 240:
+		await physics_frame
+		t += 1
+		while at < path.size() - 8 and path[at].distance_to(car.global_position) > path[at + 1].distance_to(car.global_position):
+			at += 1
+		var v := car.linear_velocity.length()
+		var aim: Vector3 = car.global_transform.affine_inverse() * path[mini(at + 3 + int(v * 0.15), path.size() - 1)]
+		car.steer_override = clampf(atan2(aim.x, aim.z) * 2.2, -1.0, 1.0)
+		car.throttle_override = 1.0 if v < 25.0 else 0.0
+		rail += int(car.rail_contact)
+		stuck = stuck + 1 if v < 1.0 else 0
+		if t > 60: # it drops onto the road first
+			jump = maxf(jump, (car.linear_velocity - before).length() * 60.0)
+		before = car.linear_velocity
+	car.throttle_override = 0.0
+	_check(at >= path.size() - 8 and main.map_name == to and rail < 30 and jump < 40.0, "to %s: point %d of %d in %.0f s, now in %s, against the rail %.1f s, hardest kick %.0f m/s2" % [to, at, path.size(), t / 60.0, main.map_name, rail / 60.0, jump])
 
 func _up() -> void:
 	await _drive(20, main._trk.size() - 12, 1)

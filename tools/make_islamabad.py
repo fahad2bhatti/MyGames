@@ -19,13 +19,14 @@ KX = 111320.0 * math.cos(math.radians(33.73))
 # metres east and north of LAT0, LON0 -> the game's x (east) and z (south). The world is empty south of the valley.
 EAST, NORTH = 2800.0, 10600.0
 SEA = 570.0                       # m above the sea that are y = 0
-X0, Z0, NX, NZ, CELL = -1600, 2600, 641, 961, 5.0 # the land: north-west corner, points, m between them
+X0, Z0, NX, NZ, CELL = -1600, 2600, 641, 1041, 5.0 # the land: north-west corner, points, m between them
 TILE = 40                         # land.gd
 BOX = (-1400, 4980, 1320, 7200)   # the town: x, z of its corners. Roads end there
 FAR = 700                         # m around it in which houses are drawn, but cannot be reached
 DEM = (33.87, 73.00, 760, 620)    # latitude of the first row, longitude of the first column, rows, columns of dem.npy
 HALF = {"trunk": 5.0, "primary": 5.0, "secondary": 4.2, "tertiary": 3.8, "residential": 3.2, "unclassified": 3.2, "living_street": 3.0, "service": 2.6}
 HILL = 4.6                        # half width of the mountain road, wider than the real one
+AVENUE = (-520, -440)              # x between which the two carriageways of Faisal Avenue leave the town in the south
 HILL_ROADS = ("Damn-i-koh Road", "Pir Sohawa Road")
 FAR_CELL = 100
 BEND, STEEP = 16.0, 0.14          # tightest bend (m) and steepest climb of it
@@ -164,6 +165,31 @@ def no_steeper(y, step, most): # heights of a road, changed as little as possibl
         down[i] = min(max(y[i], down[i + 1] - most * step), down[i + 1] + most * step)
     return (up + down) / 2
 
+TUNNEL = 219.0 # m from a tunnel's mouth to the border in its middle
+
+def tunnel_line(p, d, turn): # from the mouth p into the hill, heading d: 24 m straight, round by `turn`, and 12 m straight, in steps of 3 m
+    n = int(TUNNEL / 3.0)
+    k = n - 12
+    a, out = math.atan2(d[1], d[0]), []
+    p = np.array(p, float)
+    for i in range(n):
+        h = a + turn * min(max((i - 7.5) / k, 0.0), 1.0)
+        p = p + 3.0 * np.array((math.cos(h), math.sin(h)))
+        out.append(p)
+    return np.array(out)
+
+def tunnel_land(H, X, Z, line, y, way): # the ground made into a hill over the tunnel; scripts/islamabad.gd cuts it open
+    s = (X - line[0][0]) * way[0] + (Z - line[0][1]) * way[1] # m behind the mouth
+    side = np.abs((X - line[0][0]) * way[1] - (Z - line[0][1]) * way[0])
+    d = np.full(H.shape, 1e9)
+    for q in line[::3]:
+        d = np.minimum(d, np.hypot(X - q[0], Z - q[1]))
+    ease = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    over = np.where(s > 0.1, 1 - ease((d - 30.0) / 130.0), 0) # how much of the hill a point behind the mouth is
+    beside = np.where((s <= 0.1) & (side > 13.0), ease((side - 13.0) / 14.0) * (1 - ease(-s / 55.0)) * (1 - ease((side - 45.0) / 110.0)), 0)
+    top = H + (y + 15.0 + 16.0 * ease(s / 90.0) - H) * over + (y + 14.0 - H) * beside
+    return np.maximum(H, top)
+
 def join(ways, but): # [points, key] whose ends meet, and nothing else does there, become one; not at the points `but`
     ends = defaultdict(list)
     for i, (p, key) in enumerate(ways):
@@ -207,7 +233,7 @@ def main():
     flat = lambda g: [(round((a - LON0) * KX - EAST, 2), round(NORTH - (b - LAT0) * KY, 2)) for a, b in g]
     ways, hill, houses, away, woods, parks, water = [], [], [], [], [], [], []
     mosque = None
-    land = (X0 + 120, Z0 + 130, X0 + (NX - 1) * CELL - 120, Z0 + (NZ - 1) * CELL)
+    land = (X0 + 120, Z0 + 130, X0 + (NX - 1) * CELL - 120, 7400)
     for e in els:
         t, p = e["t"], flat(e["g"])
         kind = t.get("highway", "").replace("_link", "")
@@ -269,6 +295,31 @@ def main():
     t = t * t * (3 - 2 * t)
     H = np.where(best < 1e8, lie * (1 - t) + H * t, H)
 
+    # Faisal Avenue leads on to the motorway: its two carriageways become one road that goes into a tunnel (make_pak.py goes on from there)
+    ends = [(c[k], c[k - 1] if k else c[1]) for p, kind in join(ways, line) if kind in ("trunk", "primary", "secondary") for c, how in clip(p, BOX) for k in (0, -1)
+        if how[k] and c[k][1] > BOX[3] - 1 and AVENUE[0] < c[k][0] < AVENUE[1]]
+    assert len(ends) == 2, ends
+    mid = np.mean([e[0] for e in ends], 0)
+    way = np.sum([(np.array(q) - r) / math.dist(q, r) for q, r in ends], 0)
+    a, exit_ = math.atan2(way[1], way[0]), [mid]
+    for i in range(27): # round to the south, 145 m wide
+        exit_.append(exit_[-1] + 3.0 * np.array((math.cos(a), math.sin(a))))
+        a += (math.pi / 2 - a) / (27 - i)
+    mouth = np.array((round(exit_[-1][0] / 20) * 20.0, math.ceil((exit_[-1][1] + 70) / 20) * 20.0)) # on the corner of a square of the land
+    t = np.linspace(0, 1, 30)[1:, None]
+    exit_ = np.r_[np.array(exit_), exit_[-1] + (mouth - exit_[-1]) * np.c_[3 * t * t - 2 * t ** 3, t]]
+    exit_ = resample(exit_, 3.0)
+    exit_mouth = len(exit_) - 1
+    exit_ = np.r_[exit_, tunnel_line(mouth, (0.0, 1.0), math.radians(35))]
+    exit_y = float(at(H, *mid))
+    d = np.full(H.shape, 1e9)
+    for q in exit_[:exit_mouth + 1:3]:
+        d = np.minimum(d, np.hypot(X - q[0], Z - q[1]))
+    t = np.clip((d - 24.0) / 60.0, 0, 1)
+    H = exit_y + (H - exit_y) * t * t * (3 - 2 * t)
+    H = tunnel_land(H, X, Z, exit_[exit_mouth:], exit_y, (0.0, 1.0))
+    exit_half = 14.7 + (9.0 - 14.7) * np.clip((np.arange(len(exit_)) - 8) / (exit_mouth - 14), 0, 1)
+
     def mask(polys):
         im = Image.new("L", (NX, NZ))
         d = ImageDraw.Draw(im)
@@ -318,7 +369,7 @@ def main():
             if nodes[c[k]] > 1 and not ends[k]:
                 d = p[k] - p[inner]
                 p = np.r_[[p[0] + d / np.hypot(*d) * 1.8], p] if k == 0 else np.r_[p, [p[-1] + d / np.hypot(*d) * 1.8]]
-            if ends[k] and len(p) > 8:
+            if ends[k] and len(p) > 8 and not (big and math.dist(p[k], mid) < 20):
                 d = p[k] - p[4 if k == 0 else -5]
                 bars.append((*(p[k] - d / np.hypot(*d) * 6.0), math.atan2(d[0], d[1]), HALF[kind]))
         p = resample(p, STEP)
@@ -327,7 +378,7 @@ def main():
 
     # which points lie on another road: no lines there. Everything that is road: a fine picture of it
     seg, owner, wide = [], [], []
-    for i, (p, _, h, _) in enumerate(roads + [[hill, "hill", HILL, True]]):
+    for i, (p, _, h, _) in enumerate(roads + [[hill, "hill", HILL, True], [exit_[:exit_mouth + 1], "exit", 14.7, True]]):
         seg.append(np.c_[p[:-1], p[1:]])
         owner.append(np.full(len(p) - 1, i))
         wide.append(np.full(len(p) - 1, h))
@@ -364,7 +415,7 @@ def main():
     kept, on_road = [], 0
     for p, t in houses:
         ring = resample(p + p[:1], 2.0)
-        if min(gap(x, z) for x, z in ring) < 0.5:
+        if min(gap(x, z) for x, z in ring) < 0.5 or np.hypot(*(exit_ - ring[0]).T).min() < 45:
             on_road += 1
             continue
         kept.append((p, t))
@@ -380,7 +431,7 @@ def main():
         y = min(float(at(H, *q)) if inside(q, (X0, Z0, X0 + (NX - 1) * CELL, Z0 + (NZ - 1) * CELL)) else far_at(*q) for q in p)
         return [float(shop), float(floors), y - 0.6, float(len(p))] + [c for q in p for c in q]
     town = [record(p, t) for p, t in kept]
-    around = [record(p, t) for p, t in away if abs(area(p)) > 60]
+    around = [record(p, t) for p, t in away if abs(area(p)) > 60 and np.hypot(*(exit_ - p[0]).T).min() > 100]
 
     # the land lies lower under a road, so that only the road is seen and driven on
     down = np.zeros(H.shape)
@@ -408,6 +459,8 @@ def main():
     trees = [[], []] # of the woods, of the town
     for x, z in rng.uniform((X0 + 15, Z0 + 15), (X0 + (NX - 1) * CELL - 15, Z0 + (NZ - 1) * CELL - 15), (190000, 2)):
         i, j = int(round((z - Z0) / CELL)), int(round((x - X0) / CELL))
+        if z > 7180 and np.hypot(*(exit_ - (x, z)).T).min() < 26:
+            continue
         if pond[i, j] > 0 or walls[int((z - Z0) / CELL * 2), int((x - X0) / CELL * 2)] or level[i, j] > 0:
             continue
         r = rng.random()
@@ -426,6 +479,7 @@ def main():
         "TOWN": [c for r in town for c in r], "AROUND": [c for r in around for c in r],
         "WOODS": trees[0], "TREES": trees[1],
         "BARS": [c for x, z, a, h in bars for c in (x, float(at(H, x, z)), z, a, h)],
+        "EXIT": [c for q, h in zip(exit_, exit_half) for c in (*q, exit_y, h)],
         "FAR_LAND": far_land.ravel().tolist(),
         "SPANS": [v for a in range(0, NZ - 1, TILE) for b in range(0, NX - 1, TILE) for s in [solid[a:a + TILE + 1, b:b + TILE + 1]] for v in (s.min(), s.max())],
     }
@@ -440,6 +494,7 @@ def main():
         f.write("const BOX := Rect2(%d, %d, %d, %d) # the town\nconst HALF := %.1f # of the mountain road\n" % (BOX[0], BOX[1], BOX[2] - BOX[0], BOX[3] - BOX[1], HILL))
         f.write("const FAR_AT := Vector2(%d, %d) # the mountains around\nconst FAR_SIZE := Vector2i(%d, %d)\nconst FAR_CELL := %.1f\n" % (fx[0], fz[0], len(fx), len(fz), FAR_CELL))
         f.write("const MOSQUE_Y := %.2f\nconst MOSQUE := [%s] # its terrace, from the side it is entered on\n" % (foot, ", ".join("Vector2(%.1f, %.1f)" % q for q in mosque)))
+        f.write("const EXIT_AT := Vector3(%.3f, %.3f, %.3f) # the border in the tunnel to the motorway\nconst EXIT_MOUTH := %d # which point of EXIT is the tunnel's mouth\n" % (exit_[-1][0], exit_y, exit_[-1][1], exit_mouth))
         f.write("const PARTS := { # in assets/islamabad_map.bin: first number, how many\n%s}\n" % "".join("\t%s = [%d, %d],\n" % (k, *v) for k, v in of.items()))
 
     # ---------------- What came out ----------------

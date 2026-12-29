@@ -291,6 +291,15 @@ func _run() -> void:
 	menu.open("free")
 	_check(root.gui_get_focus_owner() == menu._north_btn, "back at the choice, NORTHERN ROAD is the one in use")
 	menu._isb_btn.pressed.emit()
+	_check(menu.page == "pak" and root.gui_get_focus_owner() == menu._pak_btns.islamabad, "ISLAMABAD TO HUNZA asks where on that road")
+	menu._pak_btns.babusar.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.map_name == "babusar" and main.own.title() == "BABUSAR TOP" and main.roam and not main.own.lost(main.car.global_position), "BABUSAR TOP loads and drives")
+	menu.open("pak")
+	_check(root.gui_get_focus_owner() == menu._pak_btns.babusar, "back at the choice, BABUSAR TOP is the one in use")
+	menu._pak_btns.islamabad.pressed.emit()
 	await _frames(8)
 	main = current_scene
 	menu = main.menu
