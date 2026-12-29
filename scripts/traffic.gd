@@ -2,8 +2,9 @@ extends Node3D
 # Ordinary traffic on the valley road: trucks, rickshaws and cars to dodge. A fixed set of vehicles lives in a window
 # around the player; one that leaves the window at one end comes back in at the other. They follow the centreline, keep
 # their lane and brake for whatever is in front. Once the player touches one it becomes a normal physics body.
-# The models are built here from tapered boxes; one mesh each, so one draw call per vehicle.
+# The models come from city_cars.gd, only the rickshaw is built here from tapered boxes; one mesh each, so one draw call per vehicle.
 
+const Cars := preload("res://scripts/city_cars.gd")
 const COUNT := 10
 const SPAN := 450.0    # m of road kept populated on each side of the player
 const GIVE_WAY := 1.0  # m a driver moves over while the player squeezes past in the middle
@@ -15,11 +16,19 @@ const CLOSE := 1.4      # m between the two bodies that counts as a close pass (
 const CLOSE_KMH := 60.0 # slower than this is no feat
 const LAYER := 2       # the player's car is on 4, so moving traffic touches only it and not the road mesh
 const KINDS := {       # w, h, l in m; speed range in m/s; lamps: x, y, z of the front and the tail lamp, x = 0: a single one
-	truck = {size = Vector3(2.3, 3.1, 6.6), mass = 5000.0, speed = [11.0, 15.0], lamps = [Vector3(0.8, 1.0, 3.34), Vector3(0.95, 0.6, -3.34)], paint = [Color(0.75, 0.1, 0.08), Color(0.05, 0.3, 0.55), Color(0.05, 0.42, 0.25)]},
+	truck = {size = Vector3(2.3, 3.1, 6.85), mass = 5000.0, speed = [11.0, 15.0], lamps = [Vector3(0.80, 1.17, 3.32), Vector3(0.86, 0.86, -3.48)], paint = [Color.WHITE]}, # every truck is painted alike
 	rickshaw = {size = Vector3(1.3, 1.75, 2.7), mass = 420.0, speed = [8.0, 11.0], lamps = [Vector3(0.0, 0.82, 1.24), Vector3(0.52, 0.67, -1.38)], paint = [Color(0.1, 0.5, 0.2), Color(0.1, 0.35, 0.65)]},
-	car = {size = Vector3(1.7, 1.45, 4.1), mass = 1050.0, speed = [15.0, 21.0], lamps = [Vector3(0.62, 0.6, 2.1), Vector3(0.64, 0.61, -2.1)], paint = [Color(0.85, 0.85, 0.82), Color(0.45, 0.47, 0.5), Color(0.55, 0.08, 0.08), Color(0.12, 0.2, 0.4)]},
+	car = {size = Vector3(1.6, 1.4, 3.9), mass = 850.0, speed = [15.0, 21.0], lamps = [Vector3(0.54, 0.64, 1.97), Vector3(0.65, 0.73, -1.97)], paint = [Color(0.88, 0.88, 0.86), Color(0.50, 0.53, 0.56), Color(0.50, 0.07, 0.08), Color(0.12, 0.2, 0.4)]},
+	sedan = {size = Vector3(1.77, 1.47, 4.65), mass = 1300.0, speed = [15.0, 21.0], lamps = [Vector3(0.57, 0.68, 2.34), Vector3(0.66, 0.88, -2.37)], paint = [Color(0.88, 0.88, 0.86), Color(0.10, 0.11, 0.12), Color(0.55, 0.57, 0.60), Color(0.30, 0.25, 0.20)]},
+	fastback = {size = Vector3(1.8, 1.42, 4.7), mass = 1350.0, speed = [16.0, 22.0], lamps = [Vector3(0.60, 0.68, 2.35), Vector3(0.66, 0.86, -2.38)], paint = [Color(0.88, 0.88, 0.86), Color(0.10, 0.17, 0.33), Color(0.42, 0.06, 0.08), Color(0.10, 0.11, 0.12)]},
+	saloon = {size = Vector3(1.7, 1.47, 4.5), mass = 1150.0, speed = [15.0, 21.0], lamps = [Vector3(0.57, 0.70, 2.27), Vector3(0.66, 0.87, -2.28)], paint = [Color(0.62, 0.64, 0.67), Color(0.88, 0.88, 0.86), Color(0.15, 0.22, 0.30), Color(0.55, 0.50, 0.40)]},
+	hybrid = {size = Vector3(1.76, 1.47, 4.6), mass = 1350.0, speed = [15.0, 20.0], lamps = [Vector3(0.60, 0.68, 2.30), Vector3(0.68, 0.86, -2.32)], paint = [Color(0.92, 0.92, 0.90), Color(0.50, 0.53, 0.56), Color(0.20, 0.32, 0.42)]},
+	pickup = {size = Vector3(1.86, 1.8, 5.5), mass = 2000.0, speed = [16.0, 22.0], lamps = [Vector3(0.74, 0.98, 2.64), Vector3(0.82, 1.0, -2.66)], paint = [Color(0.10, 0.10, 0.11), Color(0.88, 0.88, 0.86), Color(0.45, 0.47, 0.50)]},
+	van = {size = Vector3(1.4, 1.85, 3.45), mass = 900.0, speed = [12.0, 16.0], lamps = [Vector3(0.48, 0.72, 1.72), Vector3(0.61, 0.72, -1.74)], paint = [Color(0.88, 0.88, 0.86), Color(0.88, 0.88, 0.86), Color(0.42, 0.55, 0.62)]},
+	loader = {size = Vector3(1.32, 1.6, 3.15), mass = 520.0, speed = [8.0, 11.0], lamps = [Vector3(0.0, 0.93, 1.24), Vector3(0.54, 0.56, -1.60)], paint = [Color(0.10, 0.42, 0.16), Color(0.10, 0.26, 0.52), Color(0.52, 0.09, 0.08)]},
 }
-const ORDER := ["truck", "car", "rickshaw", "car"]
+const ORDER := ["truck", "", "rickshaw", "car", "truck", "", "rickshaw", "car", "", ""] # "": one of REST, others in every drive
+const REST := ["sedan", "fastback", "saloon", "hybrid", "pickup", "van", "loader"]
 const DARK := Color(0.05, 0.05, 0.06)
 const GLASS := Color(0.09, 0.13, 0.17)
 const LAMP := Color(1.0, 0.95, 0.75)
@@ -63,15 +72,17 @@ func prepare() -> void: # the slow part; regions.gd has it done on its thread
 	_n = _main._trk.size()
 	_step = _main._trk[0].distance_to(_main._trk[1])
 	var meshes := {}
+	var rest := REST.duplicate()
+	rest.shuffle()
 	for i in COUNT:
 		var v := Vehicle.new()
-		v.kind = ORDER[i % ORDER.size()]
+		v.kind = ORDER[i] if ORDER[i] else rest.pop_back()
 		v.dir = 1.0 if i % 8 in [0, 2, 3, 5] else -1.0 # each lane gets all three kinds
 		v.off = -LANE * v.dir
 		var k: Dictionary = KINDS[v.kind]
 		v.half = k.size.z * 0.5
 		v.wide = k.size.x
-		var paint: Color = k.paint[(i / ORDER.size() + i) % k.paint.size()]
+		var paint: Color = k.paint[i % k.paint.size()]
 		if not meshes.has([v.kind, paint]):
 			meshes[[v.kind, paint]] = _model(v.kind, paint)
 		v.body = _make_body(k, meshes[[v.kind, paint]])
@@ -279,45 +290,19 @@ func _wheel(st: SurfaceTool, x: float, z: float, r: float, wide: float) -> void:
 	_main._add_part(st, m, Transform3D(flat, Vector3(x, r, z)), STEEL)
 
 func _model(kind: String, paint: Color) -> ArrayMesh:
+	if kind in Cars.MADE:
+		var made: ArrayMesh = Cars.model(kind).duplicate()
+		made.surface_set_material(0, Cars.material(kind, paint))
+		return made
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	match kind:
-		"truck": _truck(st, paint)
-		"rickshaw": _rickshaw(st, paint)
-		_: _hatchback(st, paint)
+	_rickshaw(st, paint)
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.vertex_color_is_srgb = true
 	m.roughness = 0.5
 	st.set_material(m)
 	return st.commit()
-
-func _truck(st: SurfaceTool, paint: Color) -> void: # painted Pakistani-style lorry: high body, crown over the cab
-	var gold := Color(0.95, 0.7, 0.12)
-	_block(st, Vector3(0, 0.5, 0), Vector3(1.0, 0.25, 6.3), DARK)
-	_block(st, Vector3(0, 0.6, 2.4), Vector3(2.1, 0.95, 1.7), paint)
-	_block(st, Vector3(0, 1.55, 2.35), Vector3(2.1, 0.75, 1.6), GLASS, Vector2(0.95, 0.85), -0.08)
-	_block(st, Vector3(0, 2.3, 2.3), Vector3(2.15, 0.12, 1.65), gold)
-	_block(st, Vector3(0, 2.42, 2.3), Vector3(2.2, 0.6, 1.3), paint, Vector2(1.0, 1.25), 0.15)
-	_block(st, Vector3(0, 2.55, 3.0), Vector3(1.7, 0.3, 0.12), gold)
-	_block(st, Vector3(0, 0.75, -0.9), Vector3(2.3, 1.85, 4.7), paint)
-	_block(st, Vector3(0, 2.6, -0.9), Vector3(2.3, 0.14, 4.75), gold)
-	_block(st, Vector3(0, 0.7, -0.9), Vector3(2.32, 0.14, 4.75), gold)
-	var art := [Color(0.95, 0.45, 0.1), Color(0.95, 0.9, 0.8), Color(0.1, 0.55, 0.6), Color(0.85, 0.15, 0.4)]
-	for i in 4: # panels down both sides, and across the tailgate
-		_block(st, Vector3(0, 1.05, -2.6 + i * 1.13), Vector3(2.34, 1.3, 0.85), art[i])
-		_block(st, Vector3(0, 1.4, -2.6 + i * 1.13), Vector3(2.36, 0.6, 0.4), art[(i + 1) % 4])
-	for i in 2:
-		_block(st, Vector3(-0.53 + i * 1.06, 1.1, -3.24), Vector3(0.9, 1.25, 0.08), art[i * 2 + 1])
-		_block(st, Vector3(-0.53 + i * 1.06, 1.45, -3.28), Vector3(0.45, 0.55, 0.06), gold)
-	_block(st, Vector3(0, 0.5, 3.24), Vector3(2.2, 0.28, 0.12), STEEL)
-	_block(st, Vector3(0, 0.85, 3.25), Vector3(1.1, 0.4, 0.05), STEEL)
-	for s in [-1.0, 1.0]:
-		_block(st, Vector3(s * 0.8, 0.88, 3.24), Vector3(0.26, 0.26, 0.08), LAMP)
-		_block(st, Vector3(s * 0.95, 0.5, -3.24), Vector3(0.28, 0.18, 0.08), TAIL)
-		_wheel(st, s * 0.92, 2.3, 0.48, 0.3)
-		_wheel(st, s * 0.9, -1.3, 0.48, 0.42)
-		_wheel(st, s * 0.9, -2.35, 0.48, 0.42)
 
 func _rickshaw(st: SurfaceTool, paint: Color) -> void: # three wheels, open sides, black hood
 	var yellow := Color(0.95, 0.75, 0.1)
@@ -338,17 +323,3 @@ func _rickshaw(st: SurfaceTool, paint: Color) -> void: # three wheels, open side
 		_block(st, Vector3(s * 0.58, 1.0, 0.35), Vector3(0.05, 0.5, 0.05), DARK)
 		_wheel(st, s * 0.55, -0.85, 0.24, 0.14)
 	_wheel(st, 0.0, 1.05, 0.24, 0.14)
-
-func _hatchback(st: SurfaceTool, paint: Color) -> void:
-	_block(st, Vector3(0, 0.26, 0), Vector3(1.66, 0.5, 4.05), paint)
-	_block(st, Vector3(0, 0.76, 1.35), Vector3(1.6, 0.14, 1.25), paint, Vector2(0.92, 0.85), -0.1)
-	_block(st, Vector3(0, 0.76, -0.55), Vector3(1.62, 0.6, 2.7), GLASS, Vector2(0.8, 0.66), -0.12)
-	_block(st, Vector3(0, 1.36, -0.67), Vector3(1.32, 0.07, 1.82), paint, Vector2(0.94, 0.94))
-	_block(st, Vector3(0, 0.2, 2.0), Vector3(1.62, 0.24, 0.12), DARK)
-	_block(st, Vector3(0, 0.2, -2.0), Vector3(1.62, 0.24, 0.12), DARK)
-	_block(st, Vector3(0, 0.46, -2.03), Vector3(0.5, 0.13, 0.02), Color(0.9, 0.9, 0.9))
-	for s in [-1.0, 1.0]:
-		_block(st, Vector3(s * 0.62, 0.52, 2.0), Vector3(0.34, 0.17, 0.08), LAMP)
-		_block(st, Vector3(s * 0.64, 0.52, -2.0), Vector3(0.3, 0.19, 0.08), TAIL)
-		_wheel(st, s * 0.76, 1.25, 0.31, 0.2)
-		_wheel(st, s * 0.76, -1.25, 0.31, 0.2)

@@ -163,7 +163,7 @@ func _bays(s: Plan.Street, side: Vector2) -> void: # parking along a bazaar lane
 				var u := s.length - d if from_b else d
 				var r := _rng.randf()
 				if r < 0.36:
-					parked.append([s.at(u, v * 4.98), s.dir * v, ["car", "sedan", "van", "car", "rickshaw"][_rng.randi() % 5], 0.0])
+					parked.append([s.at(u, v * 4.98), s.dir * v, ["car", "sedan", "van", "fastback", "rickshaw", "saloon", "car", "hybrid", "van", "loader"][_rng.randi() % 10], 0.0])
 				elif r < 0.52:
 					for k in 4:
 						put("bike %d" % (_rng.randi() % 3), s.at(u - 1.5 + k, v * 5.05), (side * v).rotated(0.25 + _rng.randf_range(-0.08, 0.08)), 0.0)
