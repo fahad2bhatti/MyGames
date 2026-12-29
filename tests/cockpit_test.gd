@@ -110,7 +110,8 @@ func _run() -> void:
 func _every_car() -> void: # a cabin of its own, with instruments that tell the truth
 	var Car := load("res://scripts/car.gd")
 	var designs := {}
-	for i in Car.CARS.size():
+	var cars := range(Car.CARS.size()).filter(func(i): return Car.spec_of(i).style != "BIKE") # those have bikes_test.gd
+	for i: int in cars:
 		await _load(i)
 		var bad := []
 		main.km = 1234.56
@@ -146,7 +147,7 @@ func _every_car() -> void: # a cabin of its own, with instruments that tell the 
 				if not pit._hidden.any(func(n): return range(n.mesh.get_surface_count()).any(func(k): return n.get_active_material(k) == mi.get_active_material(s))):
 					bad.append("body in another paint")
 		_check(pit._hidden.size() > 0 and bad.is_empty(), "%s: %s" % [car.spec.name, bad if bad else "a cabin, meters, %s" % ("a lever" if pit._lever else "paddles")])
-	_check(designs.size() == Car.CARS.size() - 2, "%d designs: only the three F1 cars share one" % designs.size())
+	_check(designs.size() == cars.size() - 2, "%d designs: only the three F1 cars share one" % designs.size())
 	await _odometer()
 
 func _gears(pit: Node3D) -> Array: # 5th and reverse: a paddle or a lever moves, and no lever without the hand on it

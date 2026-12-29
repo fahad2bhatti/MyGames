@@ -443,13 +443,15 @@ func _bush(q: Vector2, r: float) -> void:
 func _parked(kind: String, q: Vector2, d: Vector2, paint: Color) -> void: # ...nor here
 	_yards.get_or_add([kind, Vector2i((q / 75.0).floor())], []).append([Transform3D(Basis(Vector3(d.y, 0, -d.x), Vector3.UP, up(d)), up(q, Plan.KERB)), Color(paint, 0.0)])
 
-func _draw_parked(paint: ShaderMaterial) -> void: # the whole model near by, a few boxes farther away
-	light.shine_on(paint)
+func _draw_parked() -> void: # the whole model near by, a simple one farther away
 	var models := {}
 	for key: Array in _yards:
 		var kind: String = key[0]
 		if not models.has(kind):
-			models[kind] = [Cars.model(kind), Cars.simple(kind, Traffic.TOWN[kind].size, Traffic.TOWN[kind].lamps)]
+			var paint := Cars.material(kind)
+			light.shine_on(paint)
+			_mats.append(paint)
+			models[kind] = [Cars.model(kind), Cars.simple(kind, Traffic.TOWN[kind].size, Traffic.TOWN[kind].lamps), paint]
 		for k in 2:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -462,7 +464,7 @@ func _draw_parked(paint: ShaderMaterial) -> void: # the whole model near by, a f
 			Gfx.rest()
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
-			mi.material_override = paint
+			mi.material_override = models[kind][2]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.visibility_range_begin = [0.0, 115.0][k]
 			mi.visibility_range_end = [115.0, 380.0][k]

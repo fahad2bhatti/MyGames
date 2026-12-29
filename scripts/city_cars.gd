@@ -33,32 +33,64 @@ void fragment() { // UV2: roughness, kind of lamp
 }
 """
 
-static func material() -> ShaderMaterial:
+const MADE := ["car", "sedan", "fastback", "saloon", "hybrid", "pickup", "van", "truck", "loader"] # from models/traffic_cars.py, each with its texture
+# The same for those, with a texture: its alpha says what it is: 0 = the paint of the vehicle, half = glass, chrome and lamps, full = matt.
+const SKIN := """
+shader_type spatial;
+uniform sampler2D skin : filter_linear_mipmap_anisotropic;
+uniform float night = 0.0;
+uniform vec4 coat = vec4(0.0); // the paint of one that stands alone
+varying flat vec4 own;
+void vertex() { own = INSTANCE_CUSTOM + coat; }
+void fragment() {
+	vec4 t = texture(skin, UV);
+	vec3 c = mix(own.rgb * t.rgb, t.rgb, smoothstep(0.05, 0.40, t.a));
+	ALBEDO = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+	ROUGHNESS = mix(0.22, 0.85, smoothstep(0.55, 0.95, t.a));
+	int lamp = int(UV2.y + 0.5);
+	int on = int(own.a + 0.5);
+	float lit = 0.0;
+	if (lamp == 1) lit = (on & 1) != 0 ? 3.0 : night * 0.7;
+	if (lamp == 2) lit = night * 1.5;
+	if (lamp > 2) lit = (on & (lamp == 3 ? 2 : 4)) != 0 && fract(TIME * 1.4) < 0.5 ? 3.0 : 0.0;
+	EMISSION = ALBEDO * lit;
+}
+"""
+
+static func material(kind: String, coat := Color(0, 0, 0, 0)) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = Shader.new()
-	m.shader.code = SHADER
+	m.shader = Kit.Gfx._shader("cars skin", SKIN) if kind in MADE else Kit.Gfx._shader("cars", SHADER)
+	if kind in MADE:
+		m.set_shader_parameter("skin", load("res://assets/traffic/%s.png" % kind))
+		m.set_shader_parameter("coat", Vector4(coat.r, coat.g, coat.b, 0.0))
+	return m
+
+static func _made(kind: String, part: String) -> ArrayMesh:
+	var root: Node = load("res://assets/traffic/%s.glb" % kind).instantiate()
+	var m: ArrayMesh = (root.find_child(part, true, false) as MeshInstance3D).mesh
+	root.free()
 	return m
 
 static func model(kind: String) -> ArrayMesh:
+	if kind in MADE:
+		return _made(kind, "Full")
 	var g := Kit.Geo.new()
 	match kind:
-		"car": _hatch(g)
-		"sedan": _sedan(g)
 		"rickshaw": _rickshaw(g)
-		"van": _van(g)
 		"bus": _bus(g)
-		"truck": _lorry(g)
 	return g.mesh()
 
 # The same for far away: a few boxes. y of the shoulder, z of the back and the front of the cabin; size and lamps as in city_traffic.gd.
 static func simple(kind: String, size: Vector3, lamps: Array) -> ArrayMesh:
+	if kind in MADE:
+		return _made(kind, "Far")
 	var g := Kit.Geo.new()
-	var s: Array = {"car": [0.86, -1.75, 0.70], "sedan": [0.86, -1.50, 0.75], "rickshaw": [0.72, -1.05, 0.75], "van": [1.02, -1.70, 1.50], "bus": [1.35, -4.35, 4.40], "truck": [1.10, 1.45, 3.05]}[kind]
+	var s: Array = {"rickshaw": [0.72, -1.05, 0.75], "bus": [1.35, -4.35, 4.40]}[kind]
 	var x := size.x * 0.5
 	var z := size.z * 0.5
 	var open := kind == "rickshaw"
 	for e: Array in [[-z, z, 0.28, s[0], x - 0.03, PAINT], [s[1], s[2], s[0], size.y - 0.08, x - 0.12, RUBBER if open else GLASS], [s[1] + 0.12, s[2] - 0.25, size.y - 0.08, size.y, x - 0.14, RUBBER if open else PAINT],
-			[z * 0.62 - 0.3, z * 0.62 + 0.3, 0.0, 0.5, x, RUBBER], [-z * 0.62 - 0.3, -z * 0.62 + 0.3, 0.0, 0.5, x, RUBBER]] + ([[-z, 1.2, s[0], 2.3, x - 0.02, SHADE]] if kind == "truck" else []):
+			[z * 0.62 - 0.3, z * 0.62 + 0.3, 0.0, 0.5, x, RUBBER], [-z * 0.62 - 0.3, -z * 0.62 + 0.3, 0.0, 0.5, x, RUBBER]]:
 		_box(g, Vector3(0, (e[2] + e[3]) * 0.5, (e[0] + e[1]) * 0.5), Vector3(e[4] * 2.0, e[3] - e[2], e[1] - e[0]), e[5])
 	for k in 2:
 		var at: Vector3 = lamps[k]
@@ -157,82 +189,7 @@ static func _plate(g: Kit.Geo, y: float, z: float) -> void: # z < 0: at the back
 	_box(g, Vector3(0, y, z), Vector3(0.44, 0.13, 0.03), WHITE)
 	_box(g, Vector3(0, y, z + signf(z) * 0.012), Vector3(0.34, 0.055, 0.02), PLASTIC)
 
-static func _mirrors(g: Kit.Geo, x: float, y: float, z: float, c := PAINT) -> void:
-	for s: float in [-1.0, 1.0]:
-		_box(g, Vector3(x * s, y, z), Vector3(0.17, 0.11, 0.09), c, 0.4)
-
-static func _doors(g: Kit.Geo, x: float, y0: float, y1: float, zs: Array, handle: float) -> void: # gaps, and a handle behind each
-	for s: float in [-1.0, 1.0]:
-		for i in zs.size():
-			_box(g, Vector3(x * s, (y0 + y1) * 0.5, zs[i]), Vector3(0.012, y1 - y0, 0.014), Color(0.02, 0.02, 0.02), 1.0)
-			if i > 0:
-				_box(g, Vector3((x + 0.012) * s, handle, zs[i - 1] + 0.16), Vector3(0.02, 0.028, 0.15), CHROME, 0.3)
-
 # ---------------- Vehicles ----------------
-static func _hatch(g: Kit.Geo) -> void: # 1.70 x 1.45 x 4.10
-	_body(g, [
-		[-2.04, 0.34, 0.66, 0.84, 0.70, 0.76, 0.66], [-1.95, 0.24, 0.72, 0.92, 0.76, 0.82, 0.70], [-1.35, 0.20, 0.74, 0.93, 0.79, 0.845, 0.735],
-		[0.75, 0.20, 0.70, 0.90, 0.79, 0.845, 0.735], [1.35, 0.20, 0.66, 0.82, 0.79, 0.84, 0.70], [1.88, 0.22, 0.60, 0.70, 0.74, 0.80, 0.66], [2.04, 0.32, 0.54, 0.62, 0.66, 0.72, 0.58]])
-	_cabin(g, [-1.90, 0.95, 0.73, 0.90], [-1.45, 0.15, 0.585, 1.38], [0.0, 0.47, 1.0])
-	_wheels(g, 0.755, [-1.27, 1.28], 0.30, 0.19, 0.846)
-	_doors(g, 0.842, 0.28, 0.76, [-0.95, 0.02, 0.92], 0.70)
-	_mirrors(g, 0.86, 0.97, 0.70)
-	_box(g, Vector3(0, 0.30, 2.0), Vector3(1.42, 0.17, 0.13), PLASTIC)
-	_box(g, Vector3(0, 0.505, 2.035), Vector3(0.72, 0.09, 0.04), Color(0.03, 0.03, 0.03))
-	_box(g, Vector3(0, 0.30, -2.0), Vector3(1.50, 0.17, 0.13), PLASTIC)
-	for s: float in [-1.0, 1.0]:
-		_box(g, Vector3(s * 0.55, 0.545, 1.985), Vector3(0.30, 0.13, 0.12), LAMP, 0.15, HEAD)
-		_box(g, Vector3(s * 0.725, 0.53, 1.90), Vector3(0.09, 0.10, 0.14), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-		_box(g, Vector3(s * 0.65, 0.72, -1.985), Vector3(0.18, 0.22, 0.10), TAIL, 0.2, STOP)
-		_box(g, Vector3(s * 0.65, 0.57, -2.0), Vector3(0.17, 0.07, 0.09), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-	_plate(g, 0.40, 2.075)
-	_plate(g, 0.58, -2.045)
-	_box(g, Vector3(-0.45, 0.22, -2.03), Vector3(0.07, 0.06, 0.12), CHROME, 0.4)
-
-static func _sedan(g: Kit.Geo) -> void: # 1.76 x 1.44 x 4.55
-	_body(g, [
-		[-2.27, 0.36, 0.70, 0.86, 0.72, 0.78, 0.66], [-2.17, 0.25, 0.76, 0.96, 0.79, 0.85, 0.72], [-1.45, 0.20, 0.78, 0.99, 0.82, 0.875, 0.76],
-		[0.75, 0.20, 0.72, 0.92, 0.82, 0.875, 0.76], [1.50, 0.20, 0.68, 0.83, 0.82, 0.87, 0.72], [2.10, 0.22, 0.62, 0.72, 0.77, 0.83, 0.68], [2.27, 0.33, 0.55, 0.63, 0.68, 0.74, 0.60]])
-	_cabin(g, [-1.62, 0.95, 0.755, 0.93], [-0.95, 0.12, 0.60, 1.39], [0.0, 0.5, 1.0])
-	_wheels(g, 0.785, [-1.38, 1.42], 0.32, 0.20, 0.876)
-	_doors(g, 0.872, 0.28, 0.80, [-1.0, -0.05, 0.95], 0.74)
-	_mirrors(g, 0.89, 0.99, 0.70)
-	_box(g, Vector3(0, 0.31, 2.22), Vector3(1.50, 0.16, 0.14), SHADE, 0.4)
-	_box(g, Vector3(0, 0.52, 2.262), Vector3(0.70, 0.12, 0.05), CHROME, 0.3)
-	_box(g, Vector3(0, 0.52, 2.275), Vector3(0.62, 0.08, 0.05), Color(0.03, 0.03, 0.03))
-	_box(g, Vector3(0, 0.31, -2.22), Vector3(1.56, 0.16, 0.14), SHADE, 0.4)
-	for s: float in [-1.0, 1.0]:
-		_box(g, Vector3(s * 0.56, 0.56, 2.21), Vector3(0.34, 0.12, 0.13), LAMP, 0.15, HEAD)
-		_box(g, Vector3(s * 0.765, 0.55, 2.11), Vector3(0.08, 0.10, 0.16), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-		_box(g, Vector3(s * 0.60, 0.75, -2.225), Vector3(0.32, 0.13, 0.10), TAIL, 0.2, STOP)
-		_box(g, Vector3(s * 0.80, 0.75, -2.16), Vector3(0.07, 0.13, 0.12), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-	_plate(g, 0.38, 2.30)
-	_plate(g, 0.58, -2.275)
-	for s: float in [-0.5, 0.5]:
-		_box(g, Vector3(s, 0.22, -2.26), Vector3(0.08, 0.06, 0.12), CHROME, 0.4)
-
-static func _van(g: Kit.Geo) -> void: # 1.55 x 1.90 x 3.50: a small high box with a flat nose
-	_body(g, [
-		[-1.74, 0.34, 0.80, 1.02, 0.70, 0.74, 0.70], [-1.68, 0.26, 0.84, 1.04, 0.73, 0.77, 0.73], [1.25, 0.26, 0.84, 1.02, 0.73, 0.77, 0.73],
-		[1.62, 0.26, 0.78, 0.98, 0.71, 0.75, 0.71], [1.74, 0.34, 0.66, 0.92, 0.66, 0.70, 0.66]])
-	_cabin(g, [-1.70, 1.58, 0.73, 1.00], [-1.60, 1.10, 0.63, 1.76], [0.0, 0.32, 0.64, 1.0], PAINT, 0.09)
-	_wheels(g, 0.68, [-1.08, 1.12], 0.27, 0.17, 0.771)
-	_doors(g, 0.768, 0.32, 1.0, [-0.62, 0.42, 1.36], 0.86)
-	_mirrors(g, 0.84, 1.10, 1.34, PLASTIC)
-	_box(g, Vector3(0, 0.34, 1.72), Vector3(1.44, 0.17, 0.12), PLASTIC)
-	_box(g, Vector3(0, 0.34, -1.72), Vector3(1.48, 0.17, 0.12), PLASTIC)
-	_box(g, Vector3(0, 0.62, 1.735), Vector3(0.62, 0.10, 0.04), PLASTIC)
-	for s: float in [-1.0, 1.0]:
-		_box(g, Vector3(s * 0.51, 0.64, 1.71), Vector3(0.24, 0.17, 0.09), LAMP, 0.15, HEAD)
-		_box(g, Vector3(s * 0.67, 0.64, 1.68), Vector3(0.07, 0.15, 0.10), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-		_box(g, Vector3(s * 0.66, 0.72, -1.72), Vector3(0.11, 0.24, 0.07), TAIL, 0.2, STOP)
-		_box(g, Vector3(s * 0.66, 0.54, -1.72), Vector3(0.11, 0.09, 0.07), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-		_box(g, Vector3(s * 0.48, 1.90, -0.1), Vector3(0.05, 0.05, 2.3), PLASTIC) # roof rack
-	for z: float in [-1.0, -0.1, 0.8]:
-		_box(g, Vector3(0, 1.91, z), Vector3(1.0, 0.04, 0.05), PLASTIC)
-	_plate(g, 0.45, 1.775)
-	_plate(g, 0.60, -1.76)
-
 static func _rickshaw(g: Kit.Geo) -> void: # 1.30 x 1.75 x 2.70: three wheels, open sides, black hood
 	var skin := Color(0.42, 0.28, 0.19)
 	var shirt := Color(0.70, 0.70, 0.66)
@@ -316,42 +273,3 @@ static func _bus(g: Kit.Geo) -> void: # 2.40 x 3.00 x 9.00
 	_wheels(g, 1.06, [-2.45, 2.55], 0.48, 0.28, 1.196, Color(0.62, 0.62, 0.60))
 	_plate(g, 0.45, 4.54)
 	_plate(g, 0.72, -4.50)
-
-static func _lorry(g: Kit.Geo) -> void: # 2.30 x 3.10 x 6.60: a cab, and boards round a load under a sheet
-	var wood := Color(0.42, 0.30, 0.19)
-	_box(g, Vector3(0, 0.62, -0.6), Vector3(0.9, 0.24, 5.2), PLASTIC)
-	_body(g, [[1.35, 0.55, 1.10, 1.38, 1.02, 1.08, 1.06], [2.90, 0.55, 1.10, 1.36, 1.02, 1.08, 1.06], [3.18, 0.58, 1.02, 1.30, 0.98, 1.04, 1.00], [3.26, 0.66, 0.96, 1.20, 0.92, 0.98, 0.94]])
-	_cabin(g, [1.40, 3.12, 1.05, 1.34], [1.44, 2.82, 0.95, 2.14], [0.0, 0.42, 1.0], PAINT, 0.12)
-	_doors(g, 1.072, 0.66, 1.34, [1.95, 2.86], 1.18)
-	_box(g, Vector3(0, 0.92, 3.255), Vector3(1.10, 0.36, 0.06), PLASTIC)
-	for k in 3:
-		_box(g, Vector3(0, 0.80 + k * 0.12, 3.28), Vector3(1.0, 0.035, 0.05), CHROME, 0.3)
-	_box(g, Vector3(0, 0.55, 3.22), Vector3(2.14, 0.24, 0.16), CHROME, 0.4)
-	_mirrors(g, 1.16, 1.62, 2.95, PLASTIC)
-	_box(g, Vector3(0, 0.90, -0.95), Vector3(2.26, 0.14, 4.60), PLASTIC)
-	for s: float in [-1.0, 1.0]:
-		for k in 4:
-			_box(g, Vector3(s * 1.10, 1.12 + k * 0.30, -0.95), Vector3(0.05, 0.26, 4.60), wood * (0.85 + 0.1 * (k % 2)), 0.9)
-		for z: float in [-3.1, -2.0, -0.9, 0.2, 1.25]:
-			_box(g, Vector3(s * 1.135, 1.55, z), Vector3(0.04, 1.24, 0.08), SHADE, 0.6)
-		_box(g, Vector3(s * 0.80, 0.90, 3.27), Vector3(0.26, 0.20, 0.08), LAMP, 0.15, HEAD)
-		_box(g, Vector3(s * 0.99, 0.90, 3.22), Vector3(0.09, 0.18, 0.10), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-		_box(g, Vector3(s * 0.92, 0.72, -3.27), Vector3(0.28, 0.14, 0.05), TAIL, 0.2, STOP)
-		_box(g, Vector3(s * 0.70, 0.72, -3.27), Vector3(0.12, 0.14, 0.05), ORANGE, 0.2, LEFT if s > 0.0 else RIGHT)
-		_box(g, Vector3(s * 0.92, 0.42, -2.95), Vector3(0.40, 0.42, 0.03), RUBBER, 0.95) # mud flaps
-	for z: float in [-3.24, 1.34]:
-		for k in 4:
-			_box(g, Vector3(0, 1.12 + k * 0.30, z), Vector3(2.20, 0.26, 0.05), wood * (0.95 - 0.1 * (k % 2)), 0.9)
-	_ink(g, Color(0.30, 0.34, 0.26), 0.95, OFF, 0.8) # sheet over the load
-	var top := [Vector2(-1.12, 2.20), Vector2(-0.98, 2.52), Vector2(-0.45, 2.78), Vector2(0.45, 2.78), Vector2(0.98, 2.52), Vector2(1.12, 2.20)]
-	for k in 5:
-		var a: Vector2 = top[k]
-		var b: Vector2 = top[k + 1]
-		g.quad(Vector3(a.x, a.y, -3.26), Vector3(b.x, b.y, -3.26), Vector3(b.x, b.y, 1.36), Vector3(a.x, a.y, 1.36), Vector3(a.x + b.x, 1.0, 0))
-	for z: float in [-3.26, 1.36]:
-		for k in 2:
-			g.quad(Vector3(top[k].x, top[k].y, z), Vector3(top[5 - k].x, top[5 - k].y, z), Vector3(top[4 - k].x, top[4 - k].y, z), Vector3(top[k + 1].x, top[k + 1].y, z), Vector3(0, 0, z + 0.95))
-	_wheels(g, 0.92, [2.25], 0.47, 0.28, 1.085, Color(0.62, 0.62, 0.60))
-	_wheels(g, 0.88, [-1.35, -2.40], 0.47, 0.42, 0.0, Color(0.62, 0.62, 0.60))
-	_plate(g, 0.62, 3.31)
-	_plate(g, 0.52, -3.28)

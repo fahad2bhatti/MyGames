@@ -43,14 +43,14 @@ func _run() -> void:
 				var before := _meshes(model).size()
 				Tuning.dress(model, spec, tune)
 				var fitted := _meshes(model).filter(func(m): return str(m.name).get_slice("_", 0) in ["Engine", "Spoiler", "Kit", "Rim", "Disc", "Caliper", "Rest"] and str(m.name).get_slice("_", 1).left(1).is_valid_int() or m.name == "Rest")
-				var want: int = {engine = 1, brakes = 5, paint = 0, spoiler = 1, rims = 9, kit = 1}[part]
+				var want: int = 0 if spec.style == "BIKE" else {engine = 1, brakes = 5, paint = 0, spoiler = 1, rims = 9, kit = 1}[part] # a bike keeps its own parts
 				if fitted.filter(func(m): return m.name != "Rest").size() != want:
 					bad.append("%s %d: %d parts of %d" % [part, option, fitted.size(), want])
 				for m: MeshInstance3D in fitted:
 					var box: AABB = m.global_transform * m.get_aabb()
 					if not AABB(Vector3(-1.35, -0.03, -2.9), Vector3(2.7, 2.23, 6.1)).encloses(box):
 						bad.append("%s sticks out: %s" % [m.name, box])
-				if part == "rims":
+				if part == "rims" and want:
 					for key in ["FL", "FR", "RL", "RR"]: # each new wheel stands where the old one was
 						var w: Node3D = model.find_children("Wheel_%s*" % key, "", true, false)[0]
 						var rim: Node3D = w.get_node("Rim_%d_%s" % [option, key])

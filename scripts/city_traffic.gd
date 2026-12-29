@@ -11,23 +11,23 @@ const Base := preload("res://scripts/traffic.gd")
 const Plan := preload("res://scripts/city_plan.gd")
 const Kit := preload("res://scripts/city_kit.gd")
 const Signals := preload("res://scripts/city_signals.gd")
-const Cars := preload("res://scripts/city_cars.gd")
 const Police := preload("res://scripts/police.gd")
 const TOWN := { # as KINDS; speed: share of what the street allows; pull: m/s^2; big: keeps to the wide streets
-	car = {size = Vector3(1.7, 1.45, 4.1), mass = 1050.0, speed = [0.9, 1.1], pull = 2.6, big = false, lamps = [Vector3(0.55, 0.55, 2.08), Vector3(0.65, 0.72, -2.08)],
-		paint = [Color(0.86, 0.86, 0.84), Color(0.42, 0.07, 0.08), Color(0.10, 0.17, 0.33), Color(0.72, 0.66, 0.52), Color(0.15, 0.25, 0.19)]},
-	sedan = {size = Vector3(1.76, 1.44, 4.55), mass = 1300.0, speed = [0.95, 1.15], pull = 2.8, big = false, lamps = [Vector3(0.56, 0.56, 2.32), Vector3(0.60, 0.75, -2.32)],
-		paint = [Color(0.55, 0.57, 0.60), Color(0.09, 0.10, 0.11), Color(0.86, 0.86, 0.84), Color(0.25, 0.28, 0.33)]},
+	car = {size = KINDS.car.size, mass = KINDS.car.mass, speed = [0.9, 1.1], pull = 2.6, big = false, lamps = KINDS.car.lamps, paint = KINDS.car.paint},
+	sedan = {size = KINDS.sedan.size, mass = KINDS.sedan.mass, speed = [0.95, 1.15], pull = 2.8, big = false, lamps = KINDS.sedan.lamps, paint = KINDS.sedan.paint},
+	fastback = {size = KINDS.fastback.size, mass = KINDS.fastback.mass, speed = [0.95, 1.15], pull = 3.0, big = false, lamps = KINDS.fastback.lamps, paint = KINDS.fastback.paint},
+	saloon = {size = KINDS.saloon.size, mass = KINDS.saloon.mass, speed = [0.9, 1.1], pull = 2.7, big = false, lamps = KINDS.saloon.lamps, paint = KINDS.saloon.paint},
+	hybrid = {size = KINDS.hybrid.size, mass = KINDS.hybrid.mass, speed = [0.9, 1.05], pull = 2.7, big = false, lamps = KINDS.hybrid.lamps, paint = KINDS.hybrid.paint},
+	pickup = {size = KINDS.pickup.size, mass = KINDS.pickup.mass, speed = [0.95, 1.15], pull = 2.6, big = false, lamps = KINDS.pickup.lamps, paint = KINDS.pickup.paint},
+	van = {size = KINDS.van.size, mass = KINDS.van.mass, speed = [0.8, 1.0], pull = 2.0, big = false, lamps = KINDS.van.lamps, paint = KINDS.van.paint},
+	loader = {size = KINDS.loader.size, mass = KINDS.loader.mass, speed = [0.6, 0.75], pull = 1.5, big = false, lamps = KINDS.loader.lamps, paint = KINDS.loader.paint},
 	rickshaw = {size = Vector3(1.3, 1.75, 2.7), mass = 420.0, speed = [0.65, 0.8], pull = 1.7, big = false, lamps = [Vector3(0.0, 0.80, 1.28), Vector3(0.52, 0.72, -1.39)],
 		paint = [Color(0.10, 0.42, 0.18), Color(0.12, 0.33, 0.60)]},
-	van = {size = Vector3(1.55, 1.9, 3.5), mass = 1150.0, speed = [0.8, 1.0], pull = 2.0, big = false, lamps = [Vector3(0.51, 0.64, 1.79), Vector3(0.66, 0.72, -1.79)],
-		paint = [Color(0.86, 0.85, 0.80), Color(0.42, 0.55, 0.62), Color(0.62, 0.60, 0.55)]},
 	bus = {size = Vector3(2.4, 3.0, 9.0), mass = 9000.0, speed = [0.7, 0.85], pull = 1.2, big = true, lamps = [Vector3(0.86, 0.72, 4.56), Vector3(1.02, 0.92, -4.56)],
 		paint = [Color(0.12, 0.22, 0.42), Color(0.10, 0.35, 0.24)]},
-	truck = {size = Vector3(2.3, 2.8, 6.6), mass = 5000.0, speed = [0.65, 0.8], pull = 1.2, big = true, lamps = [Vector3(0.80, 0.90, 3.34), Vector3(0.92, 0.72, -3.34)],
-		paint = [Color(0.10, 0.26, 0.45), Color(0.45, 0.13, 0.10), Color(0.62, 0.52, 0.30)]},
+	truck = {size = KINDS.truck.size, mass = KINDS.truck.mass, speed = [0.65, 0.8], pull = 1.2, big = true, lamps = KINDS.truck.lamps, paint = KINDS.truck.paint},
 }
-const MIX := ["car", "rickshaw", "sedan", "van", "car", "bus", "rickshaw", "sedan", "truck", "car", "van", "sedan"]
+const MIX := ["car", "rickshaw", "sedan", "van", "fastback", "bus", "loader", "saloon", "truck", "car", "pickup", "hybrid", "van", "rickshaw", "sedan"]
 const MANY := 48
 const MANY_LOW := 28
 const NEAR := 85.0      # m: nothing appears closer than this to the player...
@@ -41,7 +41,8 @@ const ROOM := 1.8       # m left to the one in front when standing...
 const HEADWAY := 0.6    # ...and s of driving on top of it
 const HARD := 6.0       # m/s: whoever was knocked harder than this does not drive on
 const TWIST := 0.35     # as in city_props.gd: share of the turning kick that gets past the player's tyres
-const PLAIN := 75.0     # m: farther away a vehicle is only a few boxes...
+const PLAIN := 75.0     # m: farther away a vehicle is only a simple model...
+const PLAIN_LOW := 40.0 # ...on a weak phone from here on
 const LOOK := 230.0     # ...and a parked one is not there at all
 const BACK := 170.0     # m: a parked car that was hit stands in its place again when the player is this far away
 const RING := 18.0      # radius of the way round the chowk
@@ -160,7 +161,8 @@ var _close: Array[Driver] = []  # those of them the player could run into
 var _knocked: Array[Driver] = [] # ...and has run into
 var _fleet := {}                # kind -> Fleet
 var _night: Array[Node3D] = []
-var _paint: ShaderMaterial
+var _plain := PLAIN if Kit.Gfx.high() else PLAIN_LOW
+var _paints: Array[ShaderMaterial] = [] # one for each kind
 var police: Police
 
 func _ready() -> void:
@@ -184,12 +186,13 @@ func prepare() -> void:
 		v.home = Transform3D(Basis(Vector3(e[1].y, 0, -e[1].x), Vector3.UP, Kit.up(e[1])), Kit.up(e[0], e[3]))
 		_parked.append(v)
 		_go_home(v)
-	_paint = Cars.material()
-	get_parent().light.shine_on(_paint)
 	for kind: String in count:
+		var paint := Cars.material(kind)
+		get_parent().light.shine_on(paint)
+		_paints.append(paint)
 		var f := Fleet.new()
-		f.full = _drawn(Cars.model(kind), count[kind], _paint)
-		f.plain = _drawn(Cars.simple(kind, TOWN[kind].size, TOWN[kind].lamps), count[kind], _paint)
+		f.full = _drawn(Cars.model(kind), count[kind], paint)
+		f.plain = _drawn(Cars.simple(kind, TOWN[kind].size, TOWN[kind].lamps), count[kind], paint)
 		f.glow = _drawn(_beam(_glow(TOWN[kind].lamps), TOWN[kind].size.z * 0.5), count[kind], null)
 		_fleet[kind] = f
 	_sleep(true)
@@ -248,7 +251,8 @@ func _drawn(mesh: Mesh, count: int, paint: Material) -> MultiMesh:
 func set_headlights(on: bool) -> void: # called by weather.gd
 	for n in _night:
 		n.visible = on
-	_paint.set_shader_parameter("night", 1.0 if on else 0.0)
+	for m in _paints:
+		m.set_shader_parameter("night", 1.0 if on else 0.0)
 
 func _process(_delta: float) -> void:
 	if not _here:
@@ -263,7 +267,7 @@ func _process(_delta: float) -> void:
 			var f: Fleet = _fleet[v.kind]
 			var at := v.body.get_global_transform_interpolated()
 			at.origin -= global_position
-			f.show(v, at, (1.0 if v.red > 0.0 else 0.0) + _blinks(v), v.body.position.distance_squared_to(p) > PLAIN * PLAIN)
+			f.show(v, at, (1.0 if v.red > 0.0 else 0.0) + _blinks(v), v.body.position.distance_squared_to(p) > _plain * _plain)
 			if night:
 				f.glow.set_instance_transform(f.lit, at)
 				f.lit += 1
@@ -537,7 +541,7 @@ func _want(v: Driver) -> float:
 		if w != l and w != v.then:
 			for o in w.cars:
 				gap = o.s + left if w in l.next else o.s - v.s
-				if gap > 0.0 and o.s - o.half < (4.0 if o.speed > 4.0 else w.apart):
+				if gap > 0.0 and o.s - o.half < (w.apart + 2.0 if o.spec.big else (4.0 if o.speed > 4.0 else w.apart)): # the tail of a long one swings wide
 					want = minf(want, _follow(v, gap - o.half - v.half, o.speed))
 	for b: RigidBody3D in [_car] + _loose.map(func(o: Driver) -> RigidBody3D: return o.body):
 		if b != v.body:
@@ -832,7 +836,7 @@ func _look_round(p: Vector2) -> void: # which of them can be hit and seen from h
 		if d < 40.0 * 40.0:
 			_close.append(v)
 		if d < LOOK * LOOK:
-			(_fleet[v.kind] as Fleet).show(v, v.body.transform, 0.0, d > PLAIN * PLAIN)
+			(_fleet[v.kind] as Fleet).show(v, v.body.transform, 0.0, d > _plain * _plain)
 	for f: Fleet in _fleet.values():
 		f.still = f.n
 	_knocked = _knocked.filter(func(v: Driver) -> bool: return v.hit)
