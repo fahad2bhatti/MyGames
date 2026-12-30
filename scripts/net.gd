@@ -10,6 +10,7 @@ const FIND_PORT := 24551
 const ASK := "JUNOON?"
 const MAX_PACKET := 2048
 const FIND_EVERY := 16   # ms between questions: a whole network in 4 s
+const MOVED := 3000      # ms of silence before a room's other address is taken
 const FORGET := 5000     # ms after a room's last answer
 
 var about := Callable()  # host: () -> Array describing the room, sent to phones that look for one
@@ -57,8 +58,7 @@ func _listen() -> void:
 
 func close() -> void:
 	if _peer:
-		if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-			_peer.host.flush() # what was said last still goes out
+		flush()
 		_heard.clear() # so that our own goodbye is not taken for a loss
 		_peer.close()
 		_peer = null
@@ -72,6 +72,10 @@ func send(peer: int, data: PackedByteArray, reliable := true) -> void:
 	_peer.set_target_peer(peer)
 	_peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE if reliable else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
 	_peer.put_packet(data)
+
+func flush() -> void: # out with what was said, now and not at the next frame
+	if _peer and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_peer.host.flush()
 
 func kick(peer: int) -> void: # after what was already sent to it
 	if _peer and _peer.get_peer(peer):
@@ -143,7 +147,11 @@ func _process(_delta: float) -> void:
 		elif data.size() <= 256:
 			var a = bytes_to_var(data)
 			if a is Array and a.size() == 5 and a[0] is String and a[1] is int and a[2] is String and a[3] is int and a[4] is bool:
-				found[a[0].left(5)] = [_udp.get_packet_ip(), now, a]
+				var code: String = a[0].left(5)
+				var ip := _udp.get_packet_ip()
+				# A host can answer from two addresses: stay with the first while it answers, or the list flips between them.
+				if not found.has(code) or found[code][0] == ip or now - found[code][1] > MOVED:
+					found[code] = [ip, now, a]
 	for code in found.keys():
 		if now - found[code][1] > FORGET:
 			found.erase(code)

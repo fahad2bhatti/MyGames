@@ -1,5 +1,5 @@
-# Two original hypercars built from code: SHAHEEN V12 (a wedge) and SULTAN W16 (a round grand tourer). No real maker's shape, name or badge.
-#   blender -b --factory-startup -P models/hypercars.py [-- shaheen|sultan ...] [preview <folder>]
+# SHAHEEN V12, a wedge built from code, and the tools every code-built car shares. No real maker's shape, name or badge.
+#   blender -b --factory-startup -P models/hypercars.py [-- shaheen] [preview <folder>]
 # Writes assets/<name>.glb. Blender front = -Y (Godot +Z), ground z = 0. Then run models/parts.py for their upgrade parts.
 import math
 import os
@@ -33,26 +33,8 @@ SHAHEEN = dict(
     cabin=[(-1.14, .60, .52, .58, .58, .50, .625, .635), (-.55, .74, .62, .715, .78, .56, .885, .91), (.0, .78, .68, .735, .90, .555, 1.09, 1.12),
            (.35, .78, .70, .735, .92, .545, 1.10, 1.135), (.90, .74, .74, .68, .93, .50, 1.045, 1.07), (1.50, .66, .78, .58, .93, .44, .97, .985),
            (2.05, .58, .78, .50, .86, .38, .89, .895)],
-    chaikin=(1, .13), sweep=(.34, 1.5, .10), wheels=(-1.40, .345, .27, 1.35, .36, .345), paint=(.80, .23, .006))
-SULTAN = dict(
-    body=[(-2.30, .60, .15, .69, .24, .70, .36, .65, .47, .36, .525, .54),
-          (-2.05, .84, .12, .92, .25, .94, .42, .86, .59, .46, .615, .62),
-          (-1.72, .92, .11, 1.01, .28, 1.03, .50, .95, .76, .58, .74, .69),
-          (-1.37, .92, .11, 1.03, .30, 1.05, .56, .97, .865, .62, .825, .755),
-          (-.95, .90, .11, .99, .30, 1.01, .57, .92, .84, .62, .83, .825),
-          (-.45, .90, .11, .95, .28, .965, .57, .89, .795, .66, .84, .87),
-          (.10, .90, .11, .945, .28, .96, .58, .89, .805, .68, .86, .89),
-          (.60, .90, .11, .98, .30, 1.0, .62, .91, .855, .66, .885, .91),
-          (1.00, .90, .11, 1.01, .32, 1.03, .66, .92, .905, .64, .915, .93),
-          (1.34, .90, .12, 1.02, .34, 1.04, .67, .92, .93, .62, .93, .945),
-          (1.80, .84, .17, .98, .38, 1.01, .66, .89, .90, .58, .915, .925),
-          (2.15, .76, .26, .90, .45, .925, .64, .83, .82, .52, .855, .87),
-          (2.30, .70, .32, .84, .48, .86, .62, .77, .75, .46, .785, .80)],
-    cabin=[(-1.15, .58, .62, .55, .69, .46, .74, .75), (-.60, .74, .70, .72, .90, .56, 1.01, 1.035), (-.05, .80, .74, .755, .97, .57, 1.165, 1.20),
-           (.35, .80, .76, .75, .98, .56, 1.17, 1.21), (.90, .74, .80, .68, .96, .50, 1.10, 1.13), (1.50, .62, .82, .55, .95, .40, 1.0, 1.02),
-           (2.10, .46, .76, .40, .84, .28, .87, .875)],
-    chaikin=(2, .27), sweep=(.42, 2.0, .20), wheels=(-1.37, .35, .28, 1.36, .365, .345), paint=(.02, .13, .42))
-CARS = {"shaheen": SHAHEEN, "sultan": SULTAN}
+    chaikin=(1, .13), sweep=(.34, 1.5, .10), wheels=(-1.40, .345, .27, 1.35, .36, .345), paint=(.20, .50, .010))
+CARS = {"shaheen": SHAHEEN}
 
 
 # ---------------- tools ----------------
@@ -107,10 +89,10 @@ def weave():  # 2 x 2 twill
     return np.dstack([g, g * 1.02, g * 1.07])
 
 
-def lettering(bm, text, size, place, mi=0):
+def lettering(bm, text, size, place, mi=0, fine=1, fat=.02):
     """Flat letters; place(right, up) puts a point of the text, centred on 0, on the car."""
     cu = bpy.data.curves.new("t", "FONT")
-    cu.body, cu.size, cu.resolution_u, cu.align_x, cu.align_y, cu.offset = text, size, 1, "CENTER", "CENTER", size * .02
+    cu.body, cu.size, cu.resolution_u, cu.align_x, cu.align_y, cu.offset = text, size, fine, "CENTER", "CENTER", size * fat
     o = bpy.data.objects.new("t", cu)
     bpy.context.scene.collection.objects.link(o)
     me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
@@ -338,7 +320,7 @@ def pocket(o, dark, pts, d, near, far, shrink=0.8):
 # ---------------- wheels ----------------
 # spokes, half the angle between the two of a pair (0: single), width at hub and rim, twist
 SPOKES = dict(six=(6, 0, .072, .100, 0), pairs6=(6, .14, .040, .036, 0), slots=(12, 0, .075, .125, 0), mesh=(20, 0, .016, .024, .12),
-              wire=(28, 0, .008, .011, 0), twin5=(5, .16, .048, .030, .10), star7=(7, .06, .050, .020, 0), blades=(9, 0, .040, .085, .45))
+              wire=(28, 0, .008, .011, 0), twin5=(5, .16, .048, .030, .10), star7=(7, .06, .050, .020, 0), forged=(10, .085, .026, .019, 0), blades=(9, 0, .040, .085, .45))
 
 
 def wheel(name, side, y, r, width, half_w, kind, M):
@@ -391,11 +373,12 @@ def wheel(name, side, y, r, width, half_w, kind, M):
         for k in range(n):
             for s in ((-1, 1) if gap else (0,)):
                 spoke(2 * PI * k / n + PI / 2 + s * gap, r * .10, rim * .95, w0, w1, twist * side, face, h * .86, 1, .035)
-    else:  # a fan of twelve, every blade with a polished edge
-        for k in range(12):
-            a = 2 * PI * k / 12
-            spoke(a, r * .10, rim * .95, .030, .060, side * .30, face, h * .86, 1, .035)
-            spoke(a - side * .075, r * .20, rim * .95, .006, .010, side * .30, face + .002, h * .865, 4, .02)
+    else:  # SULTAN: five pairs of slim dark spokes that open towards the rim, each with a bright face
+        for k in range(5):
+            a = 2 * PI * k / 5 + PI / 2
+            for e in (-1, 1):
+                spoke(a + e * .10, r * .10, rim * .95, .040, .030, e * .24, face, h * .86, 1, .035)
+                spoke(a + e * .10, r * .16, rim * .95, .012, .012, e * .24, face + .003, h * .868, 4, .012)
     for k in range(5):
         a = 2 * PI * k / 5
         lathe(bm, (side * (face + .006), r * .085 * math.cos(a), r * .085 * math.sin(a)), X, [(0, .009), (.012, .008), (.012, 0)], 2, 6)
@@ -421,10 +404,10 @@ def materials(name, paint, rim, caliper):
              lens=mat("Mat_HeadlightLens", (.02, .022, .028), .06, .4), drl=mat("Mat_HeadlightDRL", (.9, .95, 1.0), .2), tail=mat("Mat_TaillightLED", (.6, .005, .005), .25),
              amber=mat("Mat_Indicator", (.8, .28, .01), .3), rubber=mat("Mat_RubberTire", (.012, .012, .013), .85), disc=mat("Mat_CarbonCeramicRotor", (.10, .10, .11), .45, .4),
              rim=mat("Mat_Rim", rim, .28, .85), caliper=mat("Mat_Caliper", caliper, .35),
-             metal=mat("Mat_EngineMetal", (.42, .43, .46), .3, .9), titan=mat("Mat_TitaniumBlued", (.30, .27, .42), .28, .9), second=mat("Mat_SecondTone", (.012, .018, .035), .22, .5),
+             metal=mat("Mat_EngineMetal", (.42, .43, .46), .3, .9), titan=mat("Mat_TitaniumBlued", (.66, .67, .70), .12, 1.0), second=mat("Mat_SecondTone", (.012, .018, .035), .22, .5),
              tread=mat("Mat_TyreTread", (.012, .012, .013), .9), letters=mat("Mat_TyreLetters", (.75, .75, .72), .7), faint=mat("Mat_TyreSmall", (.05, .05, .052), .8),
              window=mat("Mat_WindowTint", (.012, .016, .022), .04, .2), inside=mat("Mat_InteriorDark", (.05, .05, .056), .75), stitch=mat("Mat_InteriorAccent", paint, .6),
-             screen=mat("Mat_Screen", (.02, .25, .45), .3), plate=mat("Mat_PlateWhite", (.75, .75, .72), .5), red=mat("Mat_Badge", (.45, .01, .012), .3))
+             screen=mat("Mat_Screen", (.02, .25, .45), .3), plate=mat("Mat_PlateWhite", (.75, .75, .72), .5), green=mat("Mat_PlateGreen", (.004, .15, .045), .5), red=mat("Mat_Badge", (.45, .01, .012), .3))
     texture(M["tread"], name + "_tread", *tread(), bump=1.6)
     texture(M["carbon"], name + "_carbon", weave())
     w = next(n for n in M["window"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
@@ -442,7 +425,7 @@ def build(name):
     C = CARS[name]
     wedge = name == "shaheen"
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    M = materials(name, C["paint"], (.03, .031, .035) if wedge else (.30, .31, .34), (.85, .55, .01) if wedge else (.01, .12, .5))
+    M = materials(name, C["paint"], (.03, .031, .035) if wedge else (.30, .31, .34), (.20, .50, .010) if wedge else (.01, .12, .5))
 
     # ---- body and cabin ----
     T = C["body"]
@@ -479,7 +462,7 @@ def build(name):
 
     fy, fr, fw, ry, rr, rw = C["wheels"]
     WH = {"Wheel_FL": (-1, fy, fr, fw), "Wheel_FR": (1, fy, fr, fw), "Wheel_RL": (-1, ry, rr, rw), "Wheel_RR": (1, ry, rr, rw)}
-    det = {k: bmesh.new() for k in ("paint", "carbon", "glass", "trim", "chrome", "lens", "drl", "tail", "amber", "metal", "titan", "second", "wing", "wingc", "window", "inside", "stitch", "screen", "plate", "red", "letters")}
+    det = {k: bmesh.new() for k in ("paint", "carbon", "glass", "trim", "chrome", "lens", "drl", "tail", "amber", "metal", "titan", "second", "wing", "wingc", "window", "inside", "stitch", "screen", "plate", "green", "red", "letters")}
     for s, y, r, w in WH.values():
         R = r + .038
         x0 = 1.03 - w - .10
@@ -496,7 +479,7 @@ def build(name):
             out = Vector((s, 0, 0))
             rings.append([o_ - out * .012, o_ + out * .004, i_ + out * .016, i_ + out * .012 - Vector((0, math.cos(a), math.sin(a))) * .008, i_ - out * .05])
         loft(det["carbon" if wedge else "paint"], rings)
-    (shaheen if wedge else sultan)(body, cabin, det, M, whole)
+    shaheen(body, cabin, det, M, whole)
 
     # ---- wheels and calipers ----
     cal = bmesh.new()
@@ -517,7 +500,7 @@ def build(name):
     obj("Caliper", cal, M["caliper"], M["letters"], M["chrome"])
     names = dict(paint="Body_Details", carbon="Carbon", glass="Glass", trim="Trim", chrome="Chrome", lens="Headlight", drl="Headlight_DRL", tail="Taillight", amber="Indicator", metal="EngineMetal",
                  titan="Exhaust", second="SecondTone", wing="Body_Wing", wingc="RW_Carbon", window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen",
-                 plate="Plate", red="Badge", letters="Lettering")
+                 plate="Plate", green="Plate_Band", red="Badge", letters="Lettering")
     mats = dict(wing="paint", wingc="carbon")
     for k, bm in det.items():
         if bm.faces:
@@ -584,6 +567,15 @@ def interior(det, wheel=None):  # right-hand drive; wheel: where the steering wh
         bar(I, (s * .63, -.30, .66), (s * .63, .40, .68), .05, .07)
 
 
+def number(det, text, y, z, f=1, x=0):
+    """A number plate as they are in Punjab: white, a green band on its left, the province under the number. y: the bumper behind it; f: -1 on the nose, 1 on the tail."""
+    box(det["trim"], (x, y + f * .008, z), (.37, .012, .105))
+    box(det["plate"], (x, y + f * .016, z), (.345, .010, .082))
+    box(det["green"], (x + f * .154, y + f * .0165, z), (.036, .011, .082))
+    for words, size, up in ((text, .064, .009), ("PUNJAB", .017, -.030)):
+        lettering(det["trim"], words, size, lambda a, b: (x - (a + .018) * f, y + f * .0225, z + up + b))
+
+
 def extras(skin, det, handle, cap, plate_at, word, badge, plate_text):
     for s in (-1, 1):
         d = (-s, 0, 0)
@@ -602,10 +594,7 @@ def extras(skin, det, handle, cap, plate_at, word, badge, plate_text):
         lathe(det["chrome"], p + (u * math.cos(a) + v * math.sin(a)) * .042 + n * .005, n, [(0, .005), (.004, .004), (.004, 0)], 0, 6)
     # name on the tail, plate, badge on the nose
     lettering(det["letters"], word[0], word[2], lambda x, y: skin.on((-x * 1.25, 3, word[1] + y), BACK, .006))
-    x, y, z = plate_at
-    box(det["trim"], (x, y - .008, z), (.37, .012, .105))
-    box(det["plate"], (x, y, z), (.345, .010, .082))
-    lettering(det["trim"], plate_text, .070, lambda a, b: (x - a, y + .0065, z + b))
+    number(det, plate_text, *plate_at)
     p, q = (skin.on(badge[0], badge[1], o) for o in (0, .02))
     n = (q - p).normalized()
     lathe(det["chrome"], p, n, [(-.01, .040), (.006, .040), (.009, .035), (.006, .033)], 0, 18)
@@ -637,11 +626,12 @@ def shaheen(body, cabin, det, M, whole):
         d = (-s, 0, 0)
         X = lambda pts: [(s * 2, y, z) for y, z in pts]
         U = lambda pts: [(s * x, y, 2) for x, y in pts]
-        # lamps: a black blade with a light strip shaped like a spread wing
-        skin.panel(det["lens"], U([(.46, -2.20), (.62, -2.06), (.80, -1.86)]), U([(.50, -2.08), (.66, -1.93), (.86, -1.66)]), TOP, .006, 14, 5)
-        skin.line(det["drl"], U([(.50, -2.155), (.63, -2.035), (.80, -1.82)]), TOP, .016, .010, 14, thick=.003)
-        for a, b in (((.60, -2.06), (.62, -1.97)), ((.69, -1.96), (.71, -1.86)), ((.77, -1.86), (.80, -1.74))):
-            skin.line(det["drl"], U([a, b]), TOP, .013, .010, 5, thick=.003)
+        # lamps: a black wedge and a Y of light round it, over a black corner
+        F = lambda pts: [(s * x, -3, z) for x, z in pts]
+        skin.panel(det["lens"], F([(.47, .405), (.76, .455)]), F([(.60, .545), (.85, .665)]), FRONT, .012, 24, 16)
+        skin.panel(det["trim"], F([(.62, .325), (.83, .285)]), F([(.50, .372), (.755, .425)]), FRONT, .010, 20, 10)
+        for q in ([(.45, .388), (.76, .438)], [(.76, .438), (.865, .665)], [(.76, .438), (.845, .285)]):
+            skin.line(det["drl"], F(q), FRONT, .022, .018, 24, thick=.006)
         # hood creases and vents
         skin.line(det["paint"], U([(.22, -2.18), (.27, -1.6), (.40, -1.0)]), TOP, .034, .002, 40, thick=.007)
         skin.panel(det["trim"], U([(.34, -1.50), (.40, -1.16)]), U([(.50, -1.52), (.55, -1.12)]), TOP, .004, 8, 4)
@@ -657,20 +647,17 @@ def shaheen(body, cabin, det, M, whole):
         loft(det["carbon"], [[p + Vector((-s * .03, 0, z)) for z in (-.012, 0)] + [p + Vector((s * w, 0, z)) for z in (.012, -.004)] for p, w in zip(lo, (.012, .035, .045, .06, .045))])
         for z in (.40, .50):  # vanes in the side intake
             bar(det["carbon"], (s * .90, .52 + (z - .3) * .1, z), (s * .95, .90, z + .05), .05, .014)
+        skin.panel(det["trim"], X([(-.97, .22), (-.62, .21)]), X([(-.99, .56), (-.90, .50)]), d, .005, 8, 8)  # black behind the front wheel
+        skin.line(det["trim"], X([(.10, .66), (.42, .74), (.60, .78)]), d, .030, .005, 14, thick=.004)
         # mirror on a thin arm
         a = skin.on((s * 2, -.52, .80), d) or Vector((s * .87, -.52, .76))
         bar(det["carbon"], a - Vector((s * .05, 0, .01)), (s * 1.0, -.50, .885), .05, .014)
-        loft(det["paint"], [[(s * (x + dx), y, .905 + dz) for dx, dz in ((-h, -.6 * h2), (h, -.9 * h2), (h, .6 * h2), (-h, h2))] for x, y, h, h2 in ((1.0, -.61, .035, .015), (1.0, -.56, .075, .038), (1.0, -.46, .085, .045))])
+        loft(det["carbon"], [[(s * (x + dx), y, .905 + dz) for dx, dz in ((-h, -.6 * h2), (h, -.9 * h2), (h, .6 * h2), (-h, h2))] for x, y, h, h2 in ((1.0, -.61, .035, .015), (1.0, -.56, .075, .038), (1.0, -.46, .085, .045))])
         box(det["chrome"], (s * 1.0, -.457, .905), (.15, .004, .062))
-        # tail: three stacked arrows of light, mesh, a fin beside the bumper
-        for k in range(3):
-            x = .40 + k * .16
-            skin_y = 2.33
-            pts = [(s * x, skin_y, .745), (s * (x + .085), skin_y, .79), (s * (x + .13), skin_y, .745)]
-            for a, b in zip(pts, pts[1:]):
-                p, q = (skin.on(v, BACK, .008) for v in (a, b))
-                bar(det["tail"], p, q, .022, .020)
-        skin.line(det["trim"], [(s * .34, 3, .765), (s * .86, 3, .765)], BACK, .085, .003, 14)
+        # tail: a Y of light, mesh, a fin beside the bumper
+        for q in ([(.36, .765), (.62, .765)], [(.62, .765), (.86, .800)], [(.62, .765), (.86, .728)]):  # a Y lying down
+            skin.line(det["tail"], [(s * x, 3, z) for x, z in q], BACK, .022, .012, 12, thick=.008)
+        skin.line(det["trim"], [(s * .34, 3, .765), (s * .88, 3, .765)], BACK, .120, .003, 14)
         for k in range(5):
             z = .515 + k * .042
             bar(det["trim"], (s * .30, 2.245, z), (s * .85, 2.20, z), .012, .006)
@@ -684,21 +671,22 @@ def shaheen(body, cabin, det, M, whole):
         # buttress from the roof to the tail
         loft(det["paint"], [[(s * (x + dx), y, z + dz) for dx, dz in ((-.045, -.09), (.045, -.12), (.03, .0), (-.03, .012))] for x, y, z in ((.50, .72, 1.075), (.52, 1.0, 1.055), (.56, 1.4, 1.015), (.62, 1.85, .955), (.66, 2.12, .875))])
         # exhausts: one six-sided pair in the middle
-        lathe(det["titan"], (s * .105, 2.12, .60), (0, 1, 0), [(0, .05), (.20, .078), (.235, .083), (.235, .070), (.10, .058)], 0, 6)
-        lathe(det["trim"], (s * .105, 2.24, .60), (0, 1, 0), [(0, .062), (.001, 0)], 0, 6)
+        lathe(det["trim"], (s * .125, 2.10, .60), (0, 1, 0), [(0, .115), (.22, .124), (.245, .118), (.235, .104)], 0, 6)
+        lathe(det["titan"], (s * .125, 2.12, .60), (0, 1, 0), [(0, .05), (.20, .092), (.240, .098), (.240, .084), (.10, .070)], 0, 6)
+        lathe(det["trim"], (s * .125, 2.24, .60), (0, 1, 0), [(0, .074), (.001, 0)], 0, 6)
     skin.panel(det["trim"], [(-.15, -3, .150), (.15, -3, .150)], [(-.27, -3, .225), (0, -3, .205), (.27, -3, .225)], FRONT, .005, 12, 3)
     plate(det["carbon"], [(-.72, -2.10, .115), (-.45, -2.36, .115), (0, -2.46, .115), (.45, -2.36, .115), (.72, -2.10, .115), (.80, -1.86, .115), (-.80, -1.86, .115)], (0, 0, 1), .018)  # splitter
     for s in (-1, 1):
         plate(det["carbon"], [(s * .78, -2.10, .11), (s * .84, -1.82, .11), (s * .86, -1.82, .26), (s * .80, -2.02, .22)], (1, 0, 0), .012)
-    extras(skin, det, handle=(.12, .665), cap=(.80, 1.02), plate_at=(0, 2.385, .432), word=("SHAHEEN", .795, .060), badge=((0, -2.24, 2), TOP), plate_text="JR 012")
+    extras(skin, det, handle=(.12, .665), cap=(.80, 1.02), plate_at=(2.369, .432), word=("SHAHEEN", .795, .060), badge=((0, -2.24, 2), TOP), plate_text="LEC 799")
     for s in (-1, 1):
         for wy, wr in ((-1.40, .345), (1.35, .36)):  # bolts round the carbon arches
             for k in range(9):
                 a = PI * (.06 + .88 * k / 8)
                 p = whole.on((s * 2, wy + (wr + .055) * math.cos(a), wr + .012 + (wr + .055) * math.sin(a)), (-s, 0, 0), .012)
                 lathe(det["chrome"], p, (s, 0, 0), [(-.006, .007), (.003, .006), (.004, 0)], 0, 6)
-        for x, y in ((.58, -2.02), (.72, -1.86)):  # projector lamps in the blade
-            p, q = (skin.on((s * x, y, 2), TOP, o) for o in (.002, .02))
+        for x, z in ((.62, .485), (.74, .535)):  # projector lamps in the wedge
+            p, q = (skin.on((s * x, -3, z), FRONT, o) for o in (.010, .026))
             lathe(det["chrome"], p, q - p, [(0, .030), (.010, .029), (.010, .023)], 0, 14)
             lathe(det["drl"], p, q - p, [(.007, .023), (.009, 0)], 0, 14)
         skin.line(det["trim"], [(s * 2, -1.83, .48), (s * 2, -2.05, .43), (s * 2, -2.20, .33)], (-s, 0, 0), .008, .005, 20)  # bumper joints
@@ -731,122 +719,14 @@ def shaheen(body, cabin, det, M, whole):
         plate(det["carbon"], [(x, 1.86, .125), (x, 2.42, .20), (x, 2.42, .40), (x, 1.86, .17)], (1, 0, 0), .014)
     # wing on two swan necks
     sec = [(-.5, 0), (-.42, .055), (-.15, .085), (.2, .06), (.5, .012), (.5, -.012), (.1, -.04), (-.3, -.045), (-.46, -.03)]
-    loft(det["wing"], [[(f * .90, 2.17 + .05 * abs(f) ** 2 + a * .30, 1.155 - .035 * abs(f) ** 3 + .30 * (b + a * .16)) for a, b in sec] for f in [k / 10 - 1 for k in range(21)]])
+    loft(det["wingc"], [[(f * .90, 2.17 + .05 * abs(f) ** 2 + a * .30, 1.155 - .035 * abs(f) ** 3 + .30 * (b + a * .16)) for a, b in sec] for f in [k / 10 - 1 for k in range(21)]])
     for s in (-1, 1):
         plate(det["wingc"], [(s * .905, 2.02, 1.03), (s * .905, 2.40, 1.05), (s * .905, 2.40, 1.19), (s * .905, 2.10, 1.17)], (1, 0, 0), .014)
         plate(det["wingc"], [(s * .46, 1.98, .86), (s * .46, 2.16, .86), (s * .46, 2.26, 1.12), (s * .46, 2.20, 1.165), (s * .46, 2.10, 1.15)], (1, 0, 0), .016)
 
 
-def sultan(body, cabin, det, M, whole):
-    dark = M["dark"]
-    # openings: a wide shield in the middle, two ducts, side intakes in the curve, round-cornered tail
-    pocket(body, dark, [(-.20, .20), (.20, .20), (.29, .30), (.25, .46), (.12, .485), (-.12, .485), (-.25, .46), (-.29, .30)], FRONT, -2.7, -2.12, .92)
-    for s in (-1, 1):
-        pocket(body, dark, [(s * .36, .20), (s * .72, .20), (s * .76, .30), (s * .66, .345), (s * .38, .32)], FRONT, -2.7, -1.9)
-        pocket(body, dark, [(.50, .27), (.72, .30), (.86, .52), (.86, .74), (.76, .76), (.66, .56)], (1, 0, 0), s * 1.3, s * .78, .85)
-    pocket(body, dark, [(-.70, .46), (.70, .46), (.74, .56), (.68, .625), (-.68, .625), (-.74, .56)], BACK, 2.6, 2.08, .94)
-    for o in (cabin, body):
-        pocket(o, dark, [(-.26, .98), (.26, .98), (.30, 1.72), (.18, 1.86), (-.18, 1.86), (-.30, 1.72)], (0, 0, 1), 1.5, .72, .97)
-    skin = Skin([body, cabin])
-    common(skin, det, M, whole, cabin,
-           hood=[(-.62, -1.0), (-.56, -1.5), (-.36, -1.98), (.36, -1.98), (.56, -1.5), (.62, -1.0)],
-           door=[(-.70, .80), (-.80, .55), (-.68, .21), (.34, .21), (.50, .48), (.46, .80)],
-           window=([(-.70, .845), (-.2, .875), (.3, .895), (.72, .935)], [(-.62, .885), (-.25, 1.055), (.2, 1.10), (.45, 1.07), (.70, .985)]),
-           screen=([(-.63, -.80), (-.36, -1.01), (0, -1.07), (.36, -1.01), (.63, -.80)], [(-.48, .06), (-.25, -.03), (0, -.055), (.25, -.03), (.48, .06)]))
-    skin.panel(det["second"], [(-.40, .16, 2), (0, .08, 2), (.40, .16, 2)], [(-.30, .93, 2), (.30, .93, 2)], TOP, .005, 14, 10)  # roof
-    # shield grille: frame and mesh
-    fr = [(-.20, .20), (.20, .20), (.29, .30), (.25, .46), (.12, .485), (-.12, .485), (-.25, .46), (-.29, .30)]
-    fr = [(p.x, p.y) for p in resample([(x, z, 0) for x, z in fr + fr[:1]], 32)[:-1]]
-    frame(det["chrome"], [skin.on((x * 1.05, -3, .335 + (z - .335) * 1.06), FRONT, .004) for x, z in fr], .013)
-    for k in range(9):
-        x = -.24 + k * .06
-        bar(det["trim"], (x, -2.235, .21), (x * .9, -2.225, .475), .007, .007)
-    for k in range(6):
-        bar(det["trim"], (-.27, -2.235, .23 + k * .045), (.27, -2.235, .23 + k * .045), .007, .007)
-    for s in (-1, 1):
-        d = (-s, 0, 0)
-        X = lambda pts: [(s * 2, y, z) for y, z in pts]
-        U = lambda pts: [(s * x, y, 2) for x, y in pts]
-        # lamps: three square eyes in a slim black pod, a light line under them
-        F = lambda pts: [(s * x, -3, z) for x, z in pts]
-        f2 = Vector((0, 1, -1))
-        A = lambda pts: [(s * x, y, .55) for x, y in pts]  # aimed along f2 at z = .55
-        skin.panel(det["lens"], A([(.42, -2.10), (.62, -2.03), (.80, -1.88)]), A([(.44, -2.01), (.64, -1.93), (.86, -1.72)]), f2, .006, 14, 5)
-        skin.line(det["drl"], A([(.425, -2.112), (.62, -2.042), (.805, -1.89)]), f2, .012, .010, 16, thick=.003)
-        for x, y in ((.50, -2.025), (.60, -1.985), (.70, -1.915)):
-            c = skin.on((s * x, y, .55), f2, .008)
-            for q, key in ((.062, "chrome"), (.046, "drl")):
-                box(det[key], c + Vector((0, 0, .002 if key == "drl" else 0)), (q, q * .8, .012), 0, .85)
-        # hood: two ribs, and a vent behind each front wheel
-        skin.line(det["paint"], U([(.20, -2.0), (.24, -1.5), (.34, -.98)]), TOP, .034, .0, 26, thick=.005)
-        for k in range(3):
-            skin.line(det["trim"], X([(-.90 + k * .035, .40), (-.86 + k * .035, .66)]), d, .016, .005, 8)
-        # the sweep: a bright band that leaves the front wheel, runs along the door and climbs over the intake to the roof
-        skin.line(det["chrome"], X([(-.93, .335), (-.5, .30), (.0, .30), (.40, .36), (.62, .54), (.72, .72), (.74, .86)]), d, .022, .0, 60, thick=.006)
-        skin.panel(det["second"], X([(-.92, .125), (.0, .125), (.90, .13)]), X([(-.93, .32), (-.5, .287), (.0, .287), (.36, .335), (.50, .27), (.90, .27)]), d, .005, 40, 4)
-        for z in (.42, .54, .66):
-            bar(det["second"], (s * .92, .60 + (z - .42) * .35, z), (s * .95, .84, z + .02), .04, .012)
-        # mirror
-        a = skin.on((s * 2, -.52, .82), d) or Vector((s * .88, -.52, .80))
-        bar(det["second"], a - Vector((s * .05, 0, .01)), (s * .99, -.49, .90), .045, .016)
-        loft(det["paint"], [[(s * (.995 + h * math.cos(2 * PI * k / 10)), y, .925 + h * .62 * math.sin(2 * PI * k / 10)) for k in range(10)] for y, h in ((-.62, .01), (-.60, .04), (-.55, .068), (-.47, .08), (-.44, .078))])
-        lathe(det["chrome"], (s * .995, -.442, .925), (0, 1, 0), [(0, .046), (.003, .044), (.003, 0)], 0, 14)
-        # spine beside the engine, from the roof down to the tail
-        loft(det["paint"], [[(s * (x + dx), y, z + dz) for dx, dz in ((-.05, -.10), (.06, -.12), (.045, -.01), (0, .014), (-.04, 0))] for x, y, z in ((.37, .45, 1.13), (.385, .75, 1.135), (.39, 1.05, 1.10), (.385, 1.40, 1.045), (.35, 1.75, .98), (.29, 2.02, .905))])
-        # louvres on the haunches
-        for k in range(4):
-            skin.line(det["trim"], U([(.56, 1.42 + k * .085), (.74, 1.46 + k * .085)]), TOP, .034, .005, 6)
-        # exhausts
-        for x in (.10, .235):
-            lathe(det["titan"], (s * x, 2.05, .385), (0, 1, 0), [(0, .045), (.30, .056), (.335, .062), (.335, .051), (.12, .044)], 0, 18)
-            lathe(det["trim"], (s * x, 2.19, .385), (0, 1, 0), [(0, .050), (.001, 0)], 0, 18)
-    # tail: one unbroken line of light over a mesh panel
-    line = [(-.80, 3, .672), (-.5, 3, .69), (0, 3, .70), (.5, 3, .69), (.80, 3, .672)]
-    skin.line(det["trim"], line, BACK, .060, .004, 40)
-    skin.line(det["tail"], line, BACK, .022, .010, 40, thick=.005)
-    for k in range(23):
-        x = -.66 + k * .06
-        bar(det["trim"], (x, 2.17 - .06 * abs(x), .465), (x, 2.17 - .06 * abs(x), .62), .007, .007)
-    for k in range(4):
-        z = .485 + k * .038
-        for s in (-1, 1):
-            bar(det["trim"], (0, 2.17, z), (s * .69, 2.13, z), .007, .007)
-    extras(skin, det, handle=(.14, .690), cap=(.80, 1.02), plate_at=(0, 2.235, .545), word=("SULTAN", .765, .062), badge=((0, -3, .515), FRONT), plate_text="JR 016")
-    for s in (-1, 1):
-        skin.line(det["trim"], [(s * 2, -1.80, .50), (s * 2, -1.98, .47), (s * 2, -2.12, .38)], (-s, 0, 0), .008, .005, 20)
-        skin.line(det["trim"], [(s * 2, 1.79, .58), (s * 2, 1.98, .60), (s * 2, 2.12, .58)], (-s, 0, 0), .008, .005, 20)
-        skin.line(det["trim"], [(s * .60, .98, 2), (s * .62, 1.6, 2), (s * .54, 1.92, 2)], TOP, .008, .005, 40)
-        skin.line(det["chrome"], [(s * 2, -.72, .795), (s * 2, -.2, .822), (s * 2, .4, .848), (s * 2, .74, .885)], (-s, 0, 0), .012, .004, 40, thick=.003)  # bright line under the windows
-        for k in range(4):  # blades in the front ducts
-            bar(det["trim"], (s * .38, -2.10 + .02 * k, .215 + k * .028), (s * .72, -2.00 + .02 * k, .215 + k * .028), .05, .006)
-    # engine: sixteen runners into two long plenums, a bright brace across
-    box(det["metal"], (0, 1.40, .87), (.48, .78, .16), 0, .92)
-    for s in (-1, 1):
-        lathe(det["metal"], (s * .10, 1.08, 1.0), (0, 1, 0), [(0, 0), (.0, .038), (.02, .046), (.60, .042), (.62, .034), (.62, 0)], 0, 14)
-        for k in range(8):
-            y = 1.12 + k * .074
-            bar(det["titan"], (s * .13, y, 1.0), (s * .215, y, .955), .026, .026)
-    for y in (1.16, 1.60):
-        bar(det["chrome"], (-.27, y, 1.045 - (y - 1.16) * .09), (.27, y, 1.045 - (y - 1.16) * .09), .022, .014)
-    # splitter, diffuser, small lip on the tail
-    plate(det["second"], [(-.70, -2.0, .122), (-.42, -2.27, .122), (0, -2.36, .122), (.42, -2.27, .122), (.70, -2.0, .122), (.80, -1.80, .122), (-.80, -1.80, .122)], (0, 0, 1), .018)
-    plate(det["second"], [(-.66, 1.80, .16), (.66, 1.80, .16), (.68, 2.32, .32), (-.68, 2.32, .32)], (0, 0, 1), .016)
-    for x in (-.56, -.38, .38, .56):
-        plate(det["second"], [(x, 1.86, .135), (x, 2.36, .22), (x, 2.34, .43), (x, 1.86, .18)], (1, 0, 0), .014)
-    sec = [(-.5, 0), (-.4, .06), (-.1, .09), (.3, .05), (.5, .01), (.5, -.012), (0, -.035), (-.4, -.03)]
-    lip = []
-    for k in range(17):
-        f = k / 8 - 1
-        x = f * .72
-        z = (skin.on((x, 2.05, 2), TOP) or Vector((x, 2.05, .85))).z
-        lip.append([(x, 2.07 - .07 * f * f + a * .24, z + .032 + .24 * (b + a * .10)) for a, b in sec])
-    loft(det["wing"], lip)
-    for s in (-1, 1):
-        bar(det["wingc"], (s * .40, 2.05, .84), (s * .40, 2.06, .92), .02, .10)
-
-
 # ---------------- check, export, pictures ----------------
-def finish(name, long=(4.4, 5.0), high=1.3):
+def finish(name, long=(4.4, 5.0), high=1.3, most=52000):
     for o in [o for o in bpy.data.objects if o.name.startswith("Body") and len(o.data.materials) > 1]:  # the game polishes everything in a Body node
         bpy.ops.object.select_all(action="DESELECT")
         bpy.context.view_layer.objects.active = o
@@ -869,7 +749,7 @@ def finish(name, long=(4.4, 5.0), high=1.3):
             lo, hi = Vector(map(min, lo, p)), Vector(map(max, hi, p))
     size = hi - lo
     print("CAR %s tris=%d L=%.2f W=%.2f H=%.2f ground=%.3f" % (name, tris, size.y, size.x, hi.z, lo.z), {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in objs})
-    assert tris < 52000 and long[0] < size.y < long[1] and size.x < 2.2 and hi.z < high and abs(lo.z) < 0.005
+    assert tris < most and long[0] < size.y < long[1] and size.x < 2.2 and hi.z < high and abs(lo.z) < 0.005
     for o in objs:
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, "..", "assets", name + ".glb"), export_format="GLB", use_selection=True)

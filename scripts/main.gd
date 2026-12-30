@@ -9,15 +9,20 @@ const Valley := preload("res://scripts/valley.gd")
 const Fantasy := preload("res://scripts/fantasy_trees.gd")
 const Desert := preload("res://scripts/desert.gd")
 const North := preload("res://scripts/north.gd")
+const Islamabad := preload("res://scripts/islamabad.gd")
+const Pak := preload("res://scripts/pak.gd") # an Islamabad too
 const Look := preload("res://scripts/look.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
+const WayTraffic := preload("res://scripts/way_traffic.gd")
 const Weather := preload("res://scripts/weather.gd")
 const NetRace := preload("res://scripts/net_race.gd")
+const NetRoam := preload("res://scripts/net_roam.gd")
 const Regions := preload("res://scripts/regions.gd")
 const Borders := preload("res://scripts/borders.gd")
+const WorldMap := preload("res://scripts/world_map.gd")
 
 # ---- World ----
 const ROAD_HALF := 6.0                     # Blender race_track.blend: 12 m asphalt
@@ -29,7 +34,9 @@ const SKID_MAX := 1200 # ribbon pieces (~0.35 m each) shared by both rear tyres
 
 var car: VehicleBody3D
 var cam := Camera3D.new()
+const SHADE := 0.9          # how dark it is under the car
 var contact_shadow: Node3D
+var _road_under := -0.5     # the road's height seen from the car, as long as it is on the road
 var fps_label: Label
 var dust: CPUParticles3D
 var smoke: Array[CPUParticles3D] = []
@@ -42,7 +49,11 @@ var _trk_y := PackedFloat32Array() # road height per sample (open world only)
 var open_world := true
 var _sun: DirectionalLight3D
 var _env: Environment
-var _day := 0.0
+const DAY := 24.0            # minutes that a day of the game takes: one is an hour
+var hour := 10.0            # 0..24, the clock goes on from drive to drive (weather.gd keeps it)
+var dusk := 0.0             # the sun: 0 high, 1 on the horizon
+var night := 0.0            # 0 day, 1 no more daylight
+var sun_at := Vector3.UP    # where the sun or the moon stands; the light comes from a little higher when it is on the horizon
 # open-world checkpoint race: reach each gate before the clock runs out; every gate adds time
 const CP_STEP := 110      # samples between gates (~660 m)
 const CP_TIME := 18.0
@@ -50,7 +61,7 @@ const GATE_HALF := 6.0     # trigger radius: the asphalt, not the dirt shoulder
 const OFF_ROAD := 16.0     # lateral distance that counts as lost
 const OFF_TIME := 3.0
 const GUARD_OFF := 8.0     # valley road: guardrail face, just inside the roadside poles
-const GUARD_BRIDGE := 6.0  # ...narrowing to the bridge's own railing
+const GUARD_BRIDGE := 5.15 # ...narrowing to just inside the solid parapet of the bridge (5.22): cars ran into its end
 const GUARD_BACK := 0.6
 const FALL_DEPTH := 5.0    # this far below the road = fell off: put straight back on it
 var _cp_next := 1
@@ -61,13 +72,28 @@ var _cp_flash := 0.0
 var _gate: Node3D
 const MAP_FILE := "user://map.cfg"
 
-# Free-orbit inspection camera
-const CAM_MODES := ["CHASE", "HIGH", "HOOD", "FREE"]
+const CAM_MODES := ["CHASE", "HIGH", "HOOD", "INSIDE"] # INSIDE only for a car that has an inside, see cockpit.gd
+const Cockpit := preload("res://scripts/cockpit.gd")
+var cockpit: Node3D          # built the first time the player looks
+var km := 0.0                # on the clock of this car, see _save_km
+var _km_of := 0              # whose clock: the garage picks the next car before this scene ends
+var _look_finger := -1       # the finger that turns the view
+var _turn := Vector2.ZERO    # rad it has turned the view from its place: round the car, and up (INSIDE has cockpit.look)
+var _starting: Tween         # the starter motor is running
+var _engine_btn: Button
+var _cruise_btn: Button
+var _window_btn: Button
+var _lights_btn: Button
+var _signal_btns := {} # 1: left, -1: right
+var _ticked := false   # the relay of the indicators
+const CHASE_FOV := Vector2(55.0, 66.0) # deg, standing and fast: a longer lens than the other views, the car is big and not stretched
 var cam_mode := 0
-var free_cam := false
+var _speed_panel: PanelContainer
 var speed_label: Label
 var rpm_bar: Control
 var map_ctl: Control
+var _map_t := 0.0 # s since the small map was drawn
+var world_map: CanvasLayer # the whole world, by a tap on map_ctl; null on the circuit
 var speed_fx: ColorRect
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
@@ -75,7 +101,7 @@ var _off_label: Label
 var city: Node3D            # while the car is at home: in the valley, on the mountain, in the city
 var mountain: Node3D # the road over FALCON PASS
 var valley: Node3D   # the ground of that map, and what stands beside the ring road
-var own: Node3D      # the desert or the northern road, whichever the car is in
+var own: Node3D      # the desert, the northern road, Islamabad or a place north of it, whichever the car is in
 var north: Node3D
 var desert: Node3D   # open, but without the city, the mountain, gates and traffic
 var map_name := "open" # the region the car is in, or the circuit
@@ -88,7 +114,7 @@ var _close_label: Label
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
-const GOOD_FPS := 42.0 # less than this: AUTO resolution goes one size down. Not 45: that is all Android gives a game on a 90 Hz screen, and the picture fell to 480 lines
+const GOOD_FPS := 0.95 # of Gfx.goal(), less than this: AUTO resolution goes one size down. Not 1: the picture fell to 480 lines
 const SLOW_FPS := 30.0 # less than this over 10 s of driving: the phone gets GFX LOW, unless the player chose
 var _fps_t := 0.0
 var _fps_n := 0
@@ -114,13 +140,10 @@ var sparks: CPUParticles3D
 var spark_burst: CPUParticles3D
 var impact_dust: CPUParticles3D
 var gear_label: Label
-var orbit_yaw := 0.0
-var orbit_pitch := 0.3
-var orbit_dist := 7.0
 var _ui_size := Vector2(1920, 1080)
 var _ring_mat: ShaderMaterial # distant mountains: haze colour follows the day cycle
 var story: Node
-var race: Node3D # multiplayer race, else null
+var race: Node3D # multiplayer race, or with `roam` a drive together; else null
 var menu: CanvasLayer # null when a test builds this scene by hand
 
 func _ready() -> void:
@@ -131,6 +154,8 @@ func _ready() -> void:
 	map_name = cfg.get_value("map", "name", "open")
 	open_world = map_name != "circuit"
 	_build_map()
+	if open_world and own == null: # home, or a map saved by a build that had more of them
+		map_name = "open"
 	_set_up()
 
 func _build_map() -> void: # also called by regions.gd, for a region that the car is not in yet
@@ -146,6 +171,11 @@ func _build_map() -> void: # also called by regions.gd, for a region that the ca
 		add_child(north)
 		own = north
 		north.build(self)
+	elif Regions.chained(map_name):
+		own = Islamabad.new() if map_name == "islamabad" else Pak.new()
+		own.name = map_name.capitalize()
+		add_child(own)
+		own.build(self)
 	elif open_world:
 		var wp: PackedFloat32Array = preload("res://scripts/world_data.gd").pts()
 		for i in wp.size() / 3:
@@ -167,13 +197,18 @@ func _set_up() -> void:
 		borders = Borders.new()
 		add_child(borders)
 		borders.build()
+		borders.visible = not own is Islamabad
 		add_child(regions)
+	hour = Weather.kept_hour()
 	_build_sky()
 	Gfx.apply(self)
+	Gfx.ask_rate()
 
 	car = load("res://scripts/car.gd").new()
 	car.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON
 	add_child(car)
+	_km_of = Car.pick()
+	km = Car.Tuning.km(_km_of)
 	if open_world:
 		car.guard = own.guard if own else _guard_at
 	_place_car_at_road_start()
@@ -181,7 +216,6 @@ func _set_up() -> void:
 	_build_fx()
 	if desert:
 		desert.dress()
-		_day = 2.05 # the drive starts in a low afternoon sun: long shadows and bright rims
 	_dust_colours()
 	sfx = Sound.new()
 	add_child(sfx)
@@ -189,9 +223,10 @@ func _set_up() -> void:
 	weather = Weather.new()
 	add_child(weather)
 
-	cam.fov = 65.0
+	cam.fov = CHASE_FOV.x
 	cam.near = 0.1
-	cam.far = 5000.0 if open_world else 1400.0 # from FALCON PASS to the mountains at the far end
+	cam.far = 9000.0 if own is Islamabad else 5000.0 if open_world else 1400.0 # from FALCON PASS to the mountains at the far end; high ranges are seen from further off
+	cam.cull_mask &= ~(Cockpit.OUT | 512) # 512: city_light.gd puts it on every part of the car at night
 	add_child(cam)
 
 	_build_touch_ui()
@@ -202,8 +237,8 @@ func _set_up() -> void:
 		menu = Menu.new()
 		add_child(menu)
 		menu.setup(self)
-		if city and race == null:
-			_traffic(Gfx.traffic())
+		if (city or own is Islamabad) and race == null:
+			_traffic(Gfx.traffic() > 0)
 	elif own == null:
 		story = Story.new()
 		add_child(story)
@@ -214,6 +249,16 @@ func _set_up() -> void:
 # Charcoal asphalt: tileable mottling + fine grain + sparse light aggregate. Returns [albedo, normal, roughness].
 # Gravel/dirt runoff: brown base with scattered domed pebbles (drawn wrapped so the tile is seamless).
 # White texture whose alpha falls off radially; used by the contact shadow and dust.
+# The shade under a car: dark all over its floor, soft for the last half metre. size: m
+func _shade_tex(size: Vector2) -> ImageTexture:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var soft := minf(0.55, size.x * 0.5)
+	for y in 64:
+		for x in 64:
+			var out := ((Vector2(x - 31.5, y - 31.5).abs() / 32.0 * size * 0.5) - size * 0.5 + Vector2.ONE * soft).max(Vector2.ZERO).length()
+			img.set_pixel(x, y, Color(1, 1, 1, pow(clampf(1.0 - out / soft, 0.0, 1.0), 1.5)))
+	return ImageTexture.create_from_image(img)
+
 func _soft_tex(power: float) -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	for y in 64:
@@ -320,6 +365,7 @@ func _baked(parts: Array) -> ArrayMesh:
 # ---------------- Sky / atmosphere ----------------
 const SKY_SHADER := """
 shader_type sky;
+// No TIME and no LIGHT0 in here: either would bake the whole sky into the light again in every frame. weather.gd tells the hour twice a second.
 uniform vec3 top_col : source_color = vec3(0.22, 0.42, 0.76);
 uniform vec3 hor_col : source_color = vec3(0.72, 0.81, 0.90);
 uniform vec3 gnd_col : source_color = vec3(0.45, 0.49, 0.50);
@@ -327,28 +373,55 @@ uniform sampler2D clouds : filter_linear_mipmap, repeat_enable;
 uniform float cover = 0.5;
 uniform vec3 cloud_col : source_color = vec3(0.987, 0.991, 1.0);
 uniform float gleam = 0.0; // a bright band only reflections see: car paint shines under a dull sky; too high up for the road to mirror
+uniform float photo = 1.0; // 1: the photographed skies, 0: the colours above, for rain, fog and snow
+uniform sampler2D day_sky : source_color, filter_linear, repeat_enable; // the upper half of a panorama each, see tools/make_textures.py
+uniform sampler2D dusk_sky : source_color, filter_linear, repeat_enable;
+uniform sampler2D night_sky : source_color, filter_linear, repeat_enable;
+uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0); // or to the moon
+uniform vec3 sun_glow = vec3(1.0);
+uniform vec3 haze : source_color = vec3(0.67, 0.74, 0.81);
+uniform float dusk = 0.0;
+uniform float night = 0.0;
+uniform float crisp = 0.0; // 1 on HIGH
+uniform float side = -1.0; // the morning is the evening seen in a mirror
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
 	float h = d.y;
-	vec3 col = mix(hor_col, top_col, pow(clamp(h, 0.0, 1.0), 0.45));
-	col = mix(col, gnd_col, (1.0 - smoothstep(-0.35, -0.2, h))); // from the peak the far mountains end below the horizon
-	float sd = 0.0;
-	if (LIGHT0_ENABLED) {
-		sd = max(dot(d, LIGHT0_DIRECTION), 0.0);
-		// sun disk + soft halo + wide warm glow
-		col += LIGHT0_COLOR * LIGHT0_ENERGY * (pow(sd, 900.0) * 12.0 + pow(sd, 24.0) * 0.30 + pow(sd, 4.0) * 0.06);
+	float sd = max(dot(d, sun_dir), 0.0);
+	vec3 dim = mix(vec3(1.0), vec3(0.05, 0.07, 0.13), night);
+	vec3 col = vec3(0.0);
+	if (photo < 1.0) {
+		col = mix(hor_col, top_col, pow(clamp(h, 0.0, 1.0), 0.45));
+		if (h > 0.0) {
+			vec2 uv = d.xz / (h + 0.12) * 0.18;
+			float n = texture(clouds, uv).r * 0.7 + texture(clouds, uv * 2.3 + vec2(0.37, 0.11)).r * 0.3;
+			float c = smoothstep(cover, cover + 0.22, n) * smoothstep(0.0, 0.2, h);
+			vec3 ccol = cloud_col * mix(0.82, 1.0, smoothstep(cover, cover + 0.4, n));
+			ccol += sun_glow * pow(sd, 8.0) * 0.35;
+			col = mix(col, ccol, c * 0.9);
+		}
+		col *= dim;
 	}
-	if (h > 0.0) {
-		vec2 uv = d.xz / (h + 0.12) * 0.18;
-		float n = texture(clouds, uv).r * 0.7 + texture(clouds, uv * 2.3 + vec2(0.37, 0.11)).r * 0.3;
-		float c = smoothstep(cover, cover + 0.22, n) * smoothstep(0.0, 0.2, h);
-		vec3 ccol = cloud_col * mix(0.82, 1.0, smoothstep(cover, cover + 0.4, n));
-		ccol += LIGHT0_COLOR * pow(sd, 8.0) * 0.35;
-		col = mix(col, ccol, c * 0.9);
+	if (photo > 0.0) {
+		vec2 uv = vec2(atan(d.x, d.z) / TAU, clamp(acos(clamp(h, 0.0, 1.0)) / (PI * 0.5), 0.001, 0.999));
+		vec3 p = vec3(0.0);
+		if (night < 1.0) {
+			if (dusk < 1.0) p = textureLod(day_sky, uv, 0.0).rgb * 1.6;
+			if (dusk > 0.0) p = mix(p, textureLod(dusk_sky, vec2((uv.x - atan(sun_dir.x, sun_dir.z) / TAU) * side + 0.613, uv.y), 0.0).rgb * 2.0, dusk); // 0.613: where its sun stands
+		}
+		if (night > 0.0) p = mix(p, textureLod(night_sky, uv, 0.0).rgb * 0.5, night);
+		p = mix(p, haze, pow(1.0 - clamp(h, 0.0, 1.0), 9.0) * 0.6); // far off the land and the sky are one
+		col = mix(col, p, photo);
 	}
+	col = mix(col, gnd_col * dim, (1.0 - smoothstep(-0.35, -0.2, h))); // from the peak the far mountains end below the horizon
+	col += sun_glow * (pow(sd, 900.0) * 12.0 + pow(sd, 24.0) * 0.30 + pow(sd, 4.0) * 0.06); // sun disk + soft halo + wide warm glow
+	col += vec3(0.85, 0.88, 0.95) * night * photo * smoothstep(0.99972, 0.99982, sd); // the moon
 	if (AT_CUBEMAP_PASS) {
-		col += gleam * smoothstep(0.4, 0.5, h) * (1.0 - smoothstep(0.65, 0.8, h));
+		col *= 1.0 + 2.0 * night * photo; // what it sheds on the land: with a true night sky one saw only the beam
+		float ridge = 0.03 + 0.16 * textureLod(clouds, vec2(atan(d.x, d.z) / TAU * 3.0, 0.3), 0.0).r; // trees and hills round the road, for paint and glass to mirror
+		col = mix(col, gnd_col * dim * 0.22, crisp * smoothstep(-0.22, -0.02, h) * (1.0 - smoothstep(ridge - 0.01, ridge + 0.02, h)));
+		col += gleam * smoothstep(0.4, 0.5, h) * (1.0 - smoothstep(0.65, 0.8, h)) * dim;
 	}
 	COLOR = col;
 }
@@ -368,7 +441,7 @@ func _build_sky() -> void:
 	sun.light_cull_mask &= ~2 # layer 2: the inside of the tunnel
 	add_child(sun)
 
-	# Static, tileable cloud noise sampled by the sky shader (no TIME, so the radiance map is baked once).
+	# Static, tileable cloud noise sampled by the sky shader.
 	var cn := FastNoiseLite.new()
 	cn.seed = 3
 	cn.frequency = 0.012
@@ -380,12 +453,16 @@ func _build_sky() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = sky_shader
 	sky_mat.set_shader_parameter("clouds", ImageTexture.create_from_image(cimg))
+	for s: String in ["day_sky", "dusk_sky", "night_sky"]:
+		sky_mat.set_shader_parameter(s, load("res://assets/textures/sky_%s.png" % s.get_slice("_", 0)))
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	env.sky.sky_material = sky_mat
-	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_256 if Gfx.high() else Sky.RADIANCE_SIZE_128 # what the paint mirrors
+	sky_mat.set_shader_parameter("crisp", 1.0 if Gfx.high() else 0.0)
+	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL # over several frames: all at once is a jolt twice a second (weather.gd _tell_hour)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 1.0
 	env.ambient_light_energy = 1.22
@@ -405,15 +482,16 @@ func _build_sky() -> void:
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 
 func _build_contact_shadow() -> void:
+	var size := Vector2(1.1, 2.55) if car.front_rotor else Vector2(2.7, 5.2)
 	if not Gfx.high(): # a decal costs a Mali-G52 2.4 of 27 ms; this flat picture lies between the wheels (_process)
 		var flat := MeshInstance3D.new()
 		flat.mesh = PlaneMesh.new()
-		flat.mesh.size = Vector2(2.7, 5.2)
+		flat.mesh.size = size
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_texture = _soft_tex(1.4)
-		m.albedo_color = Color(0, 0, 0, 0.8)
+		m.albedo_texture = _shade_tex(size)
+		m.albedo_color = Color(0, 0, 0, SHADE)
 		flat.material_override = m
 		flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		contact_shadow = flat
@@ -421,12 +499,13 @@ func _build_contact_shadow() -> void:
 		return
 	# Projected onto the road as a Decal so it never shows edge-on as a line.
 	contact_shadow = Decal.new()
-	contact_shadow.texture_albedo = _soft_tex(1.4)
-	contact_shadow.size = Vector3(2.7, 3.0, 5.2)
-	contact_shadow.modulate = Color(0, 0, 0, 0.8)
+	contact_shadow.texture_albedo = _shade_tex(size)
+	contact_shadow.size = Vector3(size.x, 2.0, size.y)
+	contact_shadow.modulate = Color(0, 0, 0, SHADE)
 	contact_shadow.albedo_mix = 1.0
-	contact_shadow.upper_fade = 0.2
+	contact_shadow.upper_fade = 0.05
 	contact_shadow.lower_fade = 0.2
+	contact_shadow.cull_mask &= ~Cockpit.LAYER
 	add_child(contact_shadow)
 
 # ---------------- Tyre marks + smoke/dust ----------------
@@ -585,6 +664,7 @@ func _update_fx(delta: float) -> void:
 	for w in car.rear_wheels:
 		if w.is_in_contact() and not _on_dirt(w):
 			screech = maxf(screech, maxf(clampf((lat - 3.0) / 9.0, 0.0, 1.0), 0.8 if hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45 else 0.0))
+	sfx.cabin = cockpit.closed() if CAM_MODES[cam_mode] == "INSIDE" else 0.0
 	sfx.update(delta, _rpm, _gear_n(absf(fwd_v) * 3.6), screech, dirt_n > 0)
 	dust.emitting = dirt_n > 0 and spd > 4.0
 	if dust.emitting:
@@ -605,6 +685,9 @@ func _place_car_at_road_start() -> void:
 		_set_car(at[0], at[1], 0.0)
 	elif north:
 		_put_car(north.start()[0], north.start()[1], 0.0, 0.0)
+	elif own is Islamabad:
+		var at: Array = own.start()
+		_set_car(at[0], at[1], 0.0, at[2])
 	else:
 		_put_car(0, -ROAD_HALF * 0.5, 0.0, 0.0)
 
@@ -617,6 +700,10 @@ func _enter(to: String) -> void:
 	car.guard = own.guard if own else _guard_at
 	_dust_colours()
 	weather.enter(regions.built[to].nodes)
+	if city and menu and race == null:
+		var valley := get_node_or_null("ValleyTraffic")
+		if Gfx.crowd() != (valley._share if valley else 0.0): # chosen since home was built
+			_traffic(Gfx.traffic() > 0)
 	var cfg := ConfigFile.new() # the next start of the game is here
 	cfg.set_value("map", "name", to)
 	cfg.save(MAP_FILE)
@@ -674,10 +761,11 @@ func _build_touch_ui() -> void:
 	var holds := [
 		["\u25C0", "steer", 1.0, white, Vector2(0.025, 0.66), Vector2(0.11, 0.26), 0.09],
 		["\u25B6", "steer", -1.0, white, Vector2(0.155, 0.66), Vector2(0.11, 0.26), 0.09],
-		["GAS", "throttle", 1.0, Color(0.3, 0.9, 0.4), Vector2(0.875, 0.42), Vector2(0.10, 0.16), 0.055],
-		["BRK", "brake", 1.0, Color(1.0, 0.3, 0.25), Vector2(0.875, 0.60), Vector2(0.10, 0.16), 0.055],
-		["REV", "throttle", -1.0, Color(1.0, 0.75, 0.15), Vector2(0.875, 0.78), Vector2(0.10, 0.16), 0.055],
+		["GAS", "throttle", 1.0, Color(0.3, 0.9, 0.4), Vector2(0.845, 0.42), Vector2(0.10, 0.16), 0.055],
+		["BRK", "brake", 1.0, Color(1.0, 0.3, 0.25), Vector2(0.845, 0.60), Vector2(0.10, 0.16), 0.055],
+		["REV", "throttle", -1.0, Color(1.0, 0.75, 0.15), Vector2(0.845, 0.78), Vector2(0.10, 0.16), 0.055],
 	]
+	# The pedals stay 5 % off the edge: a palm on the edge makes Android cancel the thumb, and GAS lets go.
 	for d in holds:
 		var b := _mk_btn(d[0], d[3], d[4], d[5], d[6])
 		b.button_down.connect(func(): car.set(d[1] + "_override", d[2]))
@@ -689,23 +777,44 @@ func _build_touch_ui() -> void:
 			b.visible = not Settings.tilt()
 		ui.add_child(b)
 
-	# CAM cycles chase -> high chase -> hood -> free orbit (car held still while orbiting).
+	# CAM cycles chase -> high chase -> hood -> inside.
 	var camb := _mk_btn("CHASE", Color(0.35, 0.65, 1.0), Vector2(0.885, 0.04), Vector2(0.1, 0.11), 0.045)
 	camb.pressed.connect(func():
 		cam_mode = (cam_mode + 1) % CAM_MODES.size()
-		camb.text = CAM_MODES[cam_mode]
-		free_cam = CAM_MODES[cam_mode] == "FREE"
-		car.frozen = free_cam
-		orbit_yaw = car.rotation.y + PI
-		orbit_pitch = 0.3)
+		if CAM_MODES[cam_mode] == "INSIDE" and not Cockpit.has(car.spec):
+			cam_mode = 0
+		_turn = Vector2.ZERO
+		_show_inside(CAM_MODES[cam_mode] == "INSIDE")
+		camb.text = "RIDER" if car.front_rotor and CAM_MODES[cam_mode] == "INSIDE" else CAM_MODES[cam_mode])
 	ui.add_child(camb)
 	var pb := _mk_btn("II", Color(1.0, 1.0, 1.0), Vector2(0.775, 0.04), Vector2(0.09, 0.11), 0.05)
 	pb.pressed.connect(_set_paused.bind(true))
 	ui.add_child(pb)
 	_build_pause_ui()
 
+	# The car's own switches, between the map and the arrows.
+	var small := 0.031 * minf(_ui_size.x / _ui_size.y / 2.1, 1.0) # the words fit on a tablet too
+	_engine_btn = _mk_btn("", Color(1.0, 0.3, 0.25), Vector2(0.025, 0.47), Vector2(0.082, 0.13), small)
+	_engine_btn.pressed.connect(_switch_engine)
+	_cruise_btn = _mk_btn("", Color(0.3, 0.9, 0.4), Vector2(0.115, 0.47), Vector2(0.082, 0.13), small)
+	_cruise_btn.pressed.connect(func():
+		var v := car.linear_velocity.dot(car.global_basis.z)
+		car.cruise = v if car.cruise == 0.0 and v > car.CRUISE_MIN and car.engine_on else 0.0)
+	_window_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.47), Vector2(0.082, 0.13), small)
+	_window_btn.pressed.connect(func(): cockpit.windows_down = not cockpit.windows_down)
+	# Lights and indicators, left of the pedals: the car stays clear.
+	_lights_btn = _mk_btn("", Color(0.95, 0.95, 0.8), Vector2(0.712, 0.66), Vector2(0.122, 0.12), small)
+	_lights_btn.pressed.connect(func(): weather.switch_lights())
+	for way: int in [1, -1]:
+		_signal_btns[way] = _mk_btn("\u25C1" if way == 1 else "\u25B7", Color(1.0, 0.62, 0.1), Vector2(0.712 if way == 1 else 0.777, 0.80), Vector2(0.057, 0.12), 0.05)
+		_signal_btns[way].pressed.connect(func(): car.lamps.press(way))
+	for b: Button in [_engine_btn, _cruise_btn, _window_btn, _lights_btn, _signal_btns[1], _signal_btns[-1]]:
+		b.toggle_mode = true # lit while on, see _show_switches
+		ui.add_child(b)
+
 	# Compact digital speedo + gear, top-centre on a dark rounded panel.
 	var panel := PanelContainer.new()
+	_speed_panel = panel
 	var psb := StyleBoxFlat.new()
 	psb.bg_color = Color(0.04, 0.05, 0.07, 0.65)
 	psb.set_corner_radius_all(int(_ui_size.y * 0.03))
@@ -741,6 +850,17 @@ func _build_touch_ui() -> void:
 	map_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_ctl.draw.connect(_draw_map)
 	ui.add_child(map_ctl)
+	if open_world:
+		world_map = WorldMap.new()
+		add_child(world_map)
+		world_map.setup(self)
+		var mb := Button.new()
+		mb.flat = true
+		mb.focus_mode = Control.FOCUS_NONE
+		mb.position = map_ctl.position
+		mb.size = map_ctl.size
+		mb.pressed.connect(world_map.open)
+		ui.add_child(mb)
 	panel.position = Vector2(_ui_size.x * 0.5 - _ui_size.y * 0.3, _ui_size.y * 0.03)
 
 	lap_label = _hud_label(0.05, HORIZONTAL_ALIGNMENT_CENTER)
@@ -784,6 +904,53 @@ void fragment() {
 }
 """
 
+func _switch_engine() -> void:
+	if _starting and _starting.is_running():
+		return
+	if car.engine_on:
+		car.engine_on = false
+		return
+	sfx.one("starter", -9.0)
+	_starting = create_tween()
+	_starting.tween_callback(func():
+		car.engine_on = true
+		_rpm = 0.6).set_delay(sfx.STARTER) # it catches with a flare of revs
+
+func _show_switches() -> void:
+	var cranking := _starting != null and _starting.is_running()
+	_engine_btn.text = "ENGINE\n" + ("..." if cranking else "STOP" if car.engine_on else "START")
+	_engine_btn.set_pressed_no_signal(not car.engine_on)
+	_engine_btn.visible = race == null or roam # not in a race, where a slip of the thumb would cost it
+	_cruise_btn.text = "CRUISE\n" + (str(roundi(car.cruise * 3.6)) if car.cruise > 0.0 else "OFF")
+	_cruise_btn.set_pressed_no_signal(car.cruise > 0.0)
+	_lights_btn.text = "LIGHTS\n" + ("ON" if weather.lights_on() else "OFF")
+	_lights_btn.set_pressed_no_signal(weather.lights_on())
+	for way: int in _signal_btns:
+		_signal_btns[way].set_pressed_no_signal(car.lamps.lit and car.lamps.side == way)
+	if _ticked != car.lamps.lit:
+		_ticked = car.lamps.lit
+		sfx.one("click", -16.0, 1.5 if _ticked else 1.2)
+	_window_btn.visible = CAM_MODES[cam_mode] == "INSIDE" and not cockpit.told.open
+	if _window_btn.visible:
+		_window_btn.text = "WINDOW\n" + ("UP" if cockpit.windows_down else "DOWN") # what a press does
+		_window_btn.set_pressed_no_signal(cockpit.windows_down)
+
+func _show_inside(on: bool) -> void:
+	if on and cockpit == null:
+		cockpit = preload("res://scripts/bike_cockpit.gd").new() if car.front_rotor else Cockpit.new()
+		car.body.add_child(cockpit)
+		cockpit.setup(car)
+	elif cockpit:
+		cockpit.show_inside(on)
+	if car.front_rotor:
+		_speed_panel.visible = not on
+		# Keep touch controls usable while clearing the view of the grips.
+		for b in _hud.get_children():
+			if b is Button and (b.is_in_group("steer_button") or b in [_cruise_btn, _engine_btn, _lights_btn] or b in _signal_btns.values()):
+				b.modulate.a = 0.42 if on else 1.0
+	cam.near = 0.04 if on else 0.1
+	_look_finger = -1
+
 func _draw_rpm() -> void:
 	var sz := rpm_bar.size
 	rpm_bar.draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.5))
@@ -794,32 +961,56 @@ func _draw_rpm() -> void:
 	rpm_bar.draw_rect(Rect2(0, 0, sz.x * clampf(_rpm, 0.0, 1.0), sz.y), col)
 	rpm_bar.draw_rect(Rect2(sz.x * 0.88 - 1.0, 0, 2.0, sz.y), Color(1.0, 0.3, 0.2))
 
+# The pieces of a road, `step` points long, that lie within `far` m of `me`: from and to by turns.
+static func _near_lines(l: PackedVector2Array, last: int, step: int, me: Vector2, far: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var a := l[0]
+	var a_near := a.distance_to(me) < far
+	for i in range(step, last + step, step):
+		var b := l[mini(i, last) % l.size()]
+		var b_near := b.distance_to(me) < far
+		if a_near and b_near:
+			out.append(a)
+			out.append(b)
+		a = b
+		a_near = b_near
+	return out
+
+func _roads_near(me: Vector2, far: float) -> Array[PackedVector2Array]: # the road of the drive, the others: pairs of points
+	var roads := PackedVector2Array()
+	for l: PackedVector2Array in (borders.map_lines if borders else []) + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else own.map_lines if own is Islamabad else []):
+		roads.append_array(_near_lines(l, l.size() - 1, 2, me, far))
+	return [_near_lines(_trk, _trk.size(), 3, me, far), roads]
+
 func _draw_map() -> void:
 	var sz := map_ctl.size.x
 	var c := Vector2(sz, sz) * 0.5
-	if race:
+	if race and not roam:
 		race.draw_map(map_ctl)
 		return
 	if open_world: # north-up radar: the road within 500 m of the car
 		var kk := (sz * 0.5 - 8.0) / 500.0
 		var me := Vector2(car.global_position.x, car.global_position.z)
 		map_ctl.draw_circle(c, sz * 0.5, Color(0.04, 0.05, 0.07, 0.55))
-		for i in range(0, _trk.size(), 3):
-			var a := (_trk[i] - me) * kk
-			var b := (_trk[(i + 3) % _trk.size()] - me) * kk
-			if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
-				map_ctl.draw_line(c + a, c + b, Color(0.8, 0.84, 0.92, 0.85), 4.0)
-		for l: PackedVector2Array in borders.map_lines + (city.map_lines + mountain.map_lines if city else desert.town.map_lines if desert else []):
-			for i in range(0, l.size() - 1, 2):
-				var a := (l[i] - me) * kk
-				var b := (l[mini(i + 2, l.size() - 1)] - me) * kk
-				if a.length() < sz * 0.5 - 4.0 and b.length() < sz * 0.5 - 4.0:
-					map_ctl.draw_line(c + a, c + b, Color(1.0, 0.86, 0.6, 0.85), 4.0)
+		var far := (sz * 0.5 - 4.0) / kk
+		map_ctl.draw_set_transform(c - me * kk, 0.0, Vector2.ONE * kk) # the roads in metres
+		var near := _roads_near(me, far)
+		var ring := near[0]
+		var roads := near[1]
+		if ring:
+			map_ctl.draw_multiline(ring, Color(0.8, 0.84, 0.92, 0.85), 4.0 / kk)
+		if roads:
+			map_ctl.draw_multiline(roads, Color(1.0, 0.86, 0.6, 0.85), 4.0 / kk)
+		map_ctl.draw_set_transform(Vector2.ZERO)
 		var gv := (_trk[_target()] - me) * kk
 		if gv.length() > sz * 0.5 - 8.0:
 			gv = gv.normalized() * (sz * 0.5 - 8.0)
 		if not roam:
 			map_ctl.draw_circle(c + gv, 6.0, Color(1.0, 0.85, 0.1))
+		for d: Array in world_map.dots(): # further away: on the rim
+			var at: Vector2 = c + ((d[0] - me) * kk).limit_length(sz * 0.5 - 8.0)
+			map_ctl.draw_circle(at, 8.0, Color.BLACK)
+			map_ctl.draw_circle(at, 6.0, d[1])
 		var fo := Vector2(car.global_transform.basis.z.x, car.global_transform.basis.z.z).normalized()
 		var sd := Vector2(-fo.y, fo.x)
 		map_ctl.draw_colored_polygon(PackedVector2Array([c + fo * 13.0, c - fo * 8.0 + sd * 8.0, c - fo * 4.0, c - fo * 8.0 - sd * 8.0]), Color(0.2, 1.0, 1.0))
@@ -845,11 +1036,20 @@ func _draw_map() -> void:
 # Checkpoints are implicit: _lap_advance integrates forward progress around the ring, so a lap only counts after
 # the car has passed every angle in order (reversing or cutting back over the line never scores).
 # ---------------- Pause / restart / mute ----------------
-func _traffic(on: bool) -> void: # on the valley road and in the city; only in drives started from the menu
-	for old: Node in [get_node_or_null("ValleyTraffic"), city.get_node_or_null("Traffic")]:
+func set_traffic(level: int) -> void: # at once, or in _enter() when the player comes home from a place without traffic
+	Gfx.set_traffic(level)
+	if city or own is Islamabad:
+		_traffic(level > 0)
+
+func _traffic(on: bool) -> void: # on the valley road and in the city, or from Islamabad to the north; only in drives started from the menu
+	for old: Node in [get_node_or_null("ValleyTraffic"), get_node_or_null("WayTraffic"), city.get_node_or_null("Traffic") if city else null]:
 		if old:
 			old.free()
-	if on:
+	if on and own is Islamabad:
+		var way := WayTraffic.new()
+		way.name = "WayTraffic"
+		add_child(way)
+	elif on:
 		var valley := Traffic.new()
 		valley.name = "ValleyTraffic"
 		add_child(valley)
@@ -891,6 +1091,9 @@ func _build_pause_ui() -> void:
 		return b
 	var resume: Button = add.call(0, "RESUME", _set_paused.bind(false))
 	var restart: Button = add.call(0, "RESTART", _restart)
+	var gotob: Button = add.call(0, "GO TO FRIEND", func():
+		_set_paused(false)
+		world_map.open())
 	add.call(0, "RESET CAR", func():
 		_respawn()
 		_set_paused(false))
@@ -908,7 +1111,7 @@ func _build_pause_ui() -> void:
 		Gfx.apply(self))
 	resb.pressed.connect(func(): resb.text = "PICTURE: " + Gfx.resolution_name())
 	var skyb: Button = add.call(1, "WEATHER", func(): weather.next())
-	var map_text := func() -> String: return "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH"}[map_name]
+	var map_text := func() -> String: return "MAP: " + {open = "OPEN WORLD", circuit = "CIRCUIT", desert = "DESERT", north = "NORTH"}.get(map_name, own.title() if own is Islamabad else "")
 	var mapb: Button = add.call(1, map_text.call(), func():
 		var cfg := ConfigFile.new()
 		cfg.set_value("map", "name", "circuit" if map_name == "open" else "open")
@@ -916,36 +1119,40 @@ func _build_pause_ui() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	var carsb: Button = add.call(1, "TRAFFIC", func():
-		Gfx.set_traffic(not Gfx.traffic())
-		_traffic(Gfx.traffic()))
-	carsb.pressed.connect(func(): carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF"))
+		set_traffic((Gfx.traffic() + 1) % Gfx.TRAFFIC.size()))
+	carsb.pressed.connect(func(): carsb.text = "TRAFFIC: " + Gfx.traffic_name())
 	skyb.pressed.connect(func(): skyb.text = "WEATHER: " + weather.mode)
 	_pause_ui.visibility_changed.connect(func():
 		skyb.text = "WEATHER: " + weather.mode
 		resb.text = "PICTURE: " + Gfx.resolution_name()
 		mapb.text = map_text.call()
 		gfxb.text = "GRAPHICS: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
-		t.text = "PAUSED" if race == null else "THE RACE GOES ON"
+		t.text = "PAUSED" if race == null else "THE DRIVE GOES ON" if roam else "THE RACE GOES ON"
 		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
-		carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF")
-		carsb.visible = city != null and menu != null and race == null
-		for b in [restart, mapb, gfxb]: # they start over or reload the scene
+		carsb.text = "TRAFFIC: " + Gfx.traffic_name()
+		carsb.visible = (city != null or own is Islamabad) and menu != null and race == null
+		for b in [restart, mapb, gfxb, skyb]: # they start over or reload the scene; the sky is the host's
 			b.visible = race == null
+		gotob.visible = race != null and roam
 		_hud.visible = not _pause_ui.visible and not (story and story._card)
 		if _pause_ui.visible and not (menu and menu.visible): # the menu pauses too, and has its own focus
 			resume.grab_focus())
 
 func _set_paused(on: bool) -> void:
+	if world_map:
+		world_map.close()
 	get_tree().paused = on and race == null # the others drive on
 	_pause_ui.visible = on
-	if on: # pedals held into the pause are off until pressed again
+	if on: # pedals held into the pause are off until pressed again; the app may not come back
+		_look_finger = -1
+		_save_km()
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
 
 func _target() -> int: # road sample of the next gate, or of the delivery
 	return story.drop if story and story.drop >= 0 else (_cp_next * CP_STEP) % _trk.size()
 
 func _move_gate() -> void:
-	if race:
+	if race and not roam:
 		race.place_gate(_gate)
 		return
 	var i := _target()
@@ -955,7 +1162,7 @@ func _move_gate() -> void:
 	_gate.rotation.y = atan2(t.x, t.y)
 
 func start_race() -> void: # by menu.gd, on a scene loaded for it
-	race = NetRace.new()
+	race = NetRoam.new() if roam else NetRace.new()
 	add_child(race)
 	race.setup(self)
 
@@ -963,7 +1170,8 @@ func end_race() -> void:
 	if race:
 		race.queue_free()
 		race = null
-		car.frozen = free_cam
+		car.frozen = false
+		hour = Weather.kept_hour() # our own clock again
 
 func _race_update(delta: float) -> void:
 	lap_label.visible = own == null or race != null
@@ -1014,9 +1222,9 @@ func close_pass(points: int) -> void: # called by traffic.gd
 	_close_label.modulate.a = 1.5 # half a second solid, then fades
 	sfx.one("close", -12.0)
 
-func _respawn() -> void: # back onto the nearest road sample, facing along it
+func _respawn(face := Vector2.ZERO) -> void: # back onto the nearest road sample, facing along it, or the other way if that is where `face` points
 	_off_t = 0.0
-	if race and own: # roads lie over each other on those mountains: the nearest may be further on. Back to where the race got to
+	if race and own and not roam: # roads lie over each other on those mountains: the nearest may be further on. Back to where the race got to
 		race._put_back()
 		return
 	sfx.one("respawn", -10.0)
@@ -1025,11 +1233,14 @@ func _respawn() -> void: # back onto the nearest road sample, facing along it
 		var to: Array = on.rescue(car.global_position, Vector2(car.global_basis.z.x, car.global_basis.z.z))
 		_set_car(to[0], to[1], 0.0, to[2] if to.size() > 2 else 0.0)
 	else:
-		_put_car(int(_nearest(car.global_position).x) % _trk.size(), -ROAD_HALF * 0.5, 0.0, 0.0)
+		var i := int(_nearest(car.global_position).x) % _trk.size()
+		var back := face.dot(_tangent(i)) < 0.0
+		_put_car(i, ROAD_HALF * (0.5 if back else -0.5), PI if back else 0.0, 0.0)
 	car.gear = 0
 	_cam_ready = false
 
 func _restart() -> void:
+	get_tree().call_group(&"police", "reset")
 	score = 0; _close_label.modulate.a = 0.0
 	_cp_next = 1; _cp_t = 60.0; _cp_run = false; _cp_over = 0.0; _cp_flash = 0.0
 	if open_world:
@@ -1048,6 +1259,8 @@ func _restart() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and car and _pause_ui:
 		_set_paused(true) # leaving the app pauses the race
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		Gfx.ask_rate(true)
 
 func _fmt_time(t: float) -> String:
 	if t < 0.0:
@@ -1124,23 +1337,27 @@ func _gear_n(kmh: float) -> int:
 
 # Engine speed 0..1 from road speed within the current gear, with a throttle blip at standstill; redline at 0.88.
 func _rpm_target(kmh: float) -> float:
+	if not car.engine_on:
+		return 0.0
 	var g := _gear_n(kmh)
 	var frac: float = (kmh - _shift(g - 1)) / (_shift(g) - _shift(g - 1))
 	var r := lerpf(0.26 if g == 1 else 0.55, 0.98, clampf(frac, 0.0, 1.0))
-	return maxf(r, 0.26 + 0.4 * absf(car.throttle_override))
+	return maxf(r, 0.26 + (0.55 if g == 1 and car.spec.style == "BIKE" else 0.4) * absf(car.throttle))
 
 # ---------------- Camera & per-frame updates ----------------
-func _input(event: InputEvent) -> void:
-	if not free_cam:
-		return
-	var rel := Vector2.ZERO
-	if event is InputEventScreenDrag:
-		rel = event.relative
-	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
-		rel = event.relative
-	if rel != Vector2.ZERO:
-		orbit_yaw -= rel.x * 0.006
-		orbit_pitch = clampf(orbit_pitch - rel.y * 0.006, 0.05, 0.9) # never straight down onto the roof
+func _unhandled_input(event: InputEvent) -> void: # a finger beside the buttons turns the view: the driver's head inside, the camera round the car outside
+	if event is InputEventScreenTouch:
+		if event.pressed and _look_finger < 0:
+			_look_finger = event.index
+		elif not event.pressed and event.index == _look_finger:
+			_look_finger = -1
+	elif event is InputEventScreenDrag and event.index == _look_finger:
+		var by: Vector2 = event.relative * PI / _ui_size.y
+		if CAM_MODES[cam_mode] == "INSIDE":
+			cockpit.turn_head(by)
+			return
+		var far := 1.6 if CAM_MODES[cam_mode] == "HOOD" else PI # behind the bonnet camera is only the windscreen
+		_turn = Vector2(clampf(wrapf(_turn.x - by.x, -PI, PI), -far, far), clampf(_turn.y - by.y, -0.3, 0.6)) # never into the road or straight down onto the roof
 
 func _watch_fps(delta: float) -> void:
 	if car.linear_velocity.length() < 5.0 or (regions and regions._work): # a region being built slows it down for a while only
@@ -1151,7 +1368,7 @@ func _watch_fps(delta: float) -> void:
 	_fps_n += 1
 	if _fps_t < 15.0:
 		return
-	if Gfx.high() and _fps_n / 10.0 < GOOD_FPS:
+	if Gfx.high() and _fps_n / 10.0 < GOOD_FPS * Gfx.goal():
 		if _fps_n / 10.0 < SLOW_FPS and not Gfx.chosen():
 			Gfx.too_slow()
 		else:
@@ -1160,16 +1377,35 @@ func _watch_fps(delta: float) -> void:
 	_fps_t = 5.0
 	_fps_n = 0
 
+func _exit_tree() -> void:
+	_save_km()
+
+func _save_km() -> void:
+	if car:
+		Car.Tuning.set_km(_km_of, km)
+	if weather and race == null: # with other players the clock is that of the room
+		weather.keep_hour()
+
+# The light of the hour: sunrise at 6, sunset at 18, then the moon. weather.gd changes it for rain, fog and the rest.
+func daylight() -> void:
+	var a := ((0.5 if weather and weather.mode == "NIGHT" else hour) - 6.0) / 12.0 * PI
+	var up := 58.0 * sin(a) # degrees over the horizon
+	dusk = 1.0 - smoothstep(0.0, 25.0, up)
+	night = 1.0 - smoothstep(-10.0, 3.0, up)
+	var day := up > -4.0
+	var turn := Vector3(-up, 40.0 + 75.0 * cos(a), 0.0) if day else Vector3(-40.0, 20.0, 0.0) # both are dark when they change places
+	sun_at = Basis.from_euler(turn * PI / 180.0).z
+	_sun.rotation_degrees = Vector3(minf(turn.x, -7.0), turn.y, 0.0)
+	_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), dusk * dusk) if day else Color(0.55, 0.68, 1.0)
+	_sun.light_energy = lerpf(1.25, 0.9, dusk) * smoothstep(-4.0, 4.0, up) if day else 0.3 * smoothstep(-4.0, -10.0, up)
+	_env.fog_light_color = Color(0.67, 0.74, 0.81).lerp(Color(0.95, 0.68, 0.5), dusk * dusk).lerp(Color(0.14, 0.19, 0.29), night)
+
 func _process(delta: float) -> void:
 	_watch_fps(delta)
-	if open_world and _sun:
-		# slow day arc (~6 min): sun drifts from high noon to a warm low sun and back
-		_day += delta / 360.0 * TAU
-		var k := 0.5 - 0.5 * cos(_day) # 0 = noon, 1 = sunset
-		_sun.rotation_degrees.x = -lerpf(55.0, 7.0, k)
-		_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), k * k)
-		_sun.light_energy = lerpf(1.25, 0.9, k)
-		_env.fog_light_color = Color(0.67, 0.74, 0.81).lerp(Color(0.95, 0.68, 0.5), k * k)
+	km += car.linear_velocity.length() * delta / 1000.0
+	if _sun:
+		hour = race.hour() if race else fmod(hour + delta / 60.0 * 24.0 / DAY, 24.0)
+		daylight()
 		if _ring_mat:
 			_ring_mat.set_shader_parameter("haze", _env.fog_light_color)
 			_ring_mat.set_shader_parameter("sun_dir", _sun.global_transform.basis.z)
@@ -1180,10 +1416,18 @@ func _process(delta: float) -> void:
 		var fwd_v := car.linear_velocity.dot(car.global_transform.basis.z)
 		var kmh := absf(fwd_v) * 3.6
 		speed_label.text = "%d km/h" % roundi(kmh)
+		_show_switches()
 		gear_label.text = _gear(kmh)
-		_rpm = lerpf(_rpm, _rpm_target(kmh), 1.0 - exp(-9.0 * delta))
+		var revs := _rpm_target(kmh)
+		var pace := 9.0 if car.engine_on else 4.0
+		if car.engine_on and car.spec.style == "BIKE": # its light engine jumps at a touch of the gas and sings down when let go
+			pace = 2.5 if car.throttle == 0.0 and revs < _rpm else 16.0
+		_rpm = lerpf(_rpm, revs, 1.0 - exp(-pace * delta))
 		if Engine.max_fps != 30 or Engine.get_process_frames() % 2: # LOW is held at 30: 2.5 ms on a Mali-G52 phone, every other frame is enough
 			rpm_bar.queue_redraw()
+		_map_t += delta
+		if _map_t > 0.04: # a third of the processor's work when drawn every frame; the car needs 4 m to move it by a pixel
+			_map_t = 0.0
 			map_ctl.queue_redraw()
 		if open_world or race:
 			_race_update(delta)
@@ -1191,6 +1435,10 @@ func _process(delta: float) -> void:
 			_lap_update(delta)
 		var on := _place(car.global_position)
 		var way: bool = open_world and borders.on(car.global_position) >= 0 # between two regions
+		var bar: String = borders.loading(car.global_position) if way else own.loading(car.global_position) if own is Islamabad else ""
+		if bar:
+			lap_label.visible = true # _race_update() sets it anew every frame
+			lap_label.text = bar
 		var o := 0.0 if on or way else absf(_radial_off(car.global_position))
 		if open_world and _cp_over <= 0.0:
 			_off_t = _off_t + delta if not way and (own.lost(car.global_position) if own else o > OFF_ROAD) else 0.0
@@ -1201,60 +1449,75 @@ func _process(delta: float) -> void:
 			if _off_t >= OFF_TIME:
 				_respawn()
 		# Safety net on both maps: whatever threw the car off, it never drops into the void.
-		var road_y: float = borders.road_y(car.global_position) if way else own.ground(car.global_position) if own and not borders.inside(car.global_position) else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
+		var road_y: float = borders.road_y(car.global_position) if way else own.floor_at(car.global_position) if own is Islamabad else own.ground(car.global_position) if own and not borders.inside(car.global_position) else on.road_y(on.where(car.global_position)) if on else (_trk_y[int(_nearest(car.global_position).x) % _trk.size()] if open_world else 0.0)
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
-		speed_fx.visible = si > 0.01
+		speed_fx.visible = si > 0.01 and CAM_MODES[cam_mode] != "INSIDE"
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
 	var seen := car.get_global_transform_interpolated() # where it is drawn
 	# keep the contact shadow projecting onto the road under the chassis
-	if contact_shadow is MeshInstance3D:
+	if contact_shadow:
 		var low := 0.0
 		var on_ground := 0
 		for w in car.get_children():
 			if w is VehicleWheel3D and w.is_in_contact():
 				low += car.to_local(w.get_contact_point()).y
 				on_ground += 1
-		contact_shadow.visible = on_ground > 1
 		if on_ground > 1:
-			contact_shadow.global_transform = Transform3D(seen.basis.orthonormalized(), seen * Vector3(0, low / on_ground + 0.04, 0))
-	elif contact_shadow:
-		contact_shadow.global_position = seen.origin + Vector3.UP * 0.4
-		contact_shadow.global_rotation = Vector3(0, seen.basis.get_euler().y, 0)
+			_road_under = low / on_ground
+		var flat: bool = contact_shadow is MeshInstance3D
+		contact_shadow.visible = on_ground > 1 or not flat
+		# The decal's box ends at the car's floor: any higher and it blackens the paint too.
+		contact_shadow.global_transform = Transform3D(seen.basis.orthonormalized(), seen * Vector3(0, _road_under + (0.04 if flat else 0.25 - contact_shadow.size.y * 0.5), 0))
 	_update_fx(delta)
-
-	if free_cam:
-		cam.fov = lerp(cam.fov, 60.0, 1.0 - exp(-6.0 * delta))
-		orbit_dist = clampf(orbit_dist - car.throttle_override * delta * 6.0, 2.5, 25.0)
-		var focus := seen.origin + Vector3.UP * 0.6
-		var off := Vector3(cos(orbit_pitch) * sin(orbit_yaw), sin(orbit_pitch), cos(orbit_pitch) * cos(orbit_yaw)) * orbit_dist
-		cam.global_position = focus + off
-		cam.look_at(focus)
-		return
 
 	var cb := seen.basis
 	var flat := Vector3(cb.z.x, 0.0, cb.z.z).normalized() # heading without the car's roll/pitch, so the view stays level
 	var spd := car.linear_velocity.length()
 	var sp := clampf(spd / 62.0, 0.0, 1.0) # 62 m/s = 223 km/h
-	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
+	var close: bool = CAM_MODES[cam_mode] == "CHASE" and car.front_rotor == null # a bike keeps its own distance: it is small
+	var lens := CHASE_FOV if close else Vector2(62.0, 74.0)
+	cam.fov = lerp(cam.fov, lerpf(lens.x, lens.y, sp * sp), 1.0 - exp(-4.0 * delta)) # speed kick
+	# A view the player has turned stays so while the car stands, and swings back once it drives.
+	var back := 0.0 if _look_finger >= 0 or (spd < 1.0 and car.foot.x == 0.0) else 1.0 - exp(-4.0 * delta)
+	_turn = _turn.lerp(Vector2.ZERO, back)
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
 		cam.global_position = seen * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
-		cam.look_at(cam.global_position + cb.z * 20.0 - cb.y * 1.2, cb.y)
+		cam.look_at(cam.global_position + (cb.z * 20.0 - cb.y * 1.2).rotated(cb.x.normalized(), _turn.y).rotated(cb.y.normalized(), -_turn.x), cb.y)
+		return
+	if CAM_MODES[cam_mode] == "INSIDE":
+		cockpit.look = cockpit.look.lerp(Vector2.ZERO, back) # eyes back on the road
+		cockpit.weather(weather.wet(), weather.air, weather.dark() or weather.covered())
+		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
+		if cockpit.wants_roads():
+			var near := _roads_near(Vector2(car.global_position.x, car.global_position.z), 400.0)
+			cockpit.set_roads(near[0], near[1])
+		cam.fov = 65.0 if car.front_rotor else cockpit.FOV
+		cam.global_transform = seen * car.body.transform * cockpit.head()
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
 	var high: bool = CAM_MODES[cam_mode] == "HIGH"
 	# Only the heading is smoothed. Lerping the position itself trailed the car by speed/7 m (~10 m at 240 km/h),
 	# which is what shrank it to a speck; now the distance is fixed with a <=12 % pullback at top speed.
 	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-10.0 * delta)).normalized()
-	var dist := (9.5 if high else 7.0) * (1.0 + 0.12 * sp)
-	var target := seen.origin - _cam_dir * dist + Vector3.UP * (4.4 if high else 2.6)
+	var dist := (9.5 if high else 5.8 if close else 4.13) * (1.0 + 0.12 * sp)
+	var up := 4.4 if high else maxf(2.1, car.spec.cab.y + 0.75) if close else 1.95 # over the roof of the tall cars, or they hide the road
+	var ahead := _cam_dir.rotated(Vector3.UP, _turn.x)
+	var target := seen.origin + (Vector3.UP * up - ahead * dist).rotated(ahead.cross(Vector3.UP), -_turn.y)
+	var smooth := 1.0 - exp(-10.0 * delta)
+	if _turn.length() > 0.02: # beside the road stand walls and hills: the camera stays on this side of them (layer 1: not of passing cars)
+		var from := seen.origin + Vector3.UP * 0.9
+		var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, target, 1, [car.get_rid()]))
+		if wall:
+			target = wall.position.move_toward(from, 0.4)
+			smooth = 1.0
 	if not _cam_ready:
 		cam.global_position = target
 		_cam_ready = true
-	cam.global_position = Vector3(target.x, lerpf(cam.global_position.y, target.y, 1.0 - exp(-10.0 * delta)), target.z)
-	cam.look_at(seen.origin + _cam_dir * (6.0 if high else 2.0) + Vector3.UP * 0.9)
+	cam.global_position = Vector3(target.x, lerpf(cam.global_position.y, target.y, smooth), target.z)
+	cam.look_at(seen.origin + ahead * (6.0 if high else 2.0) + Vector3.UP * (up * 0.55 if close else 0.9)) # aimed over the car: it sits a little under the middle, the road over it
 
 # ---------------- Headless self-check (godot --headless -- --selftest) ----------------
 # (fractional sample index, signed lateral offset: + = left of travel) of the nearest point on the centreline.
@@ -1264,6 +1527,8 @@ func _nearest(p: Vector3) -> Vector2:
 	var n := _trk.size()
 	var best := 0
 	var bd := INF
+	if own is Islamabad and q.distance_squared_to(_trk[_hint]) > 90000.0: # its streets are far from this road, for minutes
+		_hint = own.hint(q)
 	for pass_n in 2:
 		var lo := _hint - 30 if pass_n == 0 else 0
 		var hi := _hint + 30 if pass_n == 0 else n - 1
@@ -1271,13 +1536,13 @@ func _nearest(p: Vector3) -> Vector2:
 			var d := q.distance_squared_to(_trk[posmod(j, n)])
 			if d < bd:
 				bd = d; best = posmod(j, n)
-		if bd < 90000.0 or (city and q.y < -1000.0): # 300 m: only a teleport needs the full scan; north of the valley there is no ring
+		if bd < 90000.0 or (city and q.y < -1000.0) or own is Islamabad: # 300 m: only a teleport needs the full scan; north of the valley there is no ring
 			break
 	_hint = best
 	var a := _trk[best]
 	var fw := (_trk[(best + 1) % n] - a)
 	var t := (q - a).dot(fw) / fw.length_squared()
-	if t < 0.0 and best == 0 and north: # this road does not close: in the tunnel before its first point
+	if t < 0.0 and best == 0 and (north or own is Islamabad): # these roads do not close: before the first point
 		return Vector2(0.0, a.x - q.x)
 	if t < 0.0: # behind the sample: use the previous segment
 		a = _trk[posmod(best - 1, n)]
@@ -1290,6 +1555,8 @@ func _nearest(p: Vector3) -> Vector2:
 
 # The city (with its highway) or the mountain road if p is there, null on the ring road and the circuit.
 func _place(p: Vector3) -> Node:
+	if own is Islamabad:
+		return own
 	if mountain and mountain.where(p).x >= 0.0:
 		return mountain
 	return city if city and city.where(p).x >= 0.0 else null
@@ -1322,6 +1589,8 @@ func _set_car(at: Vector3, d2: Vector2, v: float, slope := 0.0) -> void:
 	car.angular_velocity = Vector3.ZERO
 	car.steer_override = 0.0
 	car.brake_override = 0.0
+	car.cruise = 0.0
+	car.engine_on = true
 
 # ---------------- Valley guardrails ----------------
 # Continuous rail on both sides so the car always stays on the road. car.gd slides along the smooth line given by

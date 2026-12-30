@@ -42,10 +42,10 @@ func build(main: Node, ground: Dictionary, props: Node3D) -> void: # ground: the
 	front.set_shader_parameter("detail", Gfx._detail)
 	front.set_shader_parameter("fine", 1.0 if _high else 0.0)
 	letters = signs.material()
-	_mats = [front, letters, Cars.material()]
+	_mats = [front, letters]
 	commit(ground.merged({"Front": [front, 2500.0, true], # as far as FALCON PEAK; from the valley the mountains hide the city
 		"Sign": [_mats[1], 380.0, false], "Detail": [painted(), 330.0, _high]}, true))
-	_draw_parked(_mats[2])
+	_draw_parked()
 
 # ---------------- Bazaar ----------------
 # Boards and awnings over the shops along one front; the bays are those of the shader.

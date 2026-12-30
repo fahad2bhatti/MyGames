@@ -10,15 +10,20 @@ const HIGH := 14.0  # m from the road to the top of a portal
 
 const TILES := """
 shader_type spatial;
+render_mode ambient_light_disabled; // no daylight in here
 void fragment() {
 	ALBEDO = COLOR.rgb;
-	EMISSION = COLOR.rgb * vec3(0.40, 0.33, 0.23); // its own lamps, day and night
+	float lamp = 0.5 - 0.5 * cos(UV.x / 20.0 * TAU); // UV.x: m from the first one (LAMPS), which begins in the dark between two
+	EMISSION = COLOR.rgb * vec3(0.40, 0.31, 0.19) * mix(0.10, 0.75, lamp * lamp); // its own lamps, day and night
 	ROUGHNESS = 0.55;
 }
 """
 
+var ground: Callable # Vector3 -> height of the land over it; the valley's if nobody says
+var beyond := 0.0    # m of the tunnel past b, which somebody else builds
 var _place: Callable
 var _half: float
+var _from := 0.0
 
 # place(s, off, up) -> Vector3: s m along the road, off m to its left, up m above it. The tunnel runs from s = a to s = b, `half`
 # is its half width, lanes: m from the middle to those of each direction. turf: the ground's material for the slope over a
@@ -26,6 +31,8 @@ var _half: float
 func build(of: Node, place: Callable, a: float, b: float, half: float, name_: String, lanes: Array, turf: Material, ends := [true, true]) -> void:
 	colours(of)
 	_rng.seed = 31
+	if not ground.is_valid():
+		ground = func(p: Vector3) -> float: return main.valley.ground(p)
 	_place = place
 	_half = half
 	_tube(a, b)
@@ -33,8 +40,8 @@ func build(of: Node, place: Callable, a: float, b: float, half: float, name_: St
 	for s in range(200, int(b - a) - 100, 200): # how far it is to either end, on the wall
 		for e: float in [-1.0, 1.0]:
 			var at: Vector3 = place.call(a + s, e * (half - 0.12), 2.3)
-			_words(_facing(at, place.call(a + s, 0.0, 2.3)), "<  %d m      %d m  >" % ([s, b - a - s] if e < 0.0 else [b - a - s, s]), Vector2(4.4, 0.8), Color(0.92, 0.95, 0.90), Color(0.02, 0.22, 0.11), 150.0)
-	var long := "LENGTH  %d m" % (roundi((b - a) / 10.0) * 10)
+			_words(_facing(at, place.call(a + s, 0.0, 2.3)), "<  %d m      %d m  >" % ([s, b - a + beyond - s] if e < 0.0 else [b - a + beyond - s, s]), Vector2(4.4, 0.8), Color(0.92, 0.95, 0.90), Color(0.02, 0.22, 0.11), 150.0)
+	var long := "LENGTH  %d m" % (roundi((b - a + beyond) / 10.0) * 10)
 	if ends[0]:
 		_portal(_facing(place.call(a, 0.0, 0.0), place.call(a - 5.0, 0.0, 0.0)), name_, long, turf)
 	if ends[1]:
@@ -60,9 +67,11 @@ func _strip(st: SurfaceTool, s: float, e: float, p: Vector2, q: Vector2, out: Ve
 	st.set_color(c)
 	st.set_normal(l.normalized())
 	for i: int in ([0, 1, 2, 0, 2, 3] if (v[2] - v[0]).cross(v[1] - v[0]).dot(l) > 0.0 else [0, 2, 1, 0, 3, 2]):
+		st.set_uv(Vector2((s if i < 2 else e) - _from, 0))
 		st.add_vertex(v[i])
 
 func _tube(a: float, b: float) -> void:
+	_from = a
 	var tube := _st()
 	var lit := _st()
 	var pools: Array[Transform3D] = []
@@ -194,7 +203,7 @@ func _portal(t: Transform3D, name_: String, long: String, turf: Material) -> voi
 	var back := 20.0
 	var up := func(x: float) -> Vector3:
 		var p := t * Vector3(x, 0, -back)
-		p.y = main.valley.ground(p)
+		p.y = ground.call(p)
 		return p
 	for x: float in [-20.0, 0.0]:
 		var v: Array[Vector3] = [t * Vector3(x, HIGH, -0.5), t * Vector3(x + 20.0, HIGH, -0.5), up.call(x + 20.0), up.call(x)]
@@ -223,14 +232,14 @@ func _portal(t: Transform3D, name_: String, long: String, turf: Material) -> voi
 	for k in 26:
 		var o := 1.0 if k % 2 else -1.0
 		var p := t * Vector3(o * _rng.randf_range(wide + 3.0, wide + 22.0), 0, _rng.randf_range(-14.0, 20.0))
-		p.y = main.valley.ground(p)
+		p.y = ground.call(p)
 		var size := _rng.randf_range(0.5, 2.2)
 		rocks.append(Transform3D(Basis.from_euler(Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf() * TAU, 0)).scaled(Vector3.ONE * size), p))
 		p = t * Vector3(_rng.randf_range(-19.0, 19.0), HIGH + 0.2, 0) if k % 3 else t * Vector3(o * _rng.randf_range(wide + 2.0, wide + 16.0), 0, _rng.randf_range(-8.0, 16.0))
 		if k % 3:
 			p = p.lerp(up.call((t.affine_inverse() * p).x), _rng.randf_range(0.12, 0.8))
 		else:
-			p.y = main.valley.ground(p)
+			p.y = ground.call(p)
 		bushes.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.9, 1.9)), p))
 	_many(_stone(8, Color(0.33, 0.31, 0.28), Color(0.15, 0.21, 0.06)), rocks, 600.0)
 	_many(_greens().bush, bushes, 420.0, [], false)

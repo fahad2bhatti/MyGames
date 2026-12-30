@@ -62,11 +62,12 @@ func _gold(title: String) -> Array: # what the SETTINGS page shows as chosen
 func _settings(menu: Node) -> Node:
 	var Settings: GDScript = menu.SettingsMenu.Settings
 	var Gfx: GDScript = menu.Gfx
+	_check(not menu.settings_menu.rows.has("FRAME RATE"), "a 60 Hz screen has no FRAME RATE row")
 	menu._settings_btn.pressed.emit()
 	await _frames(3)
 	var page: Node = menu.settings_menu
 	_check(menu.page == "settings" and page.page.is_visible_in_tree() and root.gui_get_focus_owner() == page.rows["STEERING"][1][false], "SETTINGS opens its page, steering focused")
-	for title: String in ["STEERING", "SENSITIVITY", "ENGINE VOLUME", "EFFECTS VOLUME", "SHOW FPS"]:
+	for title: String in ["STEERING", "SENSITIVITY", "ENGINE VOLUME", "EFFECTS VOLUME", "SHOW FPS", "TRAFFIC"]:
 		var row: Array = page.rows[title]
 		var right := true
 		for v: Variant in row[1].keys() + [row[1].keys()[1]]: # ends on the second choice
@@ -137,10 +138,16 @@ func _run() -> void:
 			if not screen.encloses(c.get_global_rect()):
 				out += 1
 		_check(out == 0, "menu fits %s" % size)
-	for i in main.Car.CARS.size():
+	for i in main.Car.garage():
 		main.Car.set_pick(i)
 		menu._refresh()
 		_check(menu._names[0].text == main.Car.CARS[i].name and menu._stats.all(func(l): return l[1].value > 0.0 and l[1].value <= 100.0), "%s: %s, grip %s" % [menu._names[0].text, menu._stats[0][0].text, menu._stats[3][0].text])
+	var seen := {}
+	var next: Button = menu._menu.find_children("*", "Button", true, false).filter(func(b): return b.text == "▶")[0]
+	for i in main.Car.garage().size():
+		next.pressed.emit()
+		seen[main.Car.pick()] = true
+	_check(seen.size() == main.Car.garage().size(), "the arrows on the menu go through every car and bike")
 	menu._garage_btn.pressed.emit()
 	await _frames(3)
 	_check(menu.page == "garage" and root.gui_get_focus_owner() == menu._garage_next, "GARAGE opens the garage")
@@ -155,10 +162,10 @@ func _run() -> void:
 	sorted.sort()
 	var every: Array = order.duplicate()
 	every.sort()
-	_check(every == range(main.Car.CARS.size()) and by_kind == sorted and by_kind.all(func(k): return k[0] >= 0), "garage order: every car once, by style and then speed")
-	main.Car.set_pick(7) # WRC RALLY, the slowest of the SPORT cars: STREET COUPE comes next
+	_check(every == range(main.Car.CARS.size()).filter(func(i): return main.Car.CARS[i]) and every.size() == 21 and by_kind == sorted and by_kind.all(func(k): return k[0] >= 0), "garage order: every car once, by style and then speed")
+	main.Car.set_pick(6) # MUSCLE GT, the slowest of the SPORT cars: SHIKRA F6 comes next
 	menu._garage_next.pressed.emit()
-	_check(menu._names[1].text == "STREET COUPE" and menu._car_holder.get_child_count() == 2, "garage picker shows %s" % menu._names[1].text)
+	_check(menu._names[1].text == "SHIKRA F6" and menu._car_holder.get_child_count() == 2, "garage picker shows %s" % menu._names[1].text)
 	for tab in menu._tabs:
 		menu._tabs[tab].pressed.emit()
 		await _frames(3)
@@ -169,12 +176,26 @@ func _run() -> void:
 		_check(off == 0 and menu._options.get_child_count() == menu.Tuning.PARTS[tab].size(), "garage %s fits the screen" % tab)
 	main.Car.set_pick(6)
 	menu._tabs.engine.pressed.emit()
+	var looks: int = menu._car_holder.find_children("*", "MeshInstance3D", true, false).size()
 	menu._options.get_child(2).pressed.emit()
 	await _frames(2)
-	_check(menu.Tuning.of(6).engine == 2 and menu._car_holder.find_child("Engine_2", true, false) != null, "STAGE 2 is saved and seen on the car")
-	menu._options.get_child(0).pressed.emit()
+	_check(menu._tune().engine == 2 and menu.Tuning.of(6).engine == 0 and not menu._save.disabled, "STAGE 2 is on trial, SAVE keeps it")
+	menu._save.pressed.emit()
 	await _frames(2)
-	_check(menu.Tuning.of(6).engine == 0 and menu._car_holder.find_child("Engine_*", true, false) == null, "STOCK takes it off again")
+	_check(menu.Tuning.of(6).engine == 2 and menu._save.disabled, "SAVE keeps STAGE 2")
+	_check(menu._car_holder.find_children("*", "MeshInstance3D", true, false).size() == looks, "an engine upgrade adds nothing to the car")
+	menu._tabs.spoiler.pressed.emit()
+	menu._options.get_child(2).pressed.emit()
+	await _frames(2)
+	_check(menu._car_holder.find_child("Spoiler_2", true, false) != null, "a wing on trial is seen on the car")
+	menu._garage_next.pressed.emit()
+	main.Car.set_pick(6)
+	menu._refresh()
+	_check(menu._tune() == menu.Tuning.of(6) and menu.Tuning.of(6).spoiler == 0 and menu.Tuning.of(6).engine == 2, "what was not saved is gone with the next car")
+	menu._tabs.engine.pressed.emit()
+	menu._options.get_child(0).pressed.emit()
+	menu._save.pressed.emit()
+	_check(menu.Tuning.of(6) == menu.Tuning.unpack(0), "STOCK is saved again")
 	menu._back()
 	_check(menu.page == "menu", "back in the garage returns to the menu")
 	main.Car.set_pick(0)
@@ -195,12 +216,19 @@ func _run() -> void:
 	_check(paused and main._pause_ui.visible and not main._hud.visible, "back while driving pauses")
 	var cars: Button
 	for b: Button in main._pause_ui.find_children("*", "Button", true, false):
-		if b.text == "TRAFFIC: ON":
+		if b.text == "TRAFFIC: MEDIUM":
 			cars = b
-	cars.pressed.emit()
-	_check(cars.text == "TRAFFIC: OFF" and not main.has_node("ValleyTraffic") and not main.city.has_node("Traffic") and not main.Gfx.traffic(), "TRAFFIC: OFF clears the roads at once and is kept")
-	cars.pressed.emit()
-	_check(cars.text == "TRAFFIC: ON" and main.has_node("ValleyTraffic") and main.city.has_node("Traffic") and main.Gfx.traffic(), "TRAFFIC: ON brings them back")
+	var there := []
+	for i in 4: # MEDIUM is what one starts with
+		cars.pressed.emit()
+		var off: bool = main.Gfx.traffic() == 0
+		there.append([cars.text, 0 if off else main.get_node("ValleyTraffic").vehicles.size(), 0 if off else main.city.get_node("Traffic").vehicles.size()])
+		_check(main.has_node("ValleyTraffic") != off and main.city.has_node("Traffic") != off, "%s works at once" % cars.text)
+	_check(there == [["TRAFFIC: HIGH", 10, 48], ["TRAFFIC: OFF", 0, 0], ["TRAFFIC: LOW", 3, 12], ["TRAFFIC: MEDIUM", 5, 24]], "HIGH, OFF, LOW, MEDIUM: vehicles on the valley road and in the city %s" % [there])
+	for old: Array in [[true, "MEDIUM"], [false, "OFF"]]: # saved by a version that knew ON and OFF
+		main.Gfx._write("traffic", old[0])
+		_check(main.Gfx.traffic_name() == old[1], "%s of an older version is %s" % old)
+	main.Gfx.set_traffic(2)
 	menu._back()
 	_check(not paused and main._hud.visible, "back again resumes")
 	menu.open("menu")
@@ -220,6 +248,17 @@ func _run() -> void:
 	menu.open("menu")
 	menu._net_btn.pressed.emit()
 	_check(menu.page == "mp" and root.gui_get_focus_owner() == menu.net_menu.host_btn, "MULTIPLAYER opens its page")
+	var finder = menu.net_menu._finder
+	finder.found = {"TEST": ["127.0.0.1", 1, ["TEST", 1, "HOST", 1, true]]}
+	menu.net_menu._fill_list()
+	var first_button = menu.net_menu.list.get_child(-1)
+	finder.found["TEST"][1] = 2
+	menu.net_menu._fill_list()
+	_check(first_button == menu.net_menu.list.get_child(-1), "heartbeat keeps the room button")
+	finder.found["TEST"][0] = "127.0.0.2"
+	menu.net_menu._fill_list()
+	var new_button = menu.net_menu.list.get_child(-1)
+	_check(new_button.pressed.get_connections().any(func(c): return c.callable.get_bound_arguments() == ["127.0.0.2"]), "join follows the latest host address")
 	menu.net_menu.host_btn.pressed.emit()
 	var room = menu.Room.current
 	for s in range(2, 9):
@@ -238,6 +277,29 @@ func _run() -> void:
 		await _frames(2)
 		maps.append(menu.net_menu._map.text)
 	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: FALCON PEAK", "MAP: HIGHWAY", "MAP: CIRCUIT", "MAP: FALCON PASS", "MAP: CHEENAR PASS", "MAP: SHEESHA PASS", "MAP: BARFANI TOP", "MAP: DESERT", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
+	var sky := func(times: int) -> Array:
+		var read := [menu.net_menu._sky.text]
+		for i in times:
+			menu.net_menu._sky_btns[1].pressed.emit()
+			await _frames(2)
+			read.append(menu.net_menu._sky.text)
+		return read
+	var skies: Array = await sky.call(4)
+	_check(skies == ["SKY: DAY", "SKY: NIGHT", "SKY: RAIN", "SKY: FOG", "SKY: DAY"], "...and the sky of a race, without a clock: %s" % str(skies))
+	menu.net_menu._kinds[true].pressed.emit()
+	await _frames(2)
+	_check(not menu.net_menu._laps.visible and room.roaming(), "FREE ROAM has no laps")
+	maps = [menu.net_menu._map.text]
+	for i in 14:
+		menu.net_menu._map_btns[1].pressed.emit()
+		await _frames(2)
+		maps.append(menu.net_menu._map.text)
+	_check(maps[0] == "MAP: LARKHAVEN" and maps[3] == "MAP: ISLAMABAD" and maps[12] == "MAP: HUNZA" and maps[14] == maps[0], "it can begin in fourteen places %s" % str(maps))
+	skies = await sky.call(5)
+	_check(skies == ["SKY: 24 HOURS", "SKY: DAY", "SKY: NIGHT", "SKY: RAIN", "SKY: FOG", "SKY: 24 HOURS"], "...under a day that goes round, or another sky: %s" % str(skies))
+	menu.net_menu._kinds[false].pressed.emit()
+	await _frames(2)
+	_check(room.track == 0 and room.sky == "DAY", "back to a race: the clock is gone")
 	var laps := [menu.net_menu._laps.text]
 	for i in 4:
 		menu.net_menu._laps.pressed.emit()
@@ -253,7 +315,7 @@ func _run() -> void:
 	menu.net_menu.show_page("room") # as when a guest comes in
 	menu.net_menu._map_btns[0].pressed.emit()
 	await _frames(2)
-	_check(room.track == 0 and not menu.net_menu._map_btns[0].visible and menu.net_menu._laps.visible and menu.net_menu._laps.disabled, "a guest only sees it")
+	_check(room.track == 0 and not menu.net_menu._map_btns[0].visible and not menu.net_menu._sky_btns[0].visible and not menu.net_menu._kinds[true].visible and menu.net_menu._laps.visible and menu.net_menu._laps.disabled, "a guest only sees it")
 	room.hosting = true
 	menu._back()
 	_check(menu.page == "mp" and menu.Room.current == null, "back in the room leaves it")
@@ -278,6 +340,22 @@ func _run() -> void:
 	_check(main.north != null and main.city == null and main.story == null and main.roam and absf(main._radial_off(main.car.global_position)) < 6.0, "NORTHERN ROAD loads the mountains and drives")
 	menu.open("free")
 	_check(root.gui_get_focus_owner() == menu._north_btn, "back at the choice, NORTHERN ROAD is the one in use")
+	menu._isb_btn.pressed.emit()
+	_check(menu.page == "pak" and root.gui_get_focus_owner() == menu._pak_btns.islamabad, "ISLAMABAD TO HUNZA asks where on that road")
+	menu._pak_btns.babusar.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.map_name == "babusar" and main.own.title() == "BABUSAR TOP" and main.roam and not main.own.lost(main.car.global_position), "BABUSAR TOP loads and drives")
+	menu.open("pak")
+	_check(root.gui_get_focus_owner() == menu._pak_btns.babusar, "back at the choice, BABUSAR TOP is the one in use")
+	menu._pak_btns.islamabad.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.map_name == "islamabad" and main.city == null and main.story == null and main.roam and not main.own.lost(main.car.global_position), "ISLAMABAD loads its streets and drives")
+	menu.open("free")
+	_check(root.gui_get_focus_owner() == menu._isb_btn, "back at the choice, ISLAMABAD is the one in use")
 	menu.open("menu")
 	menu._story_btn.pressed.emit()
 	await _frames(8)

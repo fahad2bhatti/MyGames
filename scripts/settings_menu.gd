@@ -20,12 +20,20 @@ func setup(menu: CanvasLayer) -> void:
 	page = s[0]
 	var col: BoxContainer = menu._stack(true, 12)
 	s[1].add_child(col)
-	menu.net_menu._head(col, "◀ BACK", "SETTINGS")
+	var head: Array = menu.net_menu._head(col, "◀ BACK", "SETTINGS")
+	if Gfx.top_rate() > 60: # up here: a fourth row does not fit
+		_row(head[0], "FRAME RATE", {"NORMAL": false, "%d FPS" % Gfx.top_rate(): true}, Gfx.fast, func(on: bool):
+			Gfx.set_fast(on)
+			Gfx.apply(menu.main)
+			Gfx.ask_rate())
 	var sides: BoxContainer = menu._stack(false, 28)
 	sides.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(sides)
 	var left := _side(sides)
-	_row(left, "STEERING", {"BUTTONS": false, "TILT": true}, Settings.tilt, Settings.set_tilt)
+	var first: BoxContainer = menu._stack(false, 14)
+	left.add_child(first)
+	_row(_side(first), "STEERING", {"BUTTONS": false, "TILT": true}, Settings.tilt, Settings.set_tilt)
+	_row(_side(first), "SHOW FPS", {"ON": true, "OFF": false}, Settings.show_fps, Settings.set_show_fps)
 	left.add_child(menu._label("Tilt: hold the phone like a steering wheel and turn it", 13, menu.SUB))
 	left.add_child(menu._gap())
 	_row(left, "SENSITIVITY", {"50%": 0.5, "75%": 0.75, "100%": 1.0, "125%": 1.25, "150%": 1.5}, Settings.sensitivity, Settings.set_sensitivity)
@@ -39,7 +47,7 @@ func setup(menu: CanvasLayer) -> void:
 	right.add_child(menu._gap())
 	_row(right, "EFFECTS VOLUME", PERCENT, Settings.effects_volume, Settings.set_effects_volume) # heard in the button's own click
 	right.add_child(menu._gap())
-	_row(right, "SHOW FPS", {"ON": true, "OFF": false}, Settings.show_fps, Settings.set_show_fps)
+	_row(right, "TRAFFIC", Gfx.TRAFFIC, Gfx.traffic, menu.main.set_traffic)
 
 func show_page(p: String) -> void:
 	page.visible = p == "settings"

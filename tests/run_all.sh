@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 GODOT="${GODOT:-godot}"
 command -v "$GODOT" >/dev/null || { echo "Godot not found. Use: GODOT=/path/to/godot bash tests/run_all.sh"; exit 2; }
-CARS="${CARS:-0 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20}" # 1 and 2 are repaints of car 0
+CARS="${CARS:-0 6 9 10 11 12 13 14 15 16 17 18 19 20 21}" # 1 and 2 are repaints of car 0; 3 4 5 7 8 are gone
 XDG_DATA_HOME="$(mktemp -d)"; export XDG_DATA_HOME
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 UD="$XDG_DATA_HOME/godot/app_userdata/$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)"
@@ -12,6 +12,7 @@ mkdir -p "$UD"
 fails=0
 run() { # label, then godot arguments
 	local label="$1" out; shift
+	rm -f "$UD/weather.cfg" # each test starts in clear weather at 10 in the morning, not where the last one stopped the clock
 	out="$(timeout 300 "$GODOT" --headless --fixed-fps 60 --path . "$@" 2>&1)"
 	if grep -q '^PASS' <<<"$out" && ! grep -qE 'SCRIPT ERROR|^FAIL' <<<"$out"; then
 		echo "PASS  $label"
@@ -36,6 +37,10 @@ rm -f "$UD/settings.cfg"
 run "other players' car" --script res://tests/ghost_test.gd
 run "cars that hit each other" --script res://tests/bump_test.gd
 out="$(GODOT="$GODOT" bash tests/net_test.sh)"; grep -q '^PASS' <<<"$out" && echo "PASS  multiplayer room" || { echo "FAIL  multiplayer room"; grep -E "FAIL|SCRIPT" <<<"$out"; fails=$((fails + 1)); }
+run "rules of a room" --script res://tests/room_test.gd
+out="$(GODOT="$GODOT" bash tests/roam_test.sh)"; grep -q '^PASS' <<<"$out" && echo "PASS  free roam together" || { echo "FAIL  free roam together"; grep -E "FAIL|SCRIPT" <<<"$out"; fails=$((fails + 1)); }
+for p in "0 4" "4 8" "8 11" "11 14" goto; do run "free roam from every place: $p" --script res://tests/roam_places_test.gd -- $p; done
+for p in open desert goto; do run "map of the world: $p" --script res://tests/map_test.gd -- $p; done
 run "the opening" --script res://tests/intro_test.gd
 for t in 0 1 2 3 4 5 6 7 8 9; do run "race map $t" --fixed-fps 60 --script res://tests/tracks_test.gd -- $t; done
 run "race map 0, two laps" --fixed-fps 60 --script res://tests/tracks_test.gd -- 0 2
@@ -44,18 +49,32 @@ run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd
 for p in ground walls lap tour; do run "city $p" --script res://tests/city_test.gd -- "$p"; done
-for c in "0 3 4" "5 6 7" "8 9 10" "11 12" "13 14" "15 16" "17 18" "19 20"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
+for c in "0 6" "9 10" "11 12" "13 14" "15 16" "17 18" "19 20" "21"; do run "highway flat out, cars $c" --script res://tests/highway_test.gd -- $c; done
 printf '[car]\n\ni=20\n' > "$UD/car.cfg"; printf '[cars]\n\n20=2306099\n' > "$UD/tuning.cfg" # a push has to work with every upgrade fitted too
 run "city traffic, upgraded car" --script res://tests/city_traffic_test.gd
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # highway_test leaves its last car fully upgraded
 run "city traffic" --script res://tests/city_traffic_test.gd
+for p in rules caught gate escape crowd fast many screens; do run "police $p" --script res://tests/police_test.gd -- "$p"; done
 for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
 for p in land walls lost weather town streets folk things "body 11" "body 12" lap "lap 7" "lap 11" "lap 12"; do run "desert $p" --script res://tests/desert_test.gd -- $p; done
 for p in south "0 up" "0 down" "1 up" "1 down" "2 up" "2 down" dry far stops life; do run "north $p" --fixed-fps 60 --script res://tests/north_test.gd -- $p; done
-printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway and northern road tests leave a tuned STREET COUPE behind
-for p in north desert home; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
+for p in land walls lost map up down exit; do run "islamabad $p" --script res://tests/islamabad_test.gd -- $p; done
+for p in motorway hasan attock murree nathia abbott naran babusar hunza passu; do run "northern places: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- road $p; done
+for p in "motorway 1" "hasan -1" "attock 1" "murree -1" "nathia 1" "abbott -1" "naran 1" "babusar -1" "hunza 1" "passu -1"; do run "northern places, end to end: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- drive $p; done
+for p in "motorway -1" "motorway 1" "attock 1" "nathia 1" "babusar 1" "hunza 1"; do run "northern places, through the tunnel: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- cross $p; done
+run "motorway: the toll plaza" --fixed-fps 60 --script res://tests/pak_test.gd -- toll motorway
+for p in motorway hasan attock; do run "motorway: exit and back, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- exit $p; done
+for p in hasan attock; do run "motorway: service areas, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- rest $p; done
+run "northern places: the one behind is freed" --fixed-fps 60 --script res://tests/pak_test.gd -- free murree 1
+printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway and northern road tests leave a tuned car behind
+for p in north desert home ahead; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
+run "inside of the car" --script res://tests/cockpit_test.gd
+run "cabins of all the cars" --script res://tests/cockpit_test.gd -- cars
+run "bikes" --script res://tests/bikes_test.gd
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
+run "lights and indicators" --script res://tests/lamps_test.gd
+for p in islamabad motorway "motorway toll" hasan attock murree nathia abbott naran babusar hunza passu "islamabad cross" "motorway cross" "attock cross" "murree cross" "hunza cross"; do run "traffic to the north: $p" --script res://tests/way_traffic_test.gd -- $p; done
 run "guardrails" --script res://tests/barrier_test.gd
 run "ground under road" --script res://tests/ground_test.gd
 run "road clear of grass" --script res://tests/road_clear.gd

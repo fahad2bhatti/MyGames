@@ -7,6 +7,7 @@ extends SceneTree
 const Room := preload("res://scripts/room.gd")
 const Car := preload("res://scripts/car.gd")
 const TRACKS := [0, 9, 3]
+const SKIES := ["NIGHT", "FOG", "RAIN"]
 var ok := true
 var role := ""
 var pilot := false
@@ -75,6 +76,7 @@ func _to_race(n: int) -> void:
 		_check((g.find_child("Spoiler_3", true, false) != null) == far and g.tune.paint == (5 if far else 0), "race %d: %s drives here with its own parts" % [n, Room.current.players[slot].name])
 	_check(Room.current.track == TRACKS[n - 1] and current_scene.race.line[0].distance_to(current_scene.car.global_position) < 60.0, "race %d is on %s" % [n, Room.Tracks.NAMES[Room.current.track]])
 
+	_check(current_scene.weather.mode == SKIES[n - 1] and current_scene.hour == (0.5 if n == 1 else 10.0), "race %d: the sky of the host, %s, and the hour stands still" % [n, current_scene.weather.mode])
 	_check(Room.current.laps == 2 and current_scene.race.gates.size() == [14, 14, 7][n - 1] and current_scene.map_name == Room.Tracks.map_of(Room.current.track), "race %d: %d laps chosen, %d gates, on the %s map" % [n, Room.current.laps, current_scene.race.gates.size(), current_scene.map_name])
 
 func _ready_up() -> void:
@@ -82,6 +84,7 @@ func _ready_up() -> void:
 	if role == "host":
 		Room.current.set_track(TRACKS[Room.current.round_n]) # another map every race
 		Room.current.set_laps(2) # HIGHWAY has none
+		Room.current.set_sky(SKIES[Room.current.round_n])
 		await _wait("everyone ready", Room.current.can_start)
 		current_scene.menu.net_menu._process(0.0)
 		current_scene.menu.net_menu.start_btn.pressed.emit()
@@ -90,7 +93,7 @@ func _ready_up() -> void:
 
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
-	Car.set_pick({host = 0, far = 6, near = 8}[role])
+	Car.set_pick({host = 0, far = 6, near = 15}[role])
 	if role == "far":
 		Car.Tuning.fit(6, "spoiler", 3)
 		Car.Tuning.fit(6, "paint", 5)
@@ -111,7 +114,7 @@ func _run() -> void:
 	await _wait("three in the room", func(): return Room.current and Room.current.players.size() == 3)
 	await _wait("the room page", func(): return current_scene.menu.page == "room")
 	var cars: Array = Room.current.players.values().map(func(p): return [p.name, p.car])
-	_check(["HOST", 0] in cars and ["FAR", 6] in cars and ["NEAR", 8] in cars, "names and cars: %s" % str(cars))
+	_check(["HOST", 0] in cars and ["FAR", 6] in cars and ["NEAR", 15] in cars, "names and cars: %s" % str(cars))
 
 	await _ready_up()
 	await _to_race(1)

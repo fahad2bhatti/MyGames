@@ -56,12 +56,7 @@ func _run() -> void:
 const F1 := [2.2, 290.0]
 const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); within 10 %
 	"RED ARROW": F1, "BLUE BOLT": F1, "SOLAR": F1,
-	"STREET COUPE": [4.0, 220.0],
-	"JDM DRIFT": [3.6, 230.0],
 	"MUSCLE GT": [3.2, 250.0],
-	"WRC RALLY": [3.4, 210.0],
-	"SAPPHIRE": [2.8, 270.0],
-	"RETRO GT": [3.6, 245.0],
 	"SHAHEEN V12": [2.6, 400.0],
 	"SULTAN W16": [2.4, 298.0],
 	"SEHRA 4X4": [4.6, 176.0],
@@ -74,6 +69,7 @@ const TARGETS := { # car -> 0-100 s, top km/h (docs/GAME_PLAN.md step 1.3); with
 	"TOOFAN": [2.9, 300.0],
 	"NAFEES GT": [2.7, 320.0],
 	"BAAZ R": [2.4, 345.0],
+	"SHIKRA F6": [2.6, 330.0],
 }
 
 # Measured on a flat asphalt pad high above the map, so hills and bends don't matter.
@@ -97,29 +93,27 @@ func _target_test() -> void:
 	await _frames(90)
 	car.throttle_override = 1.0
 	var t100 := -1.0
-	for f in 40 * 60:
+	var t200 := -1.0
+	for f in 60 * 60:
 		main._off_t = 0.0 # far from the road on purpose
 		main._cp_t = 60.0
 		await physics_frame
 		if t100 < 0.0 and car.linear_velocity.length() * 3.6 >= 100.0:
 			t100 = (f + 1) / 60.0
+		if t200 < 0.0 and car.linear_velocity.length() * 3.6 >= 200.0:
+			t200 = (f + 1) / 60.0
 	var top := car.linear_velocity.length() * 3.6
 	car.throttle_override = 0.0
 	if car.spec.drift > 0.0:
 		await _drift_test()
 	await _brake_test()
+	await _reverse_test()
 	road.queue_free()
 	car.guard = guard
 	var want: Array = TARGETS[car.spec.name]
 	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
-	if car.spec.name == "WRC RALLY":
-		var other := 0.0 # best cornering grip on gravel among the other cars
-		for i in car.CARS.size():
-			var o: Dictionary = car.spec_of(i)
-			if o.name != car.spec.name:
-				other = maxf(other, o.grip_front * o.gravel_grip)
-		var mine: float = car.spec.grip_front * car.spec.gravel_grip
-		_check("best car on gravel", mine > other * 1.2, "grip %.2f, next best %.2f" % [mine, other])
+	if t200 > 0.0: # with the full pull all the way up it was 2.2 to 2.9 times
+		_check("the pull fades with speed: 0-200 takes over 3.2 times 0-100", t200 > 3.2 * t100, "%.2f s" % t200)
 	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
 
 # From exactly 100 km/h on the flat pad: on the maps' straights the car has slowed down before the test brakes, or runs downhill.
@@ -142,6 +136,28 @@ func _brake_test() -> void:
 	car.brake_override = 0.0
 	var dist := car.global_position.z - z0
 	_check("braking 100-0 km/h", dist > 25.0 and dist < 45.0, "%.1f m in %.2f s" % [dist, f / 60.0])
+
+func _reverse_test() -> void:
+	car.global_position.z += 20.0
+	car.linear_velocity = Vector3(0, 0, 10)
+	car.throttle_override = -1.0
+	var stopped_drive := true
+	var saw_brake := false
+	var reversed := false
+	for i in 360:
+		main._off_t = 0.0
+		main._cp_t = 60.0
+		await physics_frame
+		if car.brake > 0.0:
+			saw_brake = true
+		if car.engine_force < 0.0 and (car.brake > 0.0 or car.gear != -1 or not car._rev_on):
+			stopped_drive = false
+		if car.linear_velocity.z < -0.5:
+			reversed = car.gear == -1 and car.engine_force < 0.0
+			break
+	car.throttle_override = 0.0
+	_check("REV brakes before applying reverse power", saw_brake and stopped_drive and reversed,
+		"braked=%s synchronized=%s reversed=%s" % [saw_brake, stopped_drive, reversed])
 
 # A drift car must slide while the button is held, hold that angle instead of spinning, and straighten on release.
 func _drift_test() -> void:
@@ -213,6 +229,7 @@ func _straight_line_tests() -> void:
 	_check("0-200 km/h", t200 < 0.0 or t200 < 12.0, "%.2f s" % t200 if t200 > 0.0 else "straight too short")
 	_check("no sudden speed loss while accelerating", max_drop < 3.0, "worst drop in one tick %.2f km/h" % max_drop)
 	# braking on the road: straight, no spin (_brake_test() measures the distance)
+	await _reset((s + 20) % main._trk.size(), 0.0) # straight from beside the road at speed the car lands metres off its line: stand still first, not at s, or the kick guard refuses the 100 km/h
 	await _reset(s, 100.0 / 3.6)
 	car.brake_override = 1.0
 	var p0 := car.global_position

@@ -94,13 +94,14 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 | 18 | TOOFAN | GT | 300 | 2.9 s | BMW |
 | 19 | NAFEES GT | GT | 320 | 2.7 s | Aston |
 | 20 | BAAZ R | HYPERCAR | 345 | 2.4 s | Pagani |
+| 21 | SHIKRA F6 | SPORT | 330 | 2.6 s | Porsche 911 (2026-12-27) |
 | 9 | SHAHEEN V12 | HYPERCAR | 400 (pehle 282) | 2.6 s (nahi badla) | |
 
 **Files:** shakal `models/luxury_cars.py` -> `assets/<naam>.glb`; upgrade parts `models/parts.py -- <naam>` -> `assets/parts/`; physics `scripts/car.gd` (`CARS`, `STYLES`, `garage()`); awaaz `scripts/sound.gd` `ENGINES`; `Room.VERSION` 9 (multiplayer mein dono phones par nayi APK). Tasveerein: `build/cars/sheet_front.png`, `sheet_back.png` (dobara: `luxury_cars.py -- preview <folder>`).
 
 **Jaan kar aisa hai**
 - SHAHEEN stock 400; engine STAGE 3 ke sath 427. User se abhi nahi poocha gaya ke 400 hi had ho ya nahi.
-- Nayi gaariyon ki awaaz mojooda recordings se hai (revs badal kar), nayi recording nahi.
+- 2026-12-27 se har car ki awaaz asli engine ki nayi recording se hai (`tools/recordings/SOURCES.md`). SHAHEEN V10 par hai, FAULAD aur SHAHANSHAH ek V8 par, SARDAR aur NAWAB ek V8 par, TOOFAN ek six par: rpm aur zor alag. Phone par sunna baqi.
 - Garage ka km/h ab `menu.gd` mein drag ke formula se aata hai, 0.935 wale andaze se nahi.
 - SUVs ki `cab` hull alag hai aur `awd` (TOOFAN bhi `awd`).
 
@@ -112,6 +113,8 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein sirf purane commit `3d4f82c` se numbers ke muqable wali list baqi hai.
 
 ## Phone par
+- [ ] **FREE ROAM** (branch `free-roam`, APK `my-game/build/junoon_roam.apk`; dono phones par yahi APK). Pixel par akele dekha, 2026-12-27: room, START, naqsha, nishan, shehar mein khari gaari 45 FPS, error nahi. Do phones par baqi: dost baad mein JOIN; naam aur faasla; do unglion ka zoom; dost ka nishan; GO TO (pass bhi, desert mein bhi); takkar; dost ka nikalna aur wapas aana; ek ghante ki drive
+- [ ] FREE ROAM kamzor phone par: teeno ilaqe bane hon to RAM aur FPS; dost ke aane par jhatka (us ki car ka model tab load hota hai)
 - [ ] police: pakre jana (jurmana SCORE se zyada ho to kya hota hai), officer ka card, bach nikalna, highway camera aur photo, siren
 - [ ] Redmi, GRAPHICS LOW: gaari ke neeche ka naya saaya (dhalan, chhalang, raat), darakhton ka 3D se card banna, chattan ki lakeerein
 - [ ] do phones: takkar ab kaisi lagti hai (user ne abhi raaye nahi di)
@@ -120,6 +123,7 @@ Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein si
 - [ ] darakht raat ko aur GRAPHICS LOW mein
 - [ ] race track (story chapter 5 aur 6) ke darakht
 - [ ] van ko aahista dhakka (TRAFFIC ON, gas dabaye rakho): chhoot jati hai
+- [ ] SHIKRA F6: peela rang dhoop mein, chalane ki feel, andar ka view aur paanch dial
 - [ ] 8 nayi gaariyan: garage mein aur chala kar (2026-12-27 ko sirf SHAHEEN chali, wo in 8 mein nahi)
 - [ ] FPS, TRAFFIC OFF: valley ka jangal, shehar, SHEESHA, barf wala pahar, SEHRABAD
 
@@ -130,4 +134,3 @@ Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein si
 - [ ] chhoti ghaas aur patthar door par (140-180 m) achanak aate hain
 - [ ] Antigravity ne dhund aur roshni har map par badli (`gfx.gd`, `main.gd`, `weather.gd`): user ki raaye baqi
 - [ ] GPU crash (DEVICE_LOST): wajah nahi mili. 2026-12-26 ko 22 minute ki drive mein nahi aaya; ye theek hone ka saboot nahi
-- [ ] STREET COUPE STAGE 3 valley ke pul ke paas (sample 456-472) rail se lag kar phansti ya ulatti hai

@@ -11,22 +11,23 @@ const Base := preload("res://scripts/traffic.gd")
 const Plan := preload("res://scripts/city_plan.gd")
 const Kit := preload("res://scripts/city_kit.gd")
 const Signals := preload("res://scripts/city_signals.gd")
-const Cars := preload("res://scripts/city_cars.gd")
+const Police := preload("res://scripts/police.gd")
 const TOWN := { # as KINDS; speed: share of what the street allows; pull: m/s^2; big: keeps to the wide streets
-	car = {size = Vector3(1.7, 1.45, 4.1), mass = 1050.0, speed = [0.9, 1.1], pull = 2.6, big = false, lamps = [Vector3(0.55, 0.55, 2.08), Vector3(0.65, 0.72, -2.08)],
-		paint = [Color(0.86, 0.86, 0.84), Color(0.42, 0.07, 0.08), Color(0.10, 0.17, 0.33), Color(0.72, 0.66, 0.52), Color(0.15, 0.25, 0.19)]},
-	sedan = {size = Vector3(1.76, 1.44, 4.55), mass = 1300.0, speed = [0.95, 1.15], pull = 2.8, big = false, lamps = [Vector3(0.56, 0.56, 2.32), Vector3(0.60, 0.75, -2.32)],
-		paint = [Color(0.55, 0.57, 0.60), Color(0.09, 0.10, 0.11), Color(0.86, 0.86, 0.84), Color(0.25, 0.28, 0.33)]},
+	car = {size = KINDS.car.size, mass = KINDS.car.mass, speed = [0.9, 1.1], pull = 2.6, big = false, lamps = KINDS.car.lamps, paint = KINDS.car.paint},
+	sedan = {size = KINDS.sedan.size, mass = KINDS.sedan.mass, speed = [0.95, 1.15], pull = 2.8, big = false, lamps = KINDS.sedan.lamps, paint = KINDS.sedan.paint},
+	fastback = {size = KINDS.fastback.size, mass = KINDS.fastback.mass, speed = [0.95, 1.15], pull = 3.0, big = false, lamps = KINDS.fastback.lamps, paint = KINDS.fastback.paint},
+	saloon = {size = KINDS.saloon.size, mass = KINDS.saloon.mass, speed = [0.9, 1.1], pull = 2.7, big = false, lamps = KINDS.saloon.lamps, paint = KINDS.saloon.paint},
+	hybrid = {size = KINDS.hybrid.size, mass = KINDS.hybrid.mass, speed = [0.9, 1.05], pull = 2.7, big = false, lamps = KINDS.hybrid.lamps, paint = KINDS.hybrid.paint},
+	pickup = {size = KINDS.pickup.size, mass = KINDS.pickup.mass, speed = [0.95, 1.15], pull = 2.6, big = false, lamps = KINDS.pickup.lamps, paint = KINDS.pickup.paint},
+	van = {size = KINDS.van.size, mass = KINDS.van.mass, speed = [0.8, 1.0], pull = 2.0, big = false, lamps = KINDS.van.lamps, paint = KINDS.van.paint},
+	loader = {size = KINDS.loader.size, mass = KINDS.loader.mass, speed = [0.6, 0.75], pull = 1.5, big = false, lamps = KINDS.loader.lamps, paint = KINDS.loader.paint},
 	rickshaw = {size = Vector3(1.3, 1.75, 2.7), mass = 420.0, speed = [0.65, 0.8], pull = 1.7, big = false, lamps = [Vector3(0.0, 0.80, 1.28), Vector3(0.52, 0.72, -1.39)],
 		paint = [Color(0.10, 0.42, 0.18), Color(0.12, 0.33, 0.60)]},
-	van = {size = Vector3(1.55, 1.9, 3.5), mass = 1150.0, speed = [0.8, 1.0], pull = 2.0, big = false, lamps = [Vector3(0.51, 0.64, 1.79), Vector3(0.66, 0.72, -1.79)],
-		paint = [Color(0.86, 0.85, 0.80), Color(0.42, 0.55, 0.62), Color(0.62, 0.60, 0.55)]},
 	bus = {size = Vector3(2.4, 3.0, 9.0), mass = 9000.0, speed = [0.7, 0.85], pull = 1.2, big = true, lamps = [Vector3(0.86, 0.72, 4.56), Vector3(1.02, 0.92, -4.56)],
 		paint = [Color(0.12, 0.22, 0.42), Color(0.10, 0.35, 0.24)]},
-	truck = {size = Vector3(2.3, 2.8, 6.6), mass = 5000.0, speed = [0.65, 0.8], pull = 1.2, big = true, lamps = [Vector3(0.80, 0.90, 3.34), Vector3(0.92, 0.72, -3.34)],
-		paint = [Color(0.10, 0.26, 0.45), Color(0.45, 0.13, 0.10), Color(0.62, 0.52, 0.30)]},
+	truck = {size = KINDS.truck.size, mass = KINDS.truck.mass, speed = [0.65, 0.8], pull = 1.2, big = true, lamps = KINDS.truck.lamps, paint = KINDS.truck.paint},
 }
-const MIX := ["car", "rickshaw", "sedan", "van", "car", "bus", "rickshaw", "sedan", "truck", "car", "van", "sedan"]
+const MIX := ["car", "rickshaw", "sedan", "van", "fastback", "bus", "loader", "saloon", "truck", "car", "pickup", "hybrid", "van", "rickshaw", "sedan"]
 const MANY := 48
 const MANY_LOW := 28
 const NEAR := 85.0      # m: nothing appears closer than this to the player...
@@ -37,10 +38,12 @@ const LIMIT := {"S": 13.5, "A": 16.5, "K": 14.5, "F": 13.0, "L": 7.0, "deck": 17
 const BRAKE := 4.5      # m/s^2 a driver plans with
 const PANIC := 9.0      # ...and what the tyres give if need be
 const ROOM := 1.8       # m left to the one in front when standing...
+const SIGN := 75         # ticks: so long he blinks before he changes lanes
 const HEADWAY := 0.6    # ...and s of driving on top of it
 const HARD := 6.0       # m/s: whoever was knocked harder than this does not drive on
 const TWIST := 0.35     # as in city_props.gd: share of the turning kick that gets past the player's tyres
-const PLAIN := 75.0     # m: farther away a vehicle is only a few boxes...
+const PLAIN := 75.0     # m: farther away a vehicle is only a simple model...
+const PLAIN_LOW := 40.0 # ...on a weak phone from here on
 const LOOK := 230.0     # ...and a parked one is not there at all
 const BACK := 170.0     # m: a parked car that was hit stands in its place again when the player is this far away
 const RING := 18.0      # radius of the way round the chowk
@@ -55,6 +58,7 @@ class Lane:
 	var off := 0.0                    # m from the middle of its street
 	var kind := ""                    # of the street; "" = across a crossing
 	var deck := false
+	var narrow := false               # nothing for lorries and buses
 	var turn := AHEAD
 	var at := Vector2i(-1, -1)        # crossing at its end
 	var lit := false                  # ...has lights
@@ -78,11 +82,12 @@ class Lane:
 		run.append(length)
 
 	func point(s: float, side := 0.0) -> Vector2: # `side` m to the right of it
-		var i := 1
-		while i < pts.size() - 1 and run[i] < s:
-			i += 1
+		var i := clampi(run.bsearch(s), 1, pts.size() - 1)
 		var d := (pts[i] - pts[i - 1]) / (run[i] - run[i - 1])
 		return pts[i - 1] + d * (s - run[i - 1]) + Vector2(-d.y, d.x) * side
+
+	func aside(p: Vector2, s: float) -> float: # m that p lies to the right of its place s
+		return (point(s + 0.1) - point(s)).normalized().cross(p - point(s))
 
 	func away(p: Vector2) -> float: # m from p to the middle of it
 		return p.distance_to(point(find(p)))
@@ -110,6 +115,10 @@ class Driver extends Vehicle:
 	var way: Lane         # the way across it has booked
 	var waits := false    # ...but only as far as the middle
 	var old: Lane         # the lane it is just leaving for the next one: its tail is still there
+	var asks: Lane        # the one beside it that it wants to drive over into: it signals...
+	var since := 0        # ...from this tick on...
+	var asked := -99      # ...to this one
+	var restless := 0     # tick from which on it would like to change lanes just so: see way_traffic.gd
 	var s := 0.0          # m along the lane
 	var want := 0.0       # m/s
 	var held := 0.0       # s it has been standing
@@ -117,6 +126,9 @@ class Driver extends Vehicle:
 	var red := 0.0        # s the brake lights stay on
 	var broken := false
 	var lost := false     # drives on after a knock, but is not quite where the others expect it
+	var brake := BRAKE    # the police drive harder than the others...
+	var headway := HEADWAY
+	var sight := 45.0     # ...and look further ahead, m
 	# driving over into its lane: `side` m to the right of it and pointing `lean` to the right when it began, `gone` of `over` m done
 	var side := 0.0
 	var lean := 0.0
@@ -156,7 +168,12 @@ var _close: Array[Driver] = []  # those of them the player could run into
 var _knocked: Array[Driver] = [] # ...and has run into
 var _fleet := {}                # kind -> Fleet
 var _night: Array[Node3D] = []
-var _paint: ShaderMaterial
+var _plain := PLAIN if Kit.Gfx.high() else PLAIN_LOW
+var _paints: Array[ShaderMaterial] = [] # one for each kind
+var police: Police
+var _far := FAR
+var _patience := 0.7           # whoever is held up below this share of his speed looks for a way past
+var _pops := 220.0             # m: from here on one may appear in plain view
 
 func _ready() -> void:
 	_main = get_parent()._main
@@ -172,22 +189,31 @@ func prepare() -> void:
 	_signals = get_parent()._props.signals
 	_make_lanes()
 	var count := {}
-	for i in MANY if Kit.Gfx.high() else MANY_LOW:
+	for i in ceili((MANY if Kit.Gfx.high() else MANY_LOW) * _share):
 		vehicles.append(_hire(MIX[i % MIX.size()], count))
 	for e: Array in get_parent()._props.parked:
 		var v := _hire(e[2], count)
 		v.home = Transform3D(Basis(Vector3(e[1].y, 0, -e[1].x), Vector3.UP, Kit.up(e[1])), Kit.up(e[0], e[3]))
 		_parked.append(v)
 		_go_home(v)
-	_paint = Cars.material()
-	get_parent().light.shine_on(_paint)
+	_equip(count, get_parent().light)
+	_sleep(true)
+	police = Police.new()
+	police.name = "Police"
+	police.prepare(self)
+	add_child(police)
+
+func _equip(count: Dictionary, light: Object = null) -> void: # light: of the street lamps
 	for kind: String in count:
+		var paint := Cars.material(kind)
+		if light:
+			light.shine_on(paint)
+		_paints.append(paint)
 		var f := Fleet.new()
-		f.full = _drawn(Cars.model(kind), count[kind], _paint)
-		f.plain = _drawn(Cars.simple(kind, TOWN[kind].size, TOWN[kind].lamps), count[kind], _paint)
+		f.full = _drawn(Cars.model(kind), count[kind], paint)
+		f.plain = _drawn(Cars.simple(kind, TOWN[kind].size, TOWN[kind].lamps), count[kind], paint)
 		f.glow = _drawn(_beam(_glow(TOWN[kind].lamps), TOWN[kind].size.z * 0.5), count[kind], null)
 		_fleet[kind] = f
-	_sleep(true)
 
 func _exit_tree() -> void: # lanes hold each other: they would never be freed
 	for l in lanes:
@@ -239,7 +265,8 @@ func _drawn(mesh: Mesh, count: int, paint: Material) -> MultiMesh:
 func set_headlights(on: bool) -> void: # called by weather.gd
 	for n in _night:
 		n.visible = on
-	_paint.set_shader_parameter("night", 1.0 if on else 0.0)
+	for m in _paints:
+		m.set_shader_parameter("night", 1.0 if on else 0.0)
 
 func _process(_delta: float) -> void:
 	if not _here:
@@ -251,10 +278,12 @@ func _process(_delta: float) -> void:
 		f.lit = 0
 	for some: Array in [vehicles, _knocked]:
 		for v: Driver in some:
+			if v.lane == null and not v.hit:
+				continue
 			var f: Fleet = _fleet[v.kind]
 			var at := v.body.get_global_transform_interpolated()
 			at.origin -= global_position
-			f.show(v, at, (1.0 if v.red > 0.0 else 0.0) + _blinks(v), v.body.position.distance_squared_to(p) > PLAIN * PLAIN)
+			f.show(v, at, (1.0 if v.red > 0.0 else 0.0) + _blinks(v), v.body.position.distance_squared_to(p) > _plain * _plain)
 			if night:
 				f.glow.set_instance_transform(f.lit, at)
 				f.lit += 1
@@ -268,6 +297,8 @@ func _blinks(v: Driver) -> float: # see the shader in city_cars.gd
 		return 0.0
 	if v.over > 0.0:
 		return 2.0 if v.side > 0.0 else 4.0
+	if v.asks and _tick - v.asked < 20:
+		return 2.0 if v.asks.aside(v.lane.point(v.s), v.s) > 0.0 else 4.0
 	var turn := v.lane.turn if v.lane.kind == "" else (v.then.turn if v.lane.length - v.s < 45.0 else AHEAD)
 	return [2.0, 0.0, 4.0][turn]
 
@@ -281,6 +312,7 @@ func _make_lanes() -> void:
 		l.add(to)
 		l.off = off
 		l.kind = "F" if kind == "deck" else kind
+		l.narrow = kind == "L"
 		l.deck = kind == "deck"
 		l.fast = LIMIT[kind]
 		l.at = b
@@ -429,7 +461,7 @@ func _round(into: Dictionary, out: Dictionary) -> void:
 # ---------------- Driving ----------------
 func _physics_process(delta: float) -> void:
 	var p := _flat(_car.global_position - global_position)
-	var here := Rect2(Plan.COLS[0], Plan.ROWS[0], Plan.COLS[-1] - Plan.COLS[0], Plan.ROWS[-1] - Plan.ROWS[0]).grow(FAR).has_point(p)
+	var here := _covers(p)
 	if here != _here:
 		_sleep(not here)
 	if not here:
@@ -452,6 +484,10 @@ func _physics_process(delta: float) -> void:
 		if v.hit or v.lost:
 			_loose.append(v)
 	_loose.append_array(_knocked)
+	if police:
+		for c in police.cops: # they do not keep to the lanes either
+			if c.out:
+				_loose.append(c.unit)
 	_touching = _car.get_colliding_bodies()
 	for v in _close:
 		if not v.hit and (_run_into(v, delta) or _shoved(v, delta)):
@@ -474,6 +510,9 @@ func _physics_process(delta: float) -> void:
 			if turn:
 				v.want = _want(v)
 			_drive(v, delta)
+
+func _covers(p: Vector2) -> bool: # is the player where this traffic is?
+	return Rect2(Plan.COLS[0], Plan.ROWS[0], Plan.COLS[-1] - Plan.COLS[0], Plan.ROWS[-1] - Plan.ROWS[0]).grow(FAR).has_point(p)
 
 func _drive(v: Driver, delta: float) -> void:
 	if v.want == 0.0 and v.speed == 0.0:
@@ -525,15 +564,14 @@ func _want(v: Driver) -> float:
 		if w != l and w != v.then:
 			for o in w.cars:
 				gap = o.s + left if w in l.next else o.s - v.s
-				if gap > 0.0 and o.s - o.half < (4.0 if o.speed > 4.0 else w.apart):
+				if gap > 0.0 and o.s - o.half < (w.apart + 2.0 if o.spec.big else (4.0 if o.speed > 4.0 else w.apart)): # the tail of a long one swings wide
 					want = minf(want, _follow(v, gap - o.half - v.half, o.speed))
 	for b: RigidBody3D in [_car] + _loose.map(func(o: Driver) -> RigidBody3D: return o.body):
 		if b != v.body:
 			want = minf(want, _dodge(v, b, left))
-	if want < wish * 0.7 and v.over == 0.0 and v.way == null and v.s > 8.0 and left > 25.0 + _swing(v) and (lead == null or gap - lead.half - v.half > 5.0):
+	if want < wish * _patience and v.over == 0.0 and v.way == null and v.s > 8.0 and left > 25.0 + _swing(v) and (lead == null or gap - lead.half - v.half > 5.0):
 		for o in l.beside:
-			if _free(o, v.s, v):
-				_onto(v, o, v.s, l.off - o.off, 0.0)
+			if _free(o, v.s, v) and _over_to(v, o):
 				return v.speed
 	want = minf(want, sqrt(pow(v.then.fast * v.cruise, 2.0) + 6.0 * left)) # slow down for the bend
 	if l.kind != "":
@@ -561,7 +599,7 @@ func _want(v: Driver) -> float:
 
 # Speed that keeps the distance to somebody `gap` m ahead who does `speed`.
 func _follow(v: Driver, gap: float, speed: float, room := ROOM) -> float:
-	return sqrt(maxf(speed * speed + 2.0 * BRAKE * (gap - room - HEADWAY * v.speed), 0.0))
+	return sqrt(maxf(speed * speed + 2.0 * v.brake * (gap - room - v.headway * v.speed), 0.0))
 
 # The next one in lane l after s.
 func _behind(l: Lane, s: float, me: Driver) -> Driver:
@@ -574,7 +612,7 @@ func _behind(l: Lane, s: float, me: Driver) -> Driver:
 # The player or a wreck: whatever stands in the way ahead, in lane or not.
 func _dodge(v: Driver, b: RigidBody3D, left: float) -> float:
 	var d := b.global_position - v.body.global_position
-	if d.length_squared() > 2000.0 or absf(d.y) > 3.0:
+	if d.length_squared() > v.sight * v.sight or absf(d.y) > 3.0:
 		return INF
 	var z := v.body.global_basis.z
 	var ahead := d.dot(z)
@@ -657,7 +695,7 @@ func _choose(v: Driver) -> void:
 		var k := 1.0 if w.next[0].kind != "" else 1.6 # on the ring: out here, or on
 		if v.lane.kind != "":
 			k = 5.0 if w.turn == AHEAD else 2.0
-			if v.spec.big and (w.next[0].kind == "L" or (w.turn == RIGHT and "S" in [w.next[0].kind, v.lane.kind])): # too tight
+			if v.spec.big and (w.next[0].narrow or (w.turn == RIGHT and "S" in [w.next[0].kind, v.lane.kind])): # too tight
 				k = 0.001
 		weights.append(k)
 	v.then = v.lane.next[_rng.rand_weighted(weights)]
@@ -668,10 +706,11 @@ func _free(l: Lane, s: float, v: Driver) -> bool:
 		var closing := v.speed - o.speed if o.s > s else o.speed - v.speed
 		if absf(o.s - s) < o.half + v.half + 3.0 + maxf(closing, 0.0) * 2.5:
 			return false
-	var z := l.heading()
+	var at := l.point(s)
+	var z := (l.point(s + 0.1) - at).normalized()
 	for b: RigidBody3D in [_car] + _loose.map(func(o: Driver) -> RigidBody3D: return o.body):
-		var q := _flat(b.global_position - global_position) - l.pts[0]
-		var d := q.dot(z) - s
+		var q := _flat(b.global_position - global_position) - at
+		var d := q.dot(z)
 		var speed := _flat(b.linear_velocity).dot(z)
 		var closing := v.speed - speed if d > 0.0 else speed - v.speed
 		if b != v.body and absf(q.cross(z)) < v.wide * 0.5 + 1.4 and absf(b.global_position.y - v.body.global_position.y) < 3.0 and absf(d) < _half_of(b).y + v.half + 4.0 + maxf(closing, 0.0) * 2.5:
@@ -689,6 +728,20 @@ func _onto(v: Driver, l: Lane, s: float, side: float, lean: float) -> void:
 	v.gone = 0.0
 	v.over = _swing(v)
 	_choose(v)
+
+# Nobody pulls out without a sign: he blinks, and goes if the lane is still free after that.
+func _over_to(v: Driver, o: Lane) -> bool:
+	if v.asks != o or _tick - v.asked > 20:
+		if v.asks != o and _tick - v.asked < 20: # he has made up his mind for the other side
+			return false
+		v.asks = o
+		v.since = _tick
+	v.asked = _tick
+	if _tick - v.since < SIGN:
+		return false
+	v.asks = null
+	_onto(v, o, v.s, o.aside(v.lane.point(v.s), v.s), 0.0)
+	return true
 
 func _swing(v: Driver) -> float: # m it takes to drive over into the next lane
 	return maxf(18.0 if v.spec.big else 11.0, v.speed * 2.4)
@@ -709,6 +762,9 @@ func _spot(v: Driver, ahead: float) -> Vector3:
 	elif s < 0.0 and v.was:
 		l = v.was
 		s += l.length
+	return _at(l, s, side)
+
+func _at(l: Lane, s: float, side := 0.0) -> Vector3: # that place on the road
 	var q := l.point(s, side)
 	return Vector3(q.x, Plan.deck(q.x) if l.deck else 0.0, q.y)
 
@@ -726,10 +782,13 @@ func _recycle(v: Driver, p: Vector2) -> void: # one a tick is looked at for bein
 	var at := _flat(v.body.position)
 	var d := at.distance_to(p)
 	var back := (at - p).dot(_flat(_car.global_basis.z)) < 0.0
-	if (v.lane == null and not v.hit) or d > FAR or v.body.position.y < -3.0 or \
+	if (v.lane == null and not v.hit) or d > _far or _sunk(v) or \
 			(d > 60.0 and (v.held > (12.0 if v.hit else 45.0) or (back and d > 120.0)) and _hidden(at)):
 		_leave(v)
 		_enter(v, p, NEAR, true)
+
+func _sunk(v: Driver) -> bool:
+	return v.body.position.y < -3.0
 
 func _leave(v: Driver) -> void:
 	if v.lane:
@@ -766,7 +825,7 @@ func _enter(v: Driver, p: Vector2, near: float, looking: bool) -> void:
 	var go := _flat(_car.global_basis.z).normalized()
 	for tries in 60:
 		# most of them on the street the player looks along and those that cross it
-		var at := p + (go.rotated(_rng.randf_range(-0.2, 0.2)) if _rng.randf() < 0.65 else Vector2.from_angle(_rng.randf() * TAU)) * _rng.randf_range(near, FAR - 10.0)
+		var at := p + (go.rotated(_rng.randf_range(-0.2, 0.2)) if _rng.randf() < 0.65 else Vector2.from_angle(_rng.randf() * TAU)) * _rng.randf_range(near, _far - 10.0)
 		var some: Array = _near.get(Vector2i((at / GRID).floor()), [])
 		if some.is_empty():
 			continue
@@ -775,7 +834,7 @@ func _enter(v: Driver, p: Vector2, near: float, looking: bool) -> void:
 		var q := l.point(s)
 		var d := q.distance_to(p)
 		v.speed = l.fast * v.cruise * 0.7
-		if d < near or d > FAR - 5.0 or s < v.half or (v.spec.big and l.kind == "L") or not _free(l, s, v) or (looking and d < 220.0 and not _hidden(q)):
+		if d < near or d > _far - 5.0 or s < v.half or (v.spec.big and l.narrow) or not _free(l, s, v) or (looking and d < _pops and not _hidden(q)):
 			continue
 		v.want = v.speed
 		_onto(v, l, s, 0.0, 0.0)
@@ -797,7 +856,7 @@ func _hidden(q: Vector2) -> bool: # behind houses, seen from the camera
 func _sleep(yes: bool) -> void:
 	_here = not yes
 	_prev_p = Vector3.INF
-	visible = not yes
+	visible = not yes or (police and police.out) # a chase goes on outside
 	for v: Driver in vehicles + _parked:
 		_leave(v)
 		v.body.process_mode = Node.PROCESS_MODE_DISABLED if yes else Node.PROCESS_MODE_INHERIT # no physics either
@@ -820,7 +879,7 @@ func _look_round(p: Vector2) -> void: # which of them can be hit and seen from h
 		if d < 40.0 * 40.0:
 			_close.append(v)
 		if d < LOOK * LOOK:
-			(_fleet[v.kind] as Fleet).show(v, v.body.transform, 0.0, d > PLAIN * PLAIN)
+			(_fleet[v.kind] as Fleet).show(v, v.body.transform, 0.0, d > _plain * _plain)
 	for f: Fleet in _fleet.values():
 		f.still = f.n
 	_knocked = _knocked.filter(func(v: Driver) -> bool: return v.hit)
@@ -849,6 +908,8 @@ func _struck(v: Driver, b: RigidBody3D, half: Vector2, delta: float) -> bool:
 	var closing := -speed.dot(blow)
 	if closing < 2.0:
 		return false # a touch: the physics engine sorts it out
+	if b == _car and police:
+		police.crashed(v.body.global_position, closing)
 	var n := Vector3(blow.x, 0, blow.y)
 	var x := v.body.global_basis.x
 	var at := x * clampf(d.dot(x), -v.wide * 0.5, v.wide * 0.5) + z * clampf(d.dot(z), -v.half, v.half) # where they meet, from the middle of v
@@ -917,9 +978,11 @@ func _lie(v: Driver, delta: float) -> void:
 	var s := 0.0
 	var least := 3.0
 	for l in lanes: # also those across a crossing: standing there it would block everybody
-		if absf(v.body.position.y - (Plan.deck(q.x) if l.deck else 0.0)) > 1.0 or q.distance_to(l.pts[0]) > l.length + 3.0:
+		if q.distance_to(l.pts[0]) > l.length + 3.0:
 			continue
 		var at := l.find(q)
+		if absf(v.body.position.y - _at(l, at).y) > 1.0:
+			continue
 		var side := q.distance_to(l.point(at))
 		if side < least and at > 0.0 and at < l.length and z.dot(l.point(at + 0.1) - l.point(at)) > 0.075:
 			least = side

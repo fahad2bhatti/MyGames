@@ -10,6 +10,7 @@ const NEAR := 420.0    # m: closer than this the land is drawn in full detail
 const COARSE := 4      # cells between the points of a square far away
 const GROUP := 3       # squares on each side that are drawn as one, coarse as before, from FAR on: they were most of the picture's draw calls
 const FAR := 710.0     # m from the middle of such a group: here its outer squares are NEAR or more away
+const HAZY := 2400.0   # ...and from here on with half as many points each way: from the northern roads one sees 9 km of it
 const SKIRT := 14.0    # m the edge of a square hangs down, to hide the gaps between fine and coarse ones
 
 const LAND := """
@@ -176,19 +177,26 @@ func draw(parent: Node3D, m: ShaderMaterial, spans: PackedFloat32Array, hole := 
 	var all := PackedByteArray()
 	all.resize(whole.size() * GROUP * GROUP)
 	var big := _square(COARSE, all, GROUP)
+	var hazy := _square(COARSE * 2, all, GROUP)
 	for g: Vector2i in groups:
-		var mi := MeshInstance3D.new()
-		mi.name = "LandFar%d_%d" % [g.x, g.y]
-		mi.mesh = big if groups[g][0] == all else _square(COARSE, groups[g][0], GROUP)
-		mi.material_override = m
-		var corner: Vector2 = corner_of.call(g * GROUP)
-		mi.position = Vector3(corner.x, 0, corner.y)
-		var wide := Vector2((tiles - g * GROUP).min(Vector2i.ONE * GROUP)) * side
-		mi.custom_aabb = AABB(Vector3(0, groups[g][1] - SKIRT, 0), Vector3(wide.x, groups[g][2] - groups[g][1] + SKIRT, wide.y))
-		mi.visibility_range_begin = FAR
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(mi)
-		Gfx.rest()
+		var clear: bool = groups[g][0] == all
+		for far: bool in [false, true]:
+			if far and not clear: # the hole of a tunnel needs the finer squares
+				continue
+			var mi := MeshInstance3D.new()
+			mi.name = "LandFar%d_%d" % [g.x, g.y]
+			mi.mesh = hazy if far else big if clear else _square(COARSE, groups[g][0], GROUP)
+			mi.material_override = m
+			var corner: Vector2 = corner_of.call(g * GROUP)
+			mi.position = Vector3(corner.x, 0, corner.y)
+			var wide := Vector2((tiles - g * GROUP).min(Vector2i.ONE * GROUP)) * side
+			mi.custom_aabb = AABB(Vector3(0, groups[g][1] - SKIRT, 0), Vector3(wide.x, groups[g][2] - groups[g][1] + SKIRT, wide.y))
+			mi.visibility_range_begin = HAZY if far else FAR
+			if clear and not far:
+				mi.visibility_range_end = HAZY
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(mi)
+			Gfx.rest()
 
 # Flat, `tiles` times TILE cells wide, a point every `step` cells, with skirts. open: what hole() says of every COARSE x COARSE
 # cells.

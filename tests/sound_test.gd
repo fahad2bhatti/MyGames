@@ -14,7 +14,7 @@ func _run(main: Node) -> void:
 	var sfx: Node = main.sfx
 	var bad := 0
 	var seen := {}
-	for i in main.car.CARS.size():
+	for i in main.car.garage():
 		var nm: String = main.car.spec_of(i).name
 		sfx.spec = sfx.ENGINES.get(nm, sfx.V10)
 		if sfx.spec.has("bands"):
@@ -35,7 +35,7 @@ func _run(main: Node) -> void:
 		bad += 1
 		print("  FAIL ", seen.size(), " different engines, expected 19")
 	sfx.spec = sfx.ENGINES.get(main.car.spec.name, sfx.V10)
-	for i in main.car.CARS.size(): # reading one frame too far killed the game on the phone
+	for i in main.car.garage(): # reading one frame too far killed the game on the phone
 		var other: Node = sfx.get_script().new()
 		main.car.spec = main.car.spec_of(i)
 		root.add_child(other)

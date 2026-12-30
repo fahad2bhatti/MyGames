@@ -1,28 +1,17 @@
-extends Node3D
+extends "res://scripts/net_drive.gd"
 # One multiplayer race on a route of net_tracks.gd, driven by main.gd: the grid, the other cars, countdown, position and results.
 
-const Room := preload("res://scripts/room.gd")
-const Look := preload("res://scripts/look.gd")
-const Ghost := preload("res://scripts/ghost_car.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 const AHEAD := 20         # points: a phone that stands still for 2 s at full speed misses no gate
 const FAR := 80.0         # m from the line that count as lost
-const NEAR := 230.0       # m: another car this close is drawn without delay. Losing the delay takes 2 s: at 60 m a fast car was there before, and sat 2 m inside the other
 const LOST := 6.0         # s until the car is put back on the route: lost, stuck, on its roof
 const STUCK := 4.0
 const ROOF := 2.0
 const GREEN := Color(0.25, 0.9, 0.4)
-const COLORS := [Color("ff5a4d"), Color("4da3ff"), Color("ffd23d"), Color("6be36b"), Color("ff8ad8"), Color("ff9c3d"), Color("b48aff"), Color("ffffff")]
 
-var ghosts := {}         # slot -> Ghost
 var line: PackedVector3Array # last row of the grid to the finish
 var gates: Array[int] = []   # points of the line; the last one is the finish
 var _track: Dictionary
-var _main: Node
-var _room: Node
-var _t := 0.0            # ms of driving, the clock of the states we send
-var _now := 0.0          # ms: the real clock as smooth as the physics steps, for crashes
-var _ticks := 0
 var _big: Label
 var _ui := CanvasLayer.new()
 var _done := 0           # my time
@@ -33,13 +22,11 @@ var _roof_t := 0.0
 var _shown := false
 var _route := PackedVector2Array() # start to finish, on the map
 var _mid := Vector2.ZERO           # world point in the middle of the map
-var _crash_at := 0.0
 var _stripes: StandardMaterial3D
 var _scale := 1.0                  # map pixels per m
 
 func setup(m: Node) -> void:
-	_main = m
-	_room = Room.current
+	_begin(m)
 	var grid: Array = _room.players.keys().filter(func(s): return _room.players[s].racing)
 	grid.sort()
 	var at := grid.find(_room.me)
@@ -52,16 +39,7 @@ func setup(m: Node) -> void:
 	_main._move_gate()
 	for s in grid:
 		if s != _room.me:
-			var g := Ghost.new()
-			g.tune = Ghost.Tuning.unpack(_room.players[s].look)
-			g.spec = Ghost.Tuning.tuned(Ghost.spec_of(_room.players[s].car), g.tune)
-			g.visible = false # until its first state
-			add_child(g)
-			g.label(_room.players[s].name)
-			ghosts[s] = g
-	_room.state.connect(func(s: int, data: PackedByteArray):
-		if ghosts.has(s) and ghosts[s].push(data, Time.get_ticks_msec(), _room.me):
-			ghosts[s].visible = true)
+			_add(s).label(_room.players[s].name)
 	if _track.lap: # one arch for both
 		_arch(Tracks.START, "START / FINISH", GREEN, _track.start)
 	else:
@@ -77,39 +55,15 @@ func setup(m: Node) -> void:
 	for wall: Array in _track.get("closed", []):
 		_close(wall[0], wall[1], wall[2])
 	_main.car.frozen = true
-	_main.car.bump = _bump
 	_room.loaded()
 
 func _physics_process(delta: float) -> void:
-	_t += delta * 1000.0
-	_ticks += 1
-	var real := Time.get_ticks_usec() / 1000.0
-	_now += delta * 1000.0
-	_now = real if absf(_now - real) > 100.0 else lerpf(_now, real, 0.05)
-	for g: Ghost in ghosts.values():
-		g.live = g.global_position.distance_to(_main.car.global_position) < NEAR
-	if since_go() > 0 and not _done and not _main.free_cam:
+	if since_go() > 0 and not _done:
 		_mend(delta)
-	if _ticks % 3 == 0 and _room.phase == "race":
-		var to := 0 # one car's sum fits a state: in turn, those we hit in the last second
-		var hit := ghosts.keys().filter(func(s): return _now - ghosts[s].given_at < 1000.0)
-		if not hit.is_empty():
-			to = hit[_ticks / 3 % hit.size()]
-		_room.send_state(Ghost.pack(int(_t), _main.car, _main._cp_next - 1, to, ghosts[to].given if to else Vector3.ZERO))
+	super(delta)
 
-func _bump(state: PhysicsDirectBodyState3D) -> Array: # from car.gd
-	var dv := Vector3.ZERO
-	var yaw := 0.0
-	for g: Ghost in ghosts.values():
-		var h: Array = g.hit(state, _main.car, _now) if g.visible else []
-		if h.is_empty():
-			continue
-		dv += h[0]
-		yaw += h[1]
-		if h[2] > 1.0 and _now - _crash_at > 200.0: # cars that lean on each other do not bang in every step
-			_crash_at = _now
-			_main.car.rail_hit.emit(h[3], maxf(h[2], 3.1)) # sound and sparks
-	return [dv, yaw]
+func _passed() -> int:
+	return _main._cp_next - 1
 
 func _along(i: int) -> Vector3: # direction of the route at a point
 	return (line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]).normalized()
@@ -172,7 +126,7 @@ func since_go() -> int: # ms, negative during the countdown
 
 func tick() -> void: # from main._race_update
 	var ms := since_go()
-	_main.car.frozen = _main.free_cam or ms < 0
+	_main.car.frozen = ms < 0
 	for s in ghosts:
 		if not _room.players.has(s) or _room.players[s].gone:
 			ghosts[s].visible = false

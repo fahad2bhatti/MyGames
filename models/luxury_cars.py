@@ -1,5 +1,5 @@
-# Eight original road cars built from code, slowest to fastest: SARDAR V8, FAULAD 4X4, NAWAB S, BADSHAH V12, SHAHANSHAH GT,
-# TOOFAN, NAFEES GT and BAAZ R. No real maker's shape, name or badge.
+# Nine original road cars built from code: SARDAR V8, FAULAD 4X4, NAWAB S, BADSHAH V12, SHAHANSHAH GT, TOOFAN, NAFEES GT, BAAZ R
+# and the rear-engined SHIKRA F6. No real maker's shape, name or badge.
 #   blender -b --factory-startup -P models/luxury_cars.py [-- sardar|... ] [preview <folder>]
 # Writes assets/<name>.glb. Front = -Y, ground z = 0. Node and material names as in hypercars.py, whose tools it uses.
 # Glass, lamps and grilles are drawn as seen: (x, z) from the front or the back, (y, z) from the side.
@@ -15,7 +15,7 @@ import hypercars as H  # noqa: E402
 from hypercars import BACK, FRONT, PI, TOP, Skin, bar, box, cut, frame, lathe, lettering, loft, obj, plate, pocket, resample, shell, soften, spline  # noqa: E402
 
 NAMES = dict(paint="Body_Details", carbon="Carbon", trim="Trim", chrome="Chrome", lens="Headlight", drl="Headlight_DRL", tail="Taillight", amber="Indicator", metal="EngineMetal", titan="Exhaust",
-             second="SecondTone", wing="Body_Wing", wingc="RW_Carbon", window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen", plate="Plate", red="Badge", letters="Lettering")
+             second="SecondTone", wing="Body_Wing", wingc="RW_Carbon", window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen", plate="Plate", green="Plate_Band", red="Badge", letters="Lettering")
 
 
 def F(pts):  # points seen from the front
@@ -102,7 +102,8 @@ class Car:
         T = C["body"]
         col = [spline([r[0] for r in T], [r[k] for r in T]) for k in range(1, 12)]
         y0, y1 = self.ends = T[0][0], T[-1][0]
-        ys = sorted({round(y0 + (y1 - y0) * k / 52, 4) for k in range(53)} | {round(e + d * k, 4) for e, d in ((y0, 1), (y1, -1)) for k in (.012, .03, .07, .12, .2)})
+        fine = C.get("fine", 52)
+        ys = sorted({round(y0 + (y1 - y0) * k / fine, 4) for k in range(fine + 1)} | {round(e + d * k, 4) for e, d in ((y0, 1), (y1, -1)) for k in (.012, .03, .07, .12, .2)})
         R, ax, az = C.get("round", (.40, .09, .07))
         haunch, waist = C.get("haunch", (.038, .03))
         fy, ry = C["wheels"][0], C["wheels"][3]
@@ -154,6 +155,7 @@ class Car:
         self.WH = {"Wheel_FL": (-1, fy, fr, fw), "Wheel_FR": (1, fy, fr, fw), "Wheel_RL": (-1, ry, rr, rw), "Wheel_RR": (1, ry, rr, rw)}
         for s, y, r, w in self.WH.values():
             R = r + C.get("gap", .03)
+            track = self.track(y)
             for k in range(5):  # the well must not come out through the top of the fender
                 x = track - w - .08 + k * (w - .04) / 4
                 top = self.on((s * x, y, 3), TOP).z
@@ -168,9 +170,12 @@ class Car:
                 o_, i_ = pt(R + .032 + flare), pt(R + .003)
                 if o_ is None or i_ is None:
                     continue
-                out = Vector((s, 0, 0))
-                rings.append([o_ - out * .012, o_ + out * (.004 + flare), i_ + out * (.018 + flare), i_ + out * .012 - Vector((0, math.cos(a), math.sin(a))) * .008, i_ - out * .05])
+                out, up = Vector((s, 0, 0)), Vector((0, math.cos(a), math.sin(a)))
+                rings.append([o_ - out * .012, o_ + out * (.004 + flare), i_ + out * (.018 + flare), i_ + out * .012 - up * .008, i_ - out * .05 - up * .008])  # it ends before the wall of the well, not in it
             loft(det["trim" if flare else "paint"], rings)
+
+    def track(self, y):  # how far out the wheels stand; hips: those at the back further
+        return self.C["wheels"][6] + (self.C.get("hips", 0.0) if y > 0 else 0.0)
 
     def on(self, p, d, off=0.0):
         hit = self.whole.on(p, d, off)
@@ -268,6 +273,37 @@ class Car:
             self.whole.panel(det["window"], F(lo), F(hi), FRONT, .002, 12, 3)
         self.skin()
 
+    def round_lamp(self, x, z, r, deep=.10):
+        """A round lamp that looks out of the end of each fender: a painted collar, a bright ring, a glowing ring, a large projector between two small ones, a glass dome."""
+        det = self.det
+        for s in (-1, 1):
+            c = self.on((s * x, -3, z), FRONT)
+            ring = [(s * x + r * .8 * math.cos(a), z + r * .8 * math.sin(a)) for a in (2 * PI * k / 12 for k in range(12))]
+            n = sum(((self.on((u, -3, v), FRONT, .02) - self.on((u, -3, v), FRONT)).normalized() for u, v in ring), Vector()).normalized()
+            n = (n + Vector((0, -.12, 0))).normalized()  # a little more to the front than the fender itself
+            u = Vector((1, 0, 0)).cross(n).normalized()
+            w = n.cross(u).normalized()
+            rim = [c + (u * math.cos(a) + w * math.sin(a)) * r * 1.05 for a in (2 * PI * k / 24 for k in range(24))]
+            hits = [self.on(p, -n) for p in rim]
+            c = c + n * (max((h - p).dot(n) for h, p in zip(hits, rim)) + .004)
+            low = min((h - c).dot(n) for h in hits) - .02
+
+            def do(k):
+                bm = bmesh.new()
+                loft(bm, [[c + n * d + (u * math.cos(a) + w * math.sin(a)) * q for a in (2 * PI * (j + .1 * k) / 32 for j in range(32))] for d, q in ((.4 + .02 * k, r * (.98 - .004 * k)), (-deep - .003 * k, r * (.95 - .004 * k)))])
+                cut(self.body, bm, self.M["dark"])
+            careful(self.body, "%s: the round lamp" % self.name, do)
+            lathe(det["paint"], c, n, [(low, r * 1.17), (-.012, r * 1.125), (-.001, r * 1.08), (.001, r * 1.04), (-.004, r * 1.0), (-.03, r * .985)], 0, 40)
+            lathe(det["chrome"], c, n, [(-.03, r * .985), (-.004, r * .985), (-.002, r * .955), (-.012, r * .93), (-.05, r * .90)], 0, 40)
+            lathe(det["trim"], c, n, [(-.05, r * .90), (-.075, r * .60), (-.08, 0)], 0, 32)
+            lathe(det["drl"], c, n, [(-.045, r * .89), (-.028, r * .87), (-.026, r * .80), (-.045, r * .76)], 0, 40)
+            for dx, q, up in ((0, .36, 0), (-.56, .15, 0), (.56, .15, 0)):
+                at = c - n * .062 + w * dx * r + u * up
+                lathe(det["chrome"], at, n, [(-.01, r * q * .95), (.018, r * q * 1.16), (.024, r * q * 1.06), (.022, r * q * .92)], 0, 24)
+                lathe(det["lens"], at, n, [(.014, r * q * .92), (.030, r * q * .66), (.036, r * q * .3), (.037, 0)], 0, 24)
+            lathe(det["window"], c, n, [(-.004, r * .96), (r * .10, r * .86), (r * .17, r * .64), (r * .21, r * .36), (r * .225, 0)], 0, 32)
+        self.skin()
+
     def tail_lamp(self, low, high, mirror=True):
         """Dark backing, red lens with slats and a bright rim."""
         det = self.det
@@ -284,14 +320,24 @@ class Car:
                 self.sk.line(det["trim"], B(line), BACK, .007, .018, 10, thick=.002)
             self.sk.line(det["chrome"], B(outline + outline[:1]), BACK, .012, .012, 30, thick=.004)
 
+    def lip(self, w, y=.10):
+        """A low black spoiler along the edge of the boot, y before its end. It makes way for a spoiler from the garage."""
+        y = self.ends[1] - y
+        loft(self.det["wingc"], [[(x, y - .10 * (x / w) ** 2 + dy, self.on((x, y - .08, 3), TOP).z + dz) for dy, dz in ((-.10, -.006), (.04, .052), (.06, .040), (.02, -.02))] for x in (-w, -w * .54, 0, w * .54, w)])
+
+    def diffuser(self, low, high, w, *fins):
+        """The black end of the floor between the pipes, with upright fins."""
+        self.sk.panel(self.det["trim"], B([(-w, low), (0, low), (w, low)]), B([(-w * .94, high), (0, high), (w * .94, high)]), BACK, .006, 20, 4)
+        for x in [s * x for x in fins for s in (-1, 1)]:
+            y = self.sk.on((x, 3, (low + high) / 2), BACK).y
+            plate(self.det["carbon"], [(x, y - .22, low - .06), (x, y + .05, low - .01), (x, y + .045, high - .03), (x, y - .02, high)], (1, 0, 0), .013)
+
     def plates(self, front_z, rear_z, text):
         for d, z in ((FRONT, front_z), (BACK, rear_z)):
             f = -d[1]  # -1 on the nose, +1 on the tail
             hits = (self.sk.on((x, f * 3, z + h), d) for x in (-.17, 0, .17) for h in (-.05, 0, .05))
             y = max(f * p.y for p in hits if p) * f  # the plate sits on the furthest point behind it
-            box(self.det["trim"], (0, y + f * .008, z), (.37, .012, .105))
-            box(self.det["plate"], (0, y + f * .016, z), (.345, .010, .082))
-            lettering(self.det["trim"], text, .070, lambda a, b: (-a * f, y + f * .0225, z + b))
+            H.number(self.det, text, y, z, f)
 
     def badge(self, z, word, word_z, size=.06):
         det = self.det
@@ -322,16 +368,17 @@ class Car:
                 self.lines("trim", X(s, line), (-s, 0, 0), steps=46)
 
     def mirrors(self, y, z, key="paint"):
-        det = self.det
+        det, dark = self.det, bmesh.new()  # a part of its own: from inside the car the other dark trim is hidden, not the mirrors
         for s in (-1, 1):
             root = self.on((s * 2, y, z), (-s, 0, 0))
             tip = min(abs(root.x) + .28, 1.09)  # 2.2 m is all the width a car may have
             cz = z + .095
             shape = ((-.095, -.004), (-.062, .052), (.048, .070), (.064, -.046), (-.050, -.052))  # a pointed front, a flat back
-            loft(det[key], [[(s * x, y + dy * k, cz + dz * k) for dy, dz in shape] for x, k in ((tip - .215, .55), (tip - .17, .95), (tip - .05, 1.0), (tip, .70))])
+            loft(dark if key == "trim" else det[key], [[(s * x, y + dy * k, cz + dz * k) for dy, dz in shape] for x, k in ((tip - .215, .55), (tip - .17, .95), (tip - .05, 1.0), (tip, .70))])
             box(det["chrome"], (s * (tip - .10), y + .064, cz + .006), (.15, .004, .078))
             bar(det["amber"], (s * (tip - .17), y - .086, cz), (s * (tip - .03), y - .080, cz), .008, .014)
-            bar(det["trim"], root - Vector((s * .04, 0, .005)), (s * (tip - .18), y, cz - .035), .085, .032)
+            bar(dark, root - Vector((s * .04, 0, .005)), (s * (tip - .18), y, cz - .035), .085, .032)
+        obj("Mirror_Body", dark, self.M["trim"])
 
     def exhaust(self, x, z, r, sides=20, out=0.0):
         """A tip each side in an eight-cornered bright surround. out: past the body, for a bumper in front of it."""
@@ -364,7 +411,11 @@ class Car:
         hit = lambda p, d, off=0.0: self.sk.on(p, d, off)
         low, _ = C["screen"]
         yb = self.on((0, -3, low[0][1] + .02), FRONT).y  # the cowl: a dark tray at the foot of the windscreen
-        self.sk.line(det["trim"], U([(-.66, yb - .01), (-.3, yb - .075), (0, yb - .09), (.3, yb - .075), (.66, yb - .01)]), TOP, .085, .004, 40)
+        if C.get("cowl"):  # right along the edge of the glass
+            foot = [(x / 10 * C["cowl"], self.on((x / 10 * C["cowl"], -3, low[0][1] - .004), FRONT).y - .034) for x in range(-10, 11)]
+            self.sk.line(det["trim"], U(foot), TOP, .075, .004, 40)
+        else:
+            self.sk.line(det["trim"], U([(-.66, yb - .01), (-.3, yb - .075), (0, yb - .09), (.3, yb - .075), (.66, yb - .01)]), TOP, .085, .004, 40)
         if C.get("skirt", True):  # diffuser: a dark panel that rises to the tail, fins under it
             y1 = self.ends[1]
             rise = ((y1 - .55, floor + .01), (y1 - .28, floor + .06), (y1 - .07, floor + .15))
@@ -377,17 +428,19 @@ class Car:
                 pts = [hit((s * 2, a + (b - a) * k / 8, floor + .05), (-s, 0, 0)) for k in range(9)]
                 loft(det["carbon"], [[p + Vector((-s * .03, 0, -.045)), p + Vector((s * w, 0, -.040)), p + Vector((s * (w + .012), 0, -.012)), p + Vector((-s * .03, 0, .012))]
                                      for p, w in zip(pts, (.01, .035, .045, .045, .045, .045, .045, .035, .01))])
-            for d, z, xs in ((FRONT, floor + .17, (.30, .66)), (BACK, floor + .20, (.34, .68))):  # parking sensors
+            for d, z, xs in ((FRONT, C.get("sensors", (floor + .17,))[0], (.30, C.get("sensors", (0, .66))[1])), (BACK, floor + .20, (.34, .68))):  # parking sensors
                 for x in xs:
                     p = hit((s * x, d[1] * -3, z), d, .001)
                     if p:
                         lathe(det["trim"], p, -Vector(d), [(-.01, .022), (.004, .020), (.006, 0)], 0, 10)
-            p = hit((s * 2, fy + fr + .20, floor + .36), (-s, 0, 0), .004)  # side marker
-            bar(det["amber"], p, p + Vector((0, .10, .006)), .012, .022)
-            p = hit((s * .58, 3, floor + .13), BACK, .008)  # reflector
+            if C.get("marker", True):
+                p = hit((s * 2, fy + fr + .20, floor + .36), (-s, 0, 0), .004)  # side marker
+                bar(det["amber"], p, p + Vector((0, .10, .006)), .012, .022)
+            p = C.get("reflector", True) and hit((s * .58, 3, floor + .13), BACK, .008)
             if p:
                 bar(det["red"], p - Vector((.075, 0, 0)), p + Vector((.075, 0, 0)), .012, .024)
-        p, q = (hit((2, ry + .10, C["body"][-4][8] - .17), (-1, 0, 0), o) for o in (.0, .02))  # fuel cap, closed and flush
+        at = C.get("cap", (ry + .10, C["body"][-4][8] - .17))
+        p, q = (hit((2, *at), (-1, 0, 0), o) for o in (.0, .02))  # fuel cap, closed and flush
         n = (q - p).normalized()
         lathe(det["trim"], p, n, [(-.02, .080), (.003, .078), (.0035, .068), (.002, .0)], 0, 20)
         lathe(det["paint"], p, n, [(-.02, .066), (.006, .062), (.008, .0)], 0, 20)
@@ -406,7 +459,7 @@ class Car:
         cal = bmesh.new()
         fy, fr, fw, ry, rr, rw, track = C["wheels"]
         for key, (s, y, r, w) in self.WH.items():
-            hub, disc = H.wheel(key, s, y, r, w, track, C["rim"], self.M)
+            hub, disc = H.wheel(key, s, y, r, w, self.track(y), C["rim"], self.M)
             back = 0 if y < 0 else PI
             rings = []
             for k in range(9):
@@ -427,7 +480,7 @@ class Car:
 # ---------------- the cars, slowest first ----------------
 # body: y, then (x, z) of floor edge, lower side, widest line, shoulder, inner fender, z of the centre.  cabin: y, base, middle, roof edge (x, z), z of the centre.
 # wheels: front y, radius, width, rear y, radius, width, outer face.  room: front, back, floor, top of the cockpit.
-SARDAR = dict(paint=(.62, .60, .55), second=(.015, .016, .018), rim_color=(.42, .43, .46), caliper=(.05, .05, .055), rim="six", flare=.035, gap=.055, haunch=(.012, .018), round=(.30, .06, .05), skirt=False, fin=1.5,
+SARDAR = dict(paint=(.74, .74, .71), second=(.015, .016, .018), rim_color=(.018, .019, .022), caliper=(.05, .05, .055), rim="six", flare=.035, gap=.055, haunch=(.012, .018), round=(.30, .06, .05), skirt=False, fin=1.5,
               body=[(-2.35, .74, .42, .86, .48, .88, .86, .84, 1.00, .50, 1.04, 1.05), (-2.20, .86, .36, .96, .45, .98, .90, .92, 1.08, .58, 1.10, 1.12),
                     (-1.80, .90, .34, 1.00, .44, 1.02, .95, .95, 1.14, .62, 1.15, 1.18), (-1.00, .90, .34, .99, .44, 1.00, .98, .94, 1.19, .62, 1.19, 1.22),
                     (0.0, .90, .34, .98, .44, 1.00, .98, .95, 1.20, .64, 1.20, 1.21), (1.40, .90, .34, 1.01, .45, 1.03, .98, .95, 1.20, .64, 1.20, 1.21),
@@ -440,34 +493,49 @@ SARDAR = dict(paint=(.62, .60, .55), second=(.015, .016, .018), rim_color=(.42, 
 
 
 def sardar(c):
-    mouth = [(-.44, .62), (.44, .62), (.60, .82), (.52, 1.00), (-.52, 1.00), (-.60, .82)]
-    c.mouth(mouth, -2.16, "h", 4, thick=.030, rim=.024)
+    # one wide black honeycomb, a bright bar across it with the name, black louvres under slim lamps
+    mouth = [(-.48, .60), (.48, .60), (.58, .76), (.55, 1.03), (-.55, 1.03), (-.58, .76)]
+    c.mouth(mouth, -2.16, "mesh", 6, "trim", "trim", .014, .034)
     c.mouth([(-.62, .47), (.62, .47), (.54, .56), (-.54, .56)], -2.18, "v", 4, "trim", "trim")
+    nose = lambda x, z: c.on((x, -3, z), FRONT).y
+    across = [-.56 + .14 * k for k in range(9)]
     c.skin()
-    c.lamp([(.63, .86), (.84, .87)], [(.61, 1.01), (.85, 1.00)], [[(.65, .985), (.82, .978)], [(.65, .885), (.81, .89)]], [(.69, .935, .036), (.78, .937, .036)])
-    c.tail_lamp([(.74, .80), (.88, .80)], [(.72, 1.14), (.86, 1.13)])
-    c.tail_lamp([(.20, 1.06), (.70, 1.06)], [(.20, 1.10), (.70, 1.10)])
+    c.lamp([(.62, .91), (.86, .92)], [(.59, 1.02), (.87, 1.01)], [[(.61, .935), (.84, .945)], [(.84, .945), (.85, .99)]], [(x, .985, .019) for x in (.66, .72, .78)])
+    for a_, b_ in zip(across, across[1:]):
+        bar(c.det["chrome"], (a_, nose(a_, .90) - .012, .90), (b_, nose(b_, .90) - .012, .90), .02, .062)
+    y = nose(0, .90) - .03
+    box(c.det["trim"], (0, y, .90), (.46, .022, .092))
+    lettering(c.det["chrome"], "SARDAR", .068, lambda a, b: (a, y - .0125, .90 + b), fine=3, fat=.03)
+    for s in (-1, 1):
+        for k in range(5):  # louvres beside the grille
+            z = .56 + k * .062
+            bar(c.det["trim"], (s * .64, nose(s * .64, z) - .006, z), (s * .86, nose(s * .86, z) - .006, z + .012), .026, .030)
+    c.tail_lamp([(.48, .99), (.90, .99)], [(.45, 1.12), (.91, 1.13)])
     c.bumper(-1, .50, .18, "trim", 1.92, .18)
     c.bumper(1, .52, .18, "trim", 1.92, .18)
     c.splitter("metal", .40, [(0, -2.40), (.50, -2.37), (.62, -2.18)])
-    c.plates(.52, .80, "JR 205")
-    c.badge(1.035, "SARDAR", .90, .085)
+    c.plates(.45, .74, "LEC 205")
+    c.badge(1.075, "SARDAR", .91, .085)
+    lettering(c.det["trim"], "SARDAR", .085, lambda a, b: c.on((-a * 1.2, 3, .91 + b), BACK, .017))  # in black: the body is white
     c.doors([(-.90, 1.12), (-.93, .70), (-.82, .46), (.08, .46), (.10, 1.18)], [(.10, .46), (.85, .46), (1.00, .85), (1.08, 1.18)])
-    c.handles([(-.20, 1.05), (.72, 1.05)], "chrome")
+    c.handles([(-.20, 1.05), (.72, 1.05)], "trim")
+    c.lines("chrome", B([(-.43, 1.065), (.43, 1.065)]), BACK, .03, .004, .006)
     for s in (-1, 1):
         c.lines("trim", U([(s * .66, -1.02), (s * .62, -1.7), (s * .50, -2.16)]), TOP)
-        c.lines("paint", U([(s * .30, -1.0), (s * .28, -1.6), (s * .30, -2.12)]), TOP, .05, .0, .012)  # hood ribs
-        c.lines("chrome", X(s, [(-.86, .62), (.0, .62), (.90, .62)]), (-s, 0, 0), .05, .004, .004)
+        c.lines("paint", U([(s * .30, -1.0), (s * .28, -1.6), (s * .30, -2.12)]), TOP, .07, .0, .018)  # hood ribs
         loft(c.det["trim"], [[(s * x, y, z) for x, z in ((.90, .36), (1.08, .34), (1.09, .39), (.90, .43))] for y in (-.94, .90)])  # side step
-        for y0_, y1_ in ((-.30, 1.90),):  # roof rails
-            bar(c.det["metal"], (s * .66, y0_, 2.00), (s * .66, y1_, 2.00), .045, .03)
-            for y in (y0_ + .05, .80, y1_ - .05):
-                bar(c.det["trim"], (s * .66, y, 1.86), (s * .66, y, 2.00), .04, .06)
-    c.mirrors(-.82, 1.30)
-    c.exhaust(.55, .49, .06, out=.09)
+        bar(c.det["trim"], (s * .66, -.30, 2.00), (s * .66, 1.90, 2.00), .06, .042)  # roof rails
+        for y in (-.25, .80, 1.85):
+            bar(c.det["trim"], (s * .66, y, 1.86), (s * .66, y, 2.00), .06, .08)
+    for y in (.25, 1.40):  # cross bars
+        bar(c.det["trim"], (-.66, y, 2.005), (.66, y, 2.005), .07, .03)
+    y = c.on((0, 3, 1.80), BACK).y
+    plate(c.det["trim"], [(-.62, y - .16, 1.83), (.62, y - .16, 1.83), (.55, y + .10, 1.79), (-.55, y + .10, 1.79)], (0, 0, 1), .03)  # spoiler over the back window
+    c.mirrors(-.82, 1.30, "trim")
+    c.exhaust(.55, .43, .045, out=.05)
 
 
-FAULAD = dict(paint=(.055, .085, .045), second=(.012, .012, .013), rim_color=(.02, .021, .024), caliper=(.75, .12, .01), rim="pairs6", flare=.055, gap=.055, haunch=(.006, .008), round=(.22, .04, .04), skirt=False, roof_edge=(1, .10),
+FAULAD = dict(paint=(.028, .031, .036), second=(.012, .012, .013), rim_color=(.014, .015, .017), caliper=(.62, .012, .01), rim="pairs6", flare=.055, gap=.055, haunch=(.006, .008), round=(.22, .04, .04), skirt=False, roof_edge=(1, .10),
               body=[(-2.22, .78, .44, .90, .48, .92, .90, .90, 1.08, .55, 1.09, 1.09), (-2.12, .88, .38, .94, .46, .96, .95, .94, 1.14, .60, 1.15, 1.15),
                     (-1.00, .88, .36, .94, .44, .96, .98, .94, 1.20, .60, 1.20, 1.21), (2.00, .88, .36, .94, .44, .96, .98, .94, 1.20, .60, 1.20, 1.21),
                     (2.14, .84, .42, .92, .48, .94, .96, .92, 1.18, .58, 1.19, 1.19)],
@@ -479,46 +547,58 @@ FAULAD = dict(paint=(.055, .085, .045), second=(.012, .012, .013), rim_color=(.0
 
 
 def faulad(c):
-    c.mouth([(-.56, .70), (.56, .70), (.62, .78), (.62, .98), (.56, 1.05), (-.56, 1.05), (-.62, .98), (-.62, .78)], -2.03, "h", 3, "trim", "metal", .045, .030)
+    # a narrow grille of upright bright slats between two round lamps with a ring of light
+    c.mouth([(-.50, .74), (.50, .74), (.54, .80), (.54, 1.04), (.50, 1.08), (-.50, 1.08), (-.54, 1.04), (-.54, .80)], -2.03, "v", 11, "chrome", "metal", .010, .020)
     c.skin()
-    ring = [(.75 + .105 * math.cos(2 * PI * k / 12), .93 + .105 * math.sin(2 * PI * k / 12)) for k in range(12)]  # one round lamp a side
-    c.lamp(ring[6:] + ring[:1], ring[6::-1], [ring[1:6]], [(.75, .93, .062)])
-    for s in (-1, 1):  # indicator pods on the fenders, hinges on the doors
-        z = c.on((s * .78, -1.90, 3), TOP).z
-        loft(c.det["trim"], [[(s * .78 + x, y, z + h) for x, h in ((-.06, -.02), (.06, -.02), (.04, k), (-.04, k))] for y, k in ((-2.00, .02), (-1.94, .07), (-1.80, .075))])
+    ring = [(.75 + .12 * math.cos(2 * PI * k / 12), .93 + .12 * math.sin(2 * PI * k / 12)) for k in range(12)]
+    c.lamp(ring[6:] + ring[:1], ring[6::-1], [], [(.75, .93, .062)])
+    for s in (-1, 1):
+        y = c.on((s * .75, -3, .93), FRONT).y - .02
+        frame(c.det["drl"], [Vector((s * .75 + .112 * math.cos(2 * PI * k / 24), y, .93 + .112 * math.sin(2 * PI * k / 24))) for k in range(24)], .016)
+        frame(c.det["chrome"], [Vector((s * .75 + .14 * math.cos(2 * PI * k / 24), y + .01, .93 + .14 * math.sin(2 * PI * k / 24))) for k in range(24)], .010)
+        z = c.on((s * .78, -1.90, 3), TOP).z  # indicator pods on the fenders
+        loft(c.det["trim"], [[(s * .78 + x, y_, z + h) for x, h in ((-.06, -.02), (.06, -.02), (.04, k), (-.04, k))] for y_, k in ((-2.00, .02), (-1.94, .07), (-1.80, .075))])
         bar(c.det["amber"], (s * .75, -1.992, z + .025), (s * .81, -1.992, z + .025), .012, .022)
-        for y in (-.80, .14):
+        for y_ in (-.80, .14):
             for h in (.68, 1.08):
-                p = c.sk.on((s * 2, y, h), (-s, 0, 0), .014)
+                p = c.sk.on((s * 2, y_, h), (-s, 0, 0), .014)
                 box(c.det["trim"], p, (.03, .12, .045))
-    c.tail_lamp([(.72, .74), (.86, .74)], [(.72, 1.04), (.86, 1.04)])
+    c.tail_lamp([(.66, .66), (.86, .66)], [(.66, .76), (.86, .76)])
     c.bumper(-1, .55, .22, "trim", 1.90, .18)
     c.bumper(1, .55, .20, "trim", 1.90, .18)
     c.splitter("metal", .43, [(0, -2.30), (.46, -2.28), (.60, -2.05)])
-    c.plates(.56, .82, "JR 225")
-    c.badge(1.10, "FAULAD", 1.08, .08)
+    c.plates(.56, .50, "LEC 225")
+    c.badge(1.135, "FAULAD", .93, .065)
     c.doors([(-.84, 1.14), (-.84, .46), (.10, .46), (.10, 1.18)], [(.10, .46), (.90, .46), (1.06, .95), (1.06, 1.18)])
     c.handles([(-.18, 1.04), (.68, 1.04)], "trim")
+    nose = c.sk.on((0, -3, .55), FRONT).y - .07
+    for z in (.44, .66):  # the guard in front of the bumper: two rails and four posts
+        bar(c.det["trim"], (-.82, nose, z), (.82, nose, z), .05, .05)
     for s in (-1, 1):
+        for x in (.36, .82):
+            bar(c.det["trim"], (s * x, nose, .42), (s * x, nose, .69), .055, .055)
+        bar(c.det["trim"], (s * .82, nose, .66), (s * .92, nose + .30, .66), .05, .05)
         c.lines("trim", U([(s * .70, -1.02), (s * .70, -2.10)]), TOP)
-        c.lines("trim", X(s, [(-.90, .78), (.0, .78), (.84, .78)]), (-s, 0, 0), .085, .004, .006)  # rubbing strip
-        loft(c.det["metal"], [[(s * x, y, z) for x, z in ((.88, .38), (1.07, .36), (1.08, .41), (.88, .45))] for y in (-.92, .86)])
-        for x in (.18, .52):  # lamps on the roof edge
-            lathe(c.det["trim"], (s * x, -.64, 2.00), (0, -1, 0), [(-.08, 0), (-.07, .06), (.02, .075)], 0, 14)
-            lathe(c.det["drl"], (s * x, -.66, 2.00), (0, -1, 0), [(0, .066), (.012, .05), (.016, 0)], 0, 14)
-        bar(c.det["trim"], (s * .72, -.62, 1.90), (s * .72, -.62, 1.97), .04, .06)
-        tube_y = c.sk.on((s * .80, -3, .52), FRONT).y
-        bar(c.det["red"], (s * .40, tube_y - .02, .50), (s * .40, tube_y - .09, .50), .05, .09)  # tow hooks
+        c.lines("trim", X(s, [(-.90, .92), (.0, .92), (.84, .92)]), (-s, 0, 0), .055, .004, .014)  # rubbing strip
+        c.lines("trim", X(s, [(1.18, .92), (1.90, .92)]), (-s, 0, 0), .055, .004, .014)
+        bar(c.det["trim"], (s * .97, -.95, .40), (s * .97, .90, .40), .17, .045)  # running board with a bright tube along it
+        bar(c.det["chrome"], (s * 1.055, -.96, .41), (s * 1.055, .91, .41), .045, .045)
+        box(c.det["trim"], (s * .88, .565, .355), (.10, .24, .09))  # what the pipes hang from
+        for y_ in (.50, .63):  # the pipes come out of the side, ahead of the rear wheel
+            lathe(c.det["titan"], (s * .86, y_, .30), (s, 0, 0), [(0, .05), (.19, .055), (.215, .060), (.215, .048), (.10, .042)], 0, 16)
+            lathe(c.det["trim"], (s * 1.02, y_, .30), (s, 0, 0), [(0, .047), (.001, 0)], 0, 16)
+    for x in (-.55, -.33, -.11, .11, .33, .55):  # ribs along the roof
+        c.lines("trim", U([(x, -.45), (x, 1.85)]), TOP, .03, .002, .010, 24)
+    bar(c.det["red"], (-.22, 2.07, 1.86), (.22, 2.07, 1.86), .02, .025)  # third brake light
     c.mirrors(-.80, 1.30, "trim")
-    c.exhaust(.58, .52, .06, out=.09)
-    # the spare on the tail door
-    before = set(bpy.data.objects)
-    H.wheel("Spare", 1, 0, .38, .25, .125 + .02, "pairs6", c.M)
-    o = (set(bpy.data.objects) - before).pop()
+    # the spare on the tail door, under a hard cover with a bright rim
     y = c.sk.on((0, 3, 1.02), BACK).y
-    o.rotation_euler.z = PI / 2
-    o.location = (0, y + .14, 1.02)
-    box(c.det["trim"], (0, y + .03, 1.02), (.30, .10, .30))
+    bm = bmesh.new()
+    lathe(bm, (0, y, 1.02), (0, 1, 0), [(.02, .34), (.02, .405), (.22, .405), (.25, .385)], 1, 40)
+    lathe(bm, (0, y, 1.02), (0, 1, 0), [(.25, .385), (.262, .30), (.268, .10), (.268, 0)], 0, 40)
+    obj("Spare", bm, c.M["trim"], c.M["chrome"])
+    lathe(c.det["chrome"], (0, y + .268, 1.02), (0, 1, 0), [(0, .075), (.012, .07), (.012, .058), (0, .055)], 0, 28)
+    lettering(c.det["chrome"], "FAULAD", .055, lambda a, b: (-a, y + .272, .87 + b), fine=3)
 
 
 NAWAB = dict(paint=(.012, .013, .02), second=(.36, .26, .13), rim_color=(.66, .67, .70), caliper=(.03, .03, .035), rim="slots", seal="chrome", bezel="chrome", fin=1.62,
@@ -540,9 +620,10 @@ def nawab(c):
     c.lamp([(.45, .65), (.80, .675)], [(.44, .775), (.81, .785)], [[(.47, .76), (.64, .765), (.79, .772)]], [(.53, .71, .034), (.63, .712, .034), (.73, .718, .034)])
     c.tail_lamp([(.44, .80), (.80, .78)], [(.44, .87), (.79, .86)])
     c.sk.line(c.det["chrome"], B([(-.44, .835), (.44, .835)]), BACK, .03, .006, 20, thick=.004)
+    c.lip(.70)
     c.sk.line(c.det["chrome"], F([(-.86, .34), (-.66, .345), (-.56, .36)]), FRONT, .02, .006, 12, thick=.004)
     c.sk.line(c.det["chrome"], F([(.56, .36), (.66, .345), (.86, .34)]), FRONT, .02, .006, 12, thick=.004)
-    c.plates(.365, .58, "JR 250")
+    c.plates(.365, .58, "LEC 250")
     c.badge(.84, "NAWAB", .70, .07)
     c.doors([(-.84, 1.02), (-.92, .60), (-.82, .26), (.19, .26), (.19, 1.05)], [(.19, .26), (1.10, .26), (1.16, .58), (1.38, .82), (1.38, 1.07)])
     c.handles([(-.08, .90), (.82, .91)], "chrome")
@@ -557,9 +638,10 @@ def nawab(c):
     c.sk.line(c.det["chrome"], U([(0, -1.0), (0, -1.8), (0, -2.40)]), TOP, .02, .008, 40, thick=.004)
     c.mirrors(-.70, .98, key="second")
     c.exhaust(.52, .40, .07, 24)
+    c.diffuser(.35, .47, .40, .12, .28)
 
 
-BADSHAH = dict(paint=(.085, .006, .016), second=(.50, .50, .52), rim_color=(.70, .71, .74), caliper=(.03, .03, .035), rim="wire", seal="chrome", bezel="chrome", two_tone=True, round=(.34, .07, .06),
+BADSHAH = dict(paint=(.008, .024, .125), second=(.50, .505, .53), rim_color=(.70, .71, .74), caliper=(.03, .03, .035), rim="slots", fin=1.55, seal="chrome", bezel="chrome", two_tone=True, round=(.34, .07, .06),
                body=[(-2.50, .78, .24, .90, .32, .91, .74, .86, .94, .56, .98, .99), (-2.34, .88, .19, .95, .31, .97, .76, .91, .99, .62, 1.03, 1.04),
                      (-1.90, .90, .17, .98, .31, .99, .78, .93, 1.02, .64, 1.05, 1.07), (-1.00, .90, .17, .97, .31, .99, .80, .92, 1.07, .66, 1.09, 1.11),
                      (0.0, .90, .17, .96, .31, .98, .81, .91, 1.09, .68, 1.11, 1.12), (1.55, .90, .18, .99, .34, 1.01, .81, .92, 1.09, .68, 1.11, 1.12),
@@ -567,41 +649,54 @@ BADSHAH = dict(paint=(.085, .006, .016), second=(.50, .50, .52), rim_color=(.70,
                cabin=[(-.95, .76, .98, .74, 1.02, .66, 1.07, 1.09), (-.62, .84, 1.04, .81, 1.20, .70, 1.36, 1.38), (-.20, .86, 1.06, .82, 1.34, .72, 1.58, 1.61),
                       (.50, .87, 1.06, .82, 1.36, .72, 1.63, 1.66), (1.30, .86, 1.06, .81, 1.34, .70, 1.60, 1.63), (1.80, .84, 1.06, .79, 1.28, .67, 1.48, 1.51), (2.12, .80, 1.04, .72, 1.12, .58, 1.17, 1.18)],
                chaikin=(1, .20), sweep=(.14, 3.0, .08), wheels=(-1.60, .40, .29, 1.58, .40, .29, 1.02), room=(-.70, 1.60, .36, 1.14), back_seat=.95, lift=.08,
-               windows=[([(-.60, 1.18), (.08, 1.19)], [(-.28, 1.45), (.08, 1.51)]), ([(.26, 1.19), (1.20, 1.20)], [(.26, 1.52), (1.16, 1.50)])],
+               windows=[([(-.60, 1.18), (.08, 1.19)], [(-.28, 1.45), (.08, 1.51)]), ([(.22, 1.19), (1.04, 1.20)], [(.22, 1.52), (1.02, 1.51)]), ([(1.15, 1.20), (1.52, 1.21)], [(1.14, 1.50), (1.30, 1.45)])],
                screen=([(-.68, 1.15), (0, 1.15), (.68, 1.15)], [(-.58, 1.50), (0, 1.54), (.58, 1.50)]), rear=([(-.54, 1.21), (.54, 1.21)], [(-.46, 1.43), (.46, 1.43)]))
 
 
 def badshah(c):
-    arch = [(-.42, .42), (.42, .42), (.42, .73), (.33, .83), (.16, .87), (0, .93), (-.16, .87), (-.33, .83), (-.42, .73)]  # a mehrab
-    c.mouth(arch, -2.28, "", frame_mat="chrome", rim=.028)
-    rot = [(x + z, x - z) for x, z in arch]  # a jaali: straight bars along both diagonals
-    for k in (0, 1):
-        lo, hi = min(p[k] for p in rot), max(p[k] for p in rot)
-        for i in range(1, 11):
-            at = lo + (hi - lo) * i / 11
-            ends = [((at + v) / 2, (at - v) / 2) if k == 0 else ((v + at) / 2, (v - at) / 2) for v in span(rot, at, k)]
-            a, b = (c.on((x, -3, z), FRONT) + Vector((0, .028, 0)) for x, z in ends)
-            if (a - b).length > .02:
-                bar(c.det["chrome"], a, b, .011, .011)
-    for s in (-1, 1):
-        c.mouth(side([(.52, .25), (.82, .27), (.80, .40), (.54, .39)], s), -2.30, "h", 2, "chrome", "trim")
+    # a temple front: upright bars in a bright frame, a plate under it, slim lamps ringed with light
+    c.mouth([(-.35, .44), (.35, .44), (.35, .87), (0, .90), (-.35, .87)], -2.28, "v", 9, "chrome", "chrome", .011, .036)
+    c.mouth([(-.80, .235), (.80, .235), (.80, .32), (-.80, .32)], -2.34, "mesh", 2, "trim", "trim", .007, .010)
     c.skin()
-    c.lamp([(.50, .61), (.82, .62)], [(.49, .79), (.83, .80)], [[(.52, .775), (.80, .783)], [(.805, .645), (.81, .755)]], [(.59, .69, .050), (.73, .695, .050)])
-    c.tail_lamp([(.66, .56), (.79, .56)], [(.66, .88), (.77, .87)])
-    c.sk.line(c.det["chrome"], B([(-.50, .50), (.50, .50)]), BACK, .03, .006, 20, thick=.004)
-    c.sk.line(c.det["chrome"], F([(-.84, .21), (0, .215), (.84, .21)]), FRONT, .024, .006, 40, thick=.005)
-    c.plates(.33, .66, "JR 260")
-    c.badge(.955, "BADSHAH", .80, .07)
-    c.doors([(-.86, 1.07), (-.94, .62), (-.84, .28), (.17, .28), (.17, 1.12)], [(.17, .28), (1.20, .28), (1.28, .62), (1.50, .86), (1.50, 1.11)])
-    c.handles([(-.03, .97), (.20, .97)], "chrome")  # side by side: the back doors open the other way
+    c.lamp([(.47, .66), (.84, .67)], [(.47, .80), (.84, .80)], [[(.485, .675), (.825, .685), (.825, .787), (.485, .787), (.485, .675)]], [(.58, .73, .038), (.72, .733, .030)])
+    c.tail_lamp([(.64, .58), (.79, .58)], [(.65, .84), (.78, .83)])
+    c.lines("chrome", F([(-.82, .335), (-.40, .34)]), FRONT, .012, .006, .004, 12)
+    c.lines("chrome", F([(.40, .34), (.82, .335)]), FRONT, .012, .006, .004, 12)
+    c.lines("chrome", F([(-.84, .215), (0, .215), (.84, .215)]), FRONT, .012, .006, .004, 40)
+    c.sk.panel(c.det["second"], B([(-.60, .50), (.60, .50)]), B([(-.60, .90), (.60, .90)]), BACK, .004, 18, 8)  # silver boot lid
+    c.sk.panel(c.det["second"], U([(-.60, 2.08), (.60, 2.08)]), U([(-.60, 2.46), (.60, 2.46)]), TOP, .004, 18, 8)
+    c.lines("chrome", B([(-.60, .495), (.60, .495)]), BACK, .018, .006, .004)
+    y = c.sk.on((0, 3, .835), BACK).y
+    bar(c.det["chrome"], (-.34, y + .012, .835), (.34, y + .012, .835), .035, .026)  # the handle over the plate
+    c.plates(.345, .70, "LEC 260")
+    c.badge(.955, "BADSHAH", .575, .055)
+    c.lip(.60)
+    c.diffuser(.37, .47, .42, .12, .29)
+    lettering(c.det["trim"], "BADSHAH", .055, lambda a, b: c.on((-a * 1.2, 3, .575 + b), BACK, .017))
+    c.doors([(-.86, 1.07), (-.94, .62), (-.84, .28), (.15, .28), (.15, 1.12)], [(.15, .28), (1.20, .28), (1.28, .62), (1.46, .86), (1.46, 1.11)])
+    c.handles([(-.05, .95), (.18, .95)], "chrome")  # side by side: the back doors open the other way
     for s in (-1, 1):
         d = (-s, 0, 0)
-        c.lines("chrome", X(s, [(-2.26, .84), (-1.0, .90), (.4, .93), (1.6, .93), (2.34, .86)]), d, .018, .006, .004, 90)
-        c.lines("chrome", X(s, [(-1.15, .265), (0, .265), (1.14, .27)]), d, .07, .004, .006)
-        c.lines("chrome", U([(s * .44, -.98), (s * .38, -1.7), (s * .34, -2.42)]), TOP, .02, .006, .004)
-    c.sk.panel(c.det["second"], U([(-.43, -.98), (0, -.98), (.43, -.98)]), U([(-.33, -2.40), (0, -2.43), (.33, -2.40)]), TOP, .004, 16, 22)  # silver hood
-    c.mirrors(-.64, 1.08, key="second")
-    c.exhaust(.55, .45, .065, 24)
+        c.lines("chrome", X(s, [(-1.15, .265), (0, .265), (1.14, .27)]), d, .022, .004, .006)
+        c.lines("second", X(s, [(-2.20, .90), (-1.0, .985), (.4, 1.01), (1.6, 1.0), (2.30, .92)]), d, .007, .004, 0, 90)  # a coach line drawn by hand
+        c.lines("chrome", X(s, [(-1.02, .62), (-1.02, .76)]), d, .030, .008, .005, 4)
+        c.lines("chrome", X(s, [(-2.16, .72), (-2.06, .725)]), d, .034, .006, .004, 4)  # side marker
+        c.lines("trim", U([(s * .665, -.98), (s * .512, -1.7), (s * .36, -2.42)]), TOP, .006, .004)
+        y = c.sk.on((s * .60, 3, .36), BACK).y  # wide flat pipes in the bumper
+        edge = [(s * x, y + .012, z) for x, z in ((.49, .325), (.70, .325), (.72, .36), (.70, .395), (.52, .395), (.49, .37))]
+        plate(c.det["trim"], [(x, y + .004, z) for x, _, z in edge], (0, 1, 0), .02)
+        for p, q in zip(edge, edge[1:] + edge[:1]):
+            bar(c.det["chrome"], p, q, .014, .014)
+    c.sk.panel(c.det["second"], U([(-.66, -.98), (0, -.98), (.66, -.98)]), U([(-.355, -2.42), (0, -2.45), (.355, -2.42)]), TOP, .004, 16, 22)  # silver bonnet
+    c.lines("chrome", U([(0, -1.0), (0, -2.40)]), TOP, .008, .006, .004, 40)
+    top = c.sk.on((0, -2.36, 3), TOP)  # a falcon with open wings on the bonnet's edge
+    lathe(c.det["chrome"], top, (0, 0, 1), [(-.01, .022), (.012, .018), (.020, .008), (.050, .009), (.066, .010), (.080, .005), (.084, 0)], 0, 14)
+    for s in (-1, 1):
+        plate(c.det["chrome"], [top + Vector(q) for q in ((0, -.010, .040), (s * .020, .012, .066), (s * .040, .050, .094), (s * .030, .046, .066), (s * .010, .020, .040))], (s * .3, -1, .3), .005)
+    c.sk.panel(c.det["trim"], U([(-.42, .14), (.42, .14)]), U([(-.42, .95), (.42, .95)]), TOP, .005, 14, 14)  # glass in the roof
+    c.lines("trim", U([(-.42, .14), (.42, .14), (.42, .95), (-.42, .95), (-.42, .14)]), TOP, .018, .008, .003, 60)
+    c.lines("trim", U([(0, .14), (0, .95)]), TOP, .010, .008, .003, 20)
+    c.mirrors(-.64, 1.08)
 
 
 SHAHANSHAH = dict(paint=(.30, .31, .33), second=(.012, .012, .014), rim_color=(.03, .031, .035), caliper=(.55, .02, .015), rim="mesh", haunch=(.028, .03),
@@ -624,9 +719,11 @@ def shahanshah(c):
     c.lamp([(.44, .545), (.66, .535), (.77, .59)], [(.42, .625), (.62, .675), (.78, .68)], [[(.45, .615), (.62, .662), (.765, .668)]], [(.54, .592, .030), (.65, .598, .034)])
     c.tail_lamp([(.30, .72), (.76, .70)], [(.30, .77), (.78, .76)])
     c.sk.line(c.det["tail"], B([(-.30, .745), (.30, .745)]), BACK, .016, .010, 20, thick=.004)
+    c.lip(.62)
+    c.diffuser(.34, .47, .34, .10, .24)
     c.splitter("carbon", .13, [(0, -2.44), (.52, -2.34), (.80, -2.02), (.84, -1.90)])
     c.splitter("carbon", .26, [(0, 2.30), (.62, 2.26), (.72, 1.86)])
-    c.plates(.20, .56, "JR 285")
+    c.plates(.20, .56, "LEC 285")
     c.badge(.63, "SHAHANSHAH", .64, .055)
     c.doors([(-.62, .90), (-.70, .55), (-.60, .22), (.60, .22), (.78, .55), (.82, .96)])
     c.handles([(.38, .80)])
@@ -642,7 +739,7 @@ def shahanshah(c):
         c.exhaust(x, .40, .058, 24)
 
 
-TOOFAN = dict(paint=(.015, .09, .36), second=(.012, .012, .014), rim_color=(.05, .052, .058), caliper=(.01, .12, .5), rim="twin5", fin=1.20,
+TOOFAN = dict(paint=(.30, .335, .39), second=(.012, .012, .014), rim_color=(.016, .016, .019), caliper=(.58, .012, .01), rim="blades", fin=1.20,
               body=[(-2.40, .70, .17, .80, .25, .80, .52, .74, .66, .45, .70, .71), (-2.20, .86, .15, .93, .26, .93, .55, .85, .74, .55, .77, .78),
                     (-1.80, .90, .15, .97, .28, .98, .58, .90, .84, .60, .84, .87), (-1.45, .90, .15, .99, .30, 1.00, .62, .91, .88, .62, .87, .91),
                     (-1.00, .90, .15, .97, .30, .98, .66, .90, .92, .62, .93, .96), (0.0, .90, .15, .95, .30, .97, .70, .89, .95, .65, .97, .98),
@@ -651,38 +748,56 @@ TOOFAN = dict(paint=(.015, .09, .36), second=(.012, .012, .014), rim_color=(.05,
               cabin=[(-1.00, .72, .84, .70, .88, .60, .93, .95), (-.65, .80, .90, .76, 1.02, .62, 1.14, 1.16), (-.15, .82, .92, .76, 1.16, .62, 1.36, 1.39),
                      (.35, .83, .92, .76, 1.20, .62, 1.41, 1.44), (.90, .82, .92, .75, 1.18, .60, 1.37, 1.40), (1.35, .80, .92, .72, 1.10, .56, 1.24, 1.27), (1.85, .72, .94, .64, .99, .50, 1.03, 1.04)],
               chaikin=(1, .20), sweep=(.30, 2.2, .12), wheels=(-1.45, .368, .28, 1.42, .368, .30, 1.02), room=(-.70, 1.42, .36, 1.00), back_seat=.86,
-              windows=[([(-.60, 1.03), (.20, 1.05)], [(-.24, 1.26), (.20, 1.33)]), ([(.33, 1.05), (.96, 1.07)], [(.33, 1.33), (.96, 1.31)]), ([(1.08, 1.08), (1.42, 1.10)], [(1.08, 1.28), (1.24, 1.23)])],
+              windows=[([(-.60, 1.03), (.42, 1.055)], [(-.24, 1.26), (.42, 1.34)]), ([(.53, 1.06), (1.42, 1.10)], [(.53, 1.34), (1.20, 1.25)])],
               screen=([(-.64, 1.02), (0, 1.02), (.64, 1.02)], [(-.52, 1.31), (0, 1.35), (.52, 1.31)]), rear=([(-.56, 1.09), (.56, 1.09)], [(-.47, 1.30), (.47, 1.30)]))
 
 
 def toofan(c):
-    c.mouth([(-.40, .50), (.40, .50), (.46, .56), (.36, .655), (-.36, .655), (-.46, .56)], -2.22, "v", 4, "trim", "metal", .016, .020)
-    c.mouth([(-.34, .22), (.34, .22), (.44, .42), (-.44, .42)], -2.20, "mesh", 3, "trim", "trim", .007)
+    # two tall openings side by side edged in red, slanted lamps with yellow light, two dark panels in the bonnet, a tail that turns up, four pipes
+    det = c.det
     for s in (-1, 1):
-        c.mouth(side([(.54, .22), (.76, .24), (.79, .48), (.62, .42)], s), -2.02, "h", 3, "trim", "trim")
+        k = side([(.035, .27), (.20, .235), (.33, .34), (.345, .55), (.27, .665), (.06, .665)], s)
+        c.mouth(k, -2.20, "h", 4, "red", "trim", .018, .010)
+        c.mouth(side([(.44, .22), (.74, .24), (.80, .40), (.70, .43)], s), -2.02, "v", 2, "trim", "trim")
     c.skin()
-    c.lamp([(.49, .555), (.78, .575)], [(.45, .67), (.80, .68)], [[(.475, .66), (.51, .575), (.595, .572)], [(.625, .665), (.66, .585), (.765, .59)]], [(.57, .622, .028), (.71, .63, .028)])
-    c.tail_lamp([(.34, .78), (.64, .78), (.80, .74)], [(.34, .84), (.66, .85), (.81, .86)])
-    c.splitter("carbon", .15, [(0, -2.45), (.50, -2.37), (.82, -2.05), (.84, -1.94)])
-    c.splitter("carbon", .28, [(0, 2.42), (.62, 2.36), (.74, 1.95)])
-    c.plates(.19, .62, "JR 300")
-    c.badge(.69, "TOOFAN", .715, .06)
-    c.doors([(-.82, .94), (-.90, .56), (-.78, .24), (.26, .24), (.26, .99)], [(.26, .24), (.99, .24), (1.06, .56), (1.30, .80), (1.30, 1.01)])
-    c.handles([(-.04, .84), (.84, .85)])
+    c.lamp([(.47, .585), (.60, .555), (.79, .60)], [(.42, .665), (.62, .69), (.81, .70)], [], [(.565, .622, .028), (.70, .638, .028)])
+    for s in (-1, 1):
+        for x in (.545, .680):  # two hooks of yellow light a side
+            c.whole.line(det["amber"], F(side([(x - .055, .652), (x - .030, .596), (x + .035, .596), (x + .055, .618)], s)), FRONT, .016, .012, 14, thick=.004)
+    c.tail_lamp([(.40, .76), (.64, .735), (.81, .72)], [(.36, .815), (.62, .84), (.81, .865)])
+    c.splitter("carbon", .15, [(0, -2.46), (.50, -2.39), (.82, -2.08), (.86, -1.92)])
+    c.splitter("carbon", .26, [(0, 2.42), (.62, 2.36), (.74, 1.95)])
+    c.plates(.185, .60, "LEC 300")
+    c.badge(.705, "TOOFAN", .885, .045)
+    c.doors([(-.82, .94), (-.90, .56), (-.78, .24), (.42, .24), (.56, .56), (.48, .99)])
+    c.handles([(.28, .86)])
+    c.sk.panel(det["second"], U([(-.52, -.14), (0, -.18), (.52, -.14)]), U([(-.50, .92), (0, .96), (.50, .92)]), TOP, .004, 18, 18)  # a dark roof with two red lines
     for s in (-1, 1):
         d = (-s, 0, 0)
-        c.lines("paint", U([(s * .26, -2.30), (s * .34, -1.6), (s * .52, -1.0)]), TOP, .035, .0, .009)
+        c.lines("red", U([(s * .20, -.15), (s * .19, .93)]), TOP, .012, .008, 0, 24)
+        lo, hi = U([(s * .20, -1.05), (s * .23, -1.70)]), U([(s * .47, -1.05), (s * .38, -1.62)])
+        c.sk.panel(det["carbon"], lo, hi, TOP, .004, 16, 10)
+        c.lines("red", [lo[0], lo[1], hi[1], hi[0]], TOP, .013, .008, 0, 40)
+        c.lines("paint", U([(s * .10, -2.28), (s * .16, -1.6), (s * .17, -1.0)]), TOP, .035, .0, .010)
         c.lines("trim", U([(s * .62, -1.0), (s * .58, -1.8), (s * .46, -2.24)]), TOP)
-        c.lines("trim", X(s, [(-.98, .55), (-.90, .74)]), d, .05, .006, .004, 10)  # air outlet
+        c.lines("trim", X(s, [(-.99, .60), (-.93, .74), (-.80, .80)]), d, .055, .006, .004, 12)  # air outlet
+        c.lines("chrome", X(s, [(-.97, .66), (-.84, .78)]), d, .010, .014, .003, 8)
         c.lines("paint", X(s, [(-.85, .42), (0, .42), (.95, .48)]), d, .03, .002, .012)
-        c.lines("carbon", X(s, [(-.98, .19), (0, .19), (.96, .20)]), d, .08, .004, .004)
-    loft(c.det["wingc"], [[(x, 2.30 - .08 * (x / .72) ** 2 + dy, c.on((x, 2.24, 3), TOP).z + dz) for dy, dz in ((-.09, -.004), (.06, .035), (.07, .02), (.02, -.02))] for x in (-.72, -.4, 0, .4, .72)])  # lip on the boot
-    c.mirrors(-.72, .99)
-    for x in (.34, .50):
-        c.exhaust(x, .37, .062, 24)
+        c.lines("paint", X(s, [(-1.6, .80), (0, .88), (1.6, .90)]), d, .022, .0, .008)
+        c.lines("carbon", X(s, [(-.98, .19), (0, .19), (.96, .20)]), d, .08, .004, .010)
+        c.lines("red", X(s, [(-.98, .24), (0, .24), (.96, .25)]), d, .010, .008, .002)
+        c.lines("trim", B(side([(.80, .36), (.815, .46), (.80, .56)], s)), BACK, .034, .006, .004, 10)
+        c.lines("red", B(side([(.78, .36), (.795, .46), (.78, .56)], s)), BACK, .008, .009, .003, 10)
+        plate(det["carbon"], [(s * .84, -2.12, .16), (s * .955, -1.88, .16), (s * .955, -1.88, .33), (s * .85, -2.08, .27)], (1, -.4, 0), .012)
+        for x in (.10, .24):
+            plate(det["carbon"], [(s * x, 2.10, .22), (s * x, 2.44, .28), (s * x, 2.42, .42), (s * x, 2.10, .34)], (1, 0, 0), .012)
+    loft(det["paint"], [[(x, 2.30 - .10 * (x / .74) ** 2 + dy, c.on((x, 2.22, 3), TOP).z + dz) for dy, dz in ((-.16, -.006), (.05, .060), (.075, .045), (.02, -.02))] for x in (-.74, -.4, 0, .4, .74)])  # the tail turns up
+    c.mirrors(-.72, .99, key="carbon")
+    for x in (.36, .51):
+        c.exhaust(x, .36, .056, 24)
 
 
-NAFEES = dict(paint=(.008, .09, .055), second=(.55, .42, .2), rim_color=(.45, .46, .50), caliper=(.62, .36, .08), rim="star7", seal="chrome", bezel="chrome", haunch=(.024, .03),
+NAFEES = dict(paint=(.035, .135, .36), second=(.006, .17, .06), rim_color=(.42, .25, .09), caliper=(.85, .55, .01), rim="star7", haunch=(.024, .04),
               body=[(-2.30, .66, .16, .76, .25, .77, .48, .70, .60, .44, .63, .64), (-2.05, .85, .13, .93, .25, .95, .52, .87, .70, .52, .73, .75),
                     (-1.40, .90, .12, 1.00, .28, 1.02, .60, .93, .86, .60, .83, .85), (-.50, .89, .12, .93, .28, .94, .62, .86, .86, .64, .89, .92),
                     (.40, .89, .12, .93, .28, .94, .64, .86, .89, .66, .92, .93), (1.33, .90, .15, 1.03, .34, 1.06, .70, .94, .98, .60, .93, .94),
@@ -695,33 +810,73 @@ NAFEES = dict(paint=(.008, .09, .055), second=(.55, .42, .2), rim_color=(.45, .4
 
 
 def nafees(c):
-    c.mouth([(-.42, .26), (.42, .26), (.58, .38), (.45, .475), (.22, .495), (-.22, .495), (-.45, .475), (-.58, .38)], -2.08, "h", 5, "chrome", "chrome", .010, .016)
-    c.skin()
-    c.lamp([(.49, .515), (.66, .515), (.75, .555)], [(.46, .575), (.62, .615), (.76, .62)], [[(.485, .566), (.62, .60), (.745, .603)]], [(.565, .548, .024), (.655, .562, .028)])
-    c.tail_lamp([(.34, .66), (.70, .64)], [(.34, .70), (.72, .69)])
+    # a beak between two low mouths, twin oval lamps, a dark V over bonnet, roof and tail with a green and white line along it, four pipes in the middle
+    det = c.det
     for s in (-1, 1):
-        c.sk.line(c.det["tail"], B(side([(.52, .755), (.72, .745)], s)), BACK, .02, .010, 12, thick=.005)
-    c.splitter("carbon", .14, [(0, -2.34), (.48, -2.26), (.78, -1.98), (.82, -1.86)])
-    c.splitter("carbon", .27, [(0, 2.28), (.60, 2.24), (.70, 1.84)])
-    c.plates(.19, .54, "JR 320")
-    c.badge(.61, "NAFEES", .775, .055)
+        c.mouth(side([(.07, .235), (.60, .225), (.70, .33), (.52, .40), (.10, .43)], s), -2.02, "mesh", 4, "trim", "trim", .006, .012)
+    c.skin()
+    for s in (-1, 1):  # two dark ovals a side, two lamps one over the other in each
+        for x, z in ((.530, .560), (.685, .560)):
+            oval = lambda k, a, b: [(s * x + .062 * k * math.cos(t) + s * .014 * math.sin(t), -3, z + .088 * k * math.sin(t)) for t in (a + (b - a) * i / 10 for i in range(11))]
+            c.sk.panel(det["trim"], oval(1.12, -PI, 0), oval(1.12, PI, 0), FRONT, .004, 14, 8)
+            c.sk.panel(det["lens"], oval(1, -PI, 0), oval(1, PI, 0), FRONT, .009, 14, 8)
+            c.lines("chrome", oval(1.02, 0, 2 * PI), FRONT, .007, .011, .003, 28)
+            for h in (-.040, .040):
+                q = c.sk.on((s * (x + h * .16), -3, z + h), FRONT)
+                lathe(det["chrome"], q, (0, -1, 0), [(-.03, .034), (.016, .034), (.020, .030), (.014, .026)], 0, 18)
+                lathe(det["drl"], q, (0, -1, 0), [(.012, .026), (.018, .016), (.020, 0)], 0, 14)
+    # the tail: a dark panel with mesh, three round lamps a side, the pipes
+    c.sk.panel(det["carbon"], B([(-.80, .44), (0, .40), (.80, .44)]), B([(-.74, .74), (0, .80), (.74, .74)]), BACK, .006, 20, 5)
+    for s in (-1, 1):
+        for k in range(5):
+            c.lines("trim", B(side([(.16, .52 + k * .045), (.52, .53 + k * .043)], s)), BACK, .014, .012, .004, 10)
+        c.lines("chrome", B(side([(.14, .495), (.54, .505), (.52, .735), (.15, .745), (.14, .495)], s)), BACK, .007, .012, .004, 30)
+        for x, z in ((.62, .70), (.735, .665), (.655, .585)):
+            p = c.sk.on((s * x, 3, z), BACK)
+            lathe(det["trim"], p, (0, 1, 0), [(-.03, .058), (.020, .058), (.024, .052), (.016, .050)], 0, 16)
+            lathe(det["tail"], p, (0, 1, 0), [(.016, .050), (.022, .046), (.022, .030), (.016, .028)], 0, 16)
+            lathe(det["lens"], p, (0, 1, 0), [(.016, .028), (.026, .016), (.028, 0)], 0, 12)
+    y = c.sk.on((0, 3, .64), BACK).y
+    lathe(det["trim"], (0, y, .64), (0, 1, 0), [(-.05, .125), (.022, .125), (.028, .118), (.012, .112), (.012, 0)], 0, 30)
+    for x, z in ((-.050, .59), (.050, .59), (-.050, .69), (.050, .69)):
+        lathe(det["titan"], (x, y, z), (0, 1, 0), [(0, .040), (.075, .045), (.090, .047), (.090, .039), (.02, .034)], 0, 16)
+        lathe(det["trim"], (x, y + .025, z), (0, 1, 0), [(0, .036), (.001, 0)], 0, 12)
+    c.splitter("carbon", .125, [(0, -2.42), (.44, -2.36), (.80, -2.12), (.90, -1.84)])
+    c.splitter("carbon", .20, [(0, 2.36), (.66, 2.32), (.80, 1.84)])
+    for x in (-.60, -.40, -.20, .20, .40, .60):
+        plate(det["carbon"], [(x, 1.86, .13), (x, 2.42, .21), (x, 2.40, .40), (x, 1.90, .22)], (1, 0, 0), .014)
+    c.plates(.19, .345, "LEC 320")
+    c.badge(.565, "NAFEES", .455, .050)
     c.doors([(-.66, .86), (-.74, .52), (-.64, .21), (.52, .21), (.72, .52), (.78, .92)])
-    c.handles([(.34, .76)], "chrome")
+    c.handles([(.40, .80)], "trim")
+    # the V, wide at the windscreen, and the line along it
+    c.sk.panel(det["carbon"], U([(-.46, -.86), (0, -.86), (.46, -.86)]), U([(-.05, -2.18), (0, -2.22), (.05, -2.18)]), TOP, .004, 10, 20)
+    c.sk.panel(det["carbon"], U([(-.50, .12), (0, .12), (.50, .12)]), U([(-.50, .80), (0, .80), (.50, .80)]), TOP, .004, 12, 14)
+    c.sk.panel(det["carbon"], U([(-.40, 1.36), (0, 1.36), (.40, 1.36)]), U([(-.10, 2.16), (0, 2.18), (.10, 2.16)]), TOP, .004, 10, 12)
+    for y0, y1 in ((-.90, -2.16), (.12, .79), (1.38, 2.14)):
+        c.lines("letters", U([(0, y0), (0, y1)]), TOP, .085, .007, 0, 40)
+        for s in (-1, 1):
+            c.lines("second", U([(s * .030, y0), (s * .030, y1)]), TOP, .026, .009, 0, 40)
     for s in (-1, 1):
         d = (-s, 0, 0)
-        c.lines("paint", U([(s * .24, -2.20), (s * .34, -1.5), (s * .50, -.85)]), TOP, .04, .0, .010)
-        c.lines("trim", U([(s * .62, -.80), (s * .60, -1.5), (s * .42, -2.10)]), TOP)
-        c.lines("trim", X(s, [(-1.02, .50), (-.98, .62), (-.84, .68)]), d, .06, .006, .004, 16)  # side vent
-        c.lines("chrome", X(s, [(-1.0, .58), (-.90, .62), (-.55, .63), (.0, .60)]), d, .016, .012, .005, 40)  # its blade runs into the door
-        c.lines("second", X(s, [(-.96, .19), (0, .19), (.90, .21)]), d, .02, .006, .004)
-        for k in range(5):  # hood vents
-            c.lines("trim", U([(s * .30, -1.45 + k * .07), (s * .48, -1.42 + k * .07)]), TOP, .028, .005, 0, 6)
-    loft(c.det["paint"], [[(x, 2.24 - .06 * (x / .66) ** 2 + dy, c.on((x, 2.10, 3), TOP).z + dz) for dy, dz in ((-.14, -.006), (.04, .05), (.06, .03), (.02, -.02))] for x in (-.60, -.32, 0, .32, .60)])
-    c.mirrors(-.42, .92)
-    c.exhaust(.48, .37, .068, 24)
+        c.lines("paint", U([(s * .20, -2.16), (s * .36, -1.5), (s * .54, -.88)]), TOP, .05, .0, .014)
+        c.lines("trim", U([(s * .66, -.80), (s * .64, -1.5), (s * .46, -2.08)]), TOP)
+        c.lines("trim", X(s, [(-1.00, .42), (-.97, .60), (-.86, .70)]), d, .075, .006, .004, 16)  # behind the front wheel
+        c.lines("carbon", X(s, [(-1.0, .55), (-.86, .57)]), d, .020, .020, .008, 6)
+        c.lines("trim", X(s, [(.96, .80), (1.04, .91), (1.18, .955)]), d, .050, .006, .004, 16)  # air for the engine
+        c.lines("carbon", X(s, [(-.98, .17), (0, .17), (.92, .19)]), d, .11, .006, .010)
+        plate(det["carbon"], [(s * .93, .55, .12), (s * .98, .95, .12), (s * .98, .98, .34), (s * .93, .70, .22)], (1, 0, 0), .014)  # a fin before the rear wheel
+        plate(det["carbon"], [(s * .86, -2.06, .15), (s * .965, -1.80, .15), (s * .965, -1.80, .32), (s * .87, -2.02, .26)], (1, -.4, 0), .012)
+        for k in range(5):  # louvres over the front wheels
+            c.lines("trim", U([(s * .70, -1.56 + k * .075), (s * .87, -1.54 + k * .075)]), TOP, .032, .005, 0, 6)
+        plate(det["wingc"], [(s * .70, 1.90, .84), (s * .70, 2.12, .84), (s * .74, 2.30, 1.10), (s * .74, 2.12, 1.12)], (1, 0, 0), .022)
+        plate(det["wingc"], [(s * .915, 2.02, 1.05), (s * .915, 2.44, 1.09), (s * .915, 2.43, 1.24), (s * .915, 2.12, 1.17)], (1, 0, 0), .016)
+    sec = [(-.5, 0), (-.42, .055), (-.15, .085), (.2, .06), (.5, .012), (.5, -.012), (.1, -.04), (-.3, -.045), (-.46, -.03)]
+    loft(det["wingc"], [[(f * .91, 2.24 - .05 * f * f + a * .32, 1.15 + .30 * (b + a * .16)) for a, b in sec] for f in [k / 10 - 1 for k in range(21)]])
+    c.mirrors(-.42, .92, key="carbon")
 
 
-BAAZ = dict(paint=(.50, .015, .012), second=(.01, .01, .011), rim_color=(.55, .42, .2), caliper=(.05, .05, .06), rim="blades", haunch=(0, .035), skirt=False,
+BAAZ = dict(paint=(.56, .010, .008), second=(.01, .01, .011), rim_color=(.018, .018, .021), caliper=(.85, .55, .01), rim="twin5", haunch=(0, .035), skirt=False,
             body=[(-2.35, .60, .12, .70, .17, .70, .22, .64, .28, .36, .31, .32), (-2.05, .86, .10, .94, .20, .96, .34, .88, .47, .46, .40, .40),
                   (-1.42, .91, .10, 1.02, .26, 1.05, .55, .94, .82, .68, .80, .58), (-.85, .90, .10, .97, .27, .99, .52, .88, .75, .60, .68, .70),
                   (-.20, .90, .10, .90, .25, .91, .50, .84, .70, .66, .76, .79), (.60, .92, .10, .99, .27, 1.02, .62, .92, .83, .70, .82, .84),
@@ -735,59 +890,228 @@ BAAZ = dict(paint=(.50, .015, .012), second=(.01, .01, .011), rim_color=(.55, .4
 
 
 def baaz(c):
+    # a wide low nose over two mouths and a blade, slim lamps with a hook of light, a black roof, one line of light across the tail, two high round pipes
+    det = c.det
     for s in (-1, 1):
-        c.mouth(side([(.20, .15), (.70, .14), (.78, .25), (.62, .29), (.30, .24)], s), -1.95, "h", 2, "", "trim")
+        c.mouth(side([(.17, .175), (.72, .165), (.80, .30), (.62, .325), (.22, .30)], s), -1.95, "mesh", 3, "trim", "trim", .006, .012)
         pocket(c.body, c.M["dark"], [(.20, .28), (.90, .34), (.96, .60), (.76, .68), (.36, .48)], (1, 0, 0), s * 1.35, s * .74, .85)  # side intake
-    pocket(c.body, c.M["dark"], [(-.82, .45), (.82, .45), (.80, .62), (.62, .70), (-.62, .70), (-.80, .62)], BACK, 2.7, 2.10, .93)
+    pocket(c.body, c.M["dark"], [(-.74, .40), (.74, .40), (.80, .56), (.66, .68), (-.66, .68), (-.80, .56)], BACK, 2.7, 2.10, .93)
     pocket(c.body, c.M["dark"], [(-.28, .95), (.28, .95), (.34, 1.90), (-.34, 1.90)], (0, 0, 1), 1.5, .68, .97)  # engine bay
     c.skin()
-    for s in (-1, 1):  # two narrow eyes, one behind the other on the fender
-        for k, (x, y) in enumerate(((.54, -1.86), (.66, -1.66))):
-            c.sk.panel(c.det["lens"], U([(s * (x - .07), y - .10), (s * (x + .03), y - .12)]), U([(s * (x + .02), y + .10), (s * (x + .14), y + .10)]), TOP, .006, 6, 6)
-            c.lines("drl", U([(s * (x - .045), y - .09), (s * (x + .055), y + .08)]), TOP, .018, .010, .003, 10)
-        c.lines("paint", U([(s * .10, -2.28), (s * .22, -1.7), (s * .42, -1.0)]), TOP, .04, .0, .016)  # beak
-        c.lines("trim", U([(s * .48, -1.02), (s * .40, -1.6), (s * .24, -2.14)]), TOP)
-        c.sk.panel(c.det["trim"], U([(s * .26, -1.55), (s * .30, -1.15)]), U([(s * .46, -1.58), (s * .52, -1.12)]), TOP, .004, 8, 4)  # hood outlet
+    c.sk.panel(det["second"], U([(-.42, -.16), (0, -.20), (.42, -.16)]), U([(-.44, .66), (0, .70), (.44, .66)]), TOP, .004, 18, 18)  # black roof
+    c.sk.panel(det["trim"], F([(-.13, .165), (.13, .165)]), F([(-.10, .30), (.10, .30)]), FRONT, .006, 8, 6)  # between the mouths
+    for s in (-1, 1):
+        plate(det["paint"], [(s * .155, -2.06, .15), (s * .175, -2.36, .17), (s * .175, -2.32, .31), (s * .145, -2.06, .31)], (1, 0, 0), .020)
+        # the lamps: a dark blade along the fender, light on its outer end that turns down
+        c.sk.panel(det["lens"], U([(s * .52, -2.01), (s * .72, -1.94)]), U([(s * .66, -1.76), (s * .82, -1.70)]), TOP, .006, 8, 8)
+        for k in (0, 1):
+            c.lines("drl", U([(s * (.615 + k * .05), -1.94 + k * .02), (s * (.725 + k * .04), -1.78 + k * .015)]), TOP, .020, .011, .003, 12)
+        c.lines("trim", F(side([(.80, .46), (.83, .36), (.80, .27)], s)), FRONT, .045, .007, .004, 12)
+        c.lines("paint", U([(s * .12, -2.26), (s * .26, -1.7), (s * .46, -1.0)]), TOP, .05, .0, .014)
+        c.lines("trim", U([(s * .52, -1.00), (s * .47, -1.45), (s * .40, -1.74)]), TOP, .012)
+        c.sk.panel(det["trim"], U([(s * .06, -1.38), (s * .06, -1.12)]), U([(s * .27, -1.35), (s * .30, -1.10)]), TOP, .004, 8, 6)  # two vents in the bonnet
+        c.lines("paint", U([(s * .07, -1.25), (s * .285, -1.225)]), TOP, .022, .012, .004, 10)
         d = (-s, 0, 0)
-        c.lines("carbon", X(s, [(-.98, .16), (0, .16), (.94, .17)]), d, .10, .006, .004)
+        c.lines("carbon", X(s, [(-.98, .16), (0, .16), (.94, .17)]), d, .10, .006, .010)
         c.lines("paint", X(s, [(-.90, .50), (-.45, .42), (.10, .48), (.50, .66)]), d, .034, .002, .016)
-        c.lines("chrome", X(s, [(-.88, .72), (-.3, .74), (.2, .80), (.9, .93)]), d, .012, .006, .003)
-        for k in range(4):  # louvres over the wheels
-            c.lines("trim", U([(s * .76, -1.52 + k * .08), (s * .93, -1.50 + k * .08)]), TOP, .03, .005, 0, 6)
-        bar(c.det["tail"], c.on((s * .36, 3, .745), BACK, .01), c.on((s * .80, 3, .765), BACK, .01), .03, .022)
-        bar(c.det["tail"], c.on((s * .80, 3, .765), BACK, .01), c.on((s * .85, 3, .68), BACK, .01), .03, .022)
-        for x in (.36, .58):
-            plate(c.det["carbon"], [(s * x, 1.80, .11), (s * x, 2.38, .22), (s * x, 2.36, .42), (s * x, 1.80, .16)], (1, 0, 0), .016)
+        c.lines("trim", X(s, [(.60, .70), (.84, .79), (1.02, .83)]), d, .045, .006, .004, 14)  # air for the engine
+        for y0 in (-1.62, 1.62):  # three cuts over every wheel
+            for k in range(3):
+                c.lines("trim", U([(s * .74, y0 + k * .085), (s * .90, y0 + .05 + k * .085)]), TOP, .032, .006, 0, 8)
+        for k in range(4):  # the slats behind the rear wheels
+            c.lines("trim", B(side([(.80, .33 + k * .055), (.88, .35 + k * .055)], s)), BACK, .018, .012, .004, 6)
+        for x in (.30, .60):
+            plate(det["carbon"], [(s * x, 1.80, .11), (s * x, 2.38, .20), (s * x, 2.36, .40), (s * x, 1.80, .16)], (1, 0, 0), .016)
+        # the pipes
+        y = 2.27  # they stand out of the dark hollow
+        lathe(det["trim"], (s * .27, y, .60), (0, 1, 0), [(-.17, .092), (.030, .092), (.038, .084), (.016, .078)], 0, 28)
+        lathe(det["titan"], (s * .27, y, .60), (0, 1, 0), [(0, .070), (.060, .074), (.072, .074), (.072, .064), (.010, .056)], 0, 28)
+        lathe(det["trim"], (s * .27, y + .022, .60), (0, 1, 0), [(0, .058), (.001, 0)], 0, 20)
+    c.lines("tail", B([(-.84, .752), (-.42, .762), (0, .767), (.42, .762), (.84, .752)]), BACK, .034, .018, .010, 60)
+    c.lines("trim", B([(-.86, .742), (-.42, .752), (0, .757), (.42, .752), (.86, .742)]), BACK, .080, .008, .004, 60)
     c.doors([(-.74, .70), (-.82, .45), (-.66, .19), (.24, .19), (.38, .48), (.42, .76)])
-    c.splitter("carbon", .105, [(0, -2.46), (.46, -2.37), (.76, -2.08), (.86, -1.80)])
-    c.splitter("carbon", .13, [(0, 2.20), (.74, 2.28), (.78, 1.78)])
-    c.plates(.17, .38, "JR 345")
-    c.badge(.29, "BAAZ R", .76, .06)
-    lathe(c.det["titan"], (0, 2.10, .575), (0, 1, 0), [(0, .07), (.22, .095), (.27, .102), (.27, .086), (.10, .072)], 0, 8)  # one big eight-sided pipe
-    lathe(c.det["trim"], (0, 2.16, .575), (0, 1, 0), [(0, .078), (.001, 0)], 0, 8)
-    box(c.det["metal"], (0, 1.40, .80), (.54, .78, .14), 0, .9)
+    c.splitter("carbon", .105, [(0, -2.46), (.46, -2.38), (.78, -2.10), (.88, -1.80)])
+    c.splitter("carbon", .13, [(0, 2.24), (.70, 2.30), (.78, 1.78)])
+    c.plates(.225, .32, "LEC 345")
+    c.badge(.29, "BAAZ R", .49, .05)
+    box(det["metal"], (0, 1.40, .80), (.54, .78, .14), 0, .9)
     for k in range(6):
         y = 1.10 + k * .125
-        bar(c.det["carbon"], (-.30, y, .93 - (y - 1.0) * .07), (.30, y, .93 - (y - 1.0) * .07), .05, .014)
-    fin = [(0, .60, 1.06), (0, 1.00, 1.19), (0, 1.62, 1.14), (0, 1.90, .86), (0, 1.00, .92)]
-    plate(c.det["paint"], fin, (1, 0, 0), .022)
+        bar(det["carbon"], (-.30, y, .93 - (y - 1.0) * .07), (.30, y, .93 - (y - 1.0) * .07), .05, .014)
+    plate(det["trim"], [(0, .30, 1.08), (0, .46, 1.17), (0, .60, 1.17), (0, .62, 1.06)], (1, 0, 0), .020)  # a small fin on the roof
     sec = [(-.5, 0), (-.42, .055), (-.15, .085), (.2, .06), (.5, .012), (.5, -.012), (.1, -.04), (-.3, -.045), (-.46, -.03)]
-    loft(c.det["wing"], [[(f * .94, 2.20 - .04 * f * f + a * .34, 1.16 + .30 * (b + a * .16)) for a, b in sec] for f in [k / 10 - 1 for k in range(21)]])
+    loft(det["wingc"], [[(f * .92, 2.20 - .05 * f * f + a * .32, 1.10 + .30 * (b + a * .16)) for a, b in sec] for f in [k / 10 - 1 for k in range(21)]])
     for s in (-1, 1):
-        plate(c.det["wingc"], [(s * .945, 2.00, 1.03), (s * .945, 2.42, 1.06), (s * .945, 2.42, 1.22), (s * .945, 2.10, 1.17)], (1, 0, 0), .016)
-        plate(c.det["wingc"], [(s * .42, 1.95, .80), (s * .42, 2.12, .82), (s * .42, 2.30, 1.12), (s * .42, 2.16, 1.14)], (1, 0, 0), .018)
+        plate(det["wingc"], [(s * .925, 2.00, 1.00), (s * .925, 2.40, 1.04), (s * .925, 2.40, 1.17), (s * .925, 2.10, 1.12)], (1, 0, 0), .016)
+        plate(det["wingc"], [(s * .50, 1.95, .80), (s * .50, 2.12, .82), (s * .50, 2.30, 1.06), (s * .50, 2.16, 1.08)], (1, 0, 0), .018)
     c.mirrors(-.56, .76, key="carbon")
 
 
-CARS = dict(sardar=(SARDAR, sardar, 2.15), faulad=(FAULAD, faulad, 2.15), nawab=(NAWAB, nawab, 1.62), badshah=(BADSHAH, badshah, 1.75), shahanshah=(SHAHANSHAH, shahanshah, 1.45),
-            toofan=(TOOFAN, toofan, 1.56), nafees=(NAFEES, nafees, 1.40), baaz=(BAAZ, baaz, 1.30))
+# Rear-engined sports car: round eyes on fenders that stand higher than the bonnet, one line from the roof to the tail, wide hips.
+SHIKRA = dict(paint=(.085, .52, .018), second=(.012, .012, .013), rim_color=(.014, .015, .017), caliper=(.90, .60, .004), rim="forged", haunch=(.034, .024), round=(.42, .10, .09), fine=78, hips=.065, gap=.024,
+              marker=False, sensors=(.45, .80), reflector=False, cap=(-.79, .745), cowl=.61, most=66000,
+              body=[(-2.25, .58, .17, .70, .24, .72, .40, .66, .50, .45, .52, .525), (-2.05, .79, .14, .86, .24, .88, .48, .82, .665, .54, .585, .565),
+                    (-1.80, .86, .13, .92, .25, .935, .56, .875, .80, .60, .67, .635), (-1.28, .88, .13, .94, .27, .955, .62, .89, .875, .62, .775, .735),
+                    (-.80, .88, .13, .92, .27, .925, .64, .87, .875, .65, .845, .83), (-.30, .87, .13, .90, .27, .90, .64, .855, .872, .67, .885, .90),
+                    (.40, .87, .13, .91, .28, .92, .66, .87, .885, .68, .91, .93), (1.17, .88, .14, 1.00, .32, 1.025, .68, .945, .925, .69, .95, .965),
+                    (1.70, .86, .19, .985, .36, 1.005, .68, .93, .88, .67, .91, .925), (2.06, .79, .28, .93, .44, .95, .65, .885, .81, .62, .835, .85), (2.24, .70, .35, .85, .48, .865, .64, .81, .745, .54, .775, .785)],
+              cabin=[(-1.00, .62, .74, .58, .79, .48, .83, .845), (-.55, .74, .84, .68, .98, .55, 1.09, 1.115), (-.10, .775, .86, .70, 1.06, .56, 1.235, 1.268),
+                     (.22, .78, .87, .70, 1.07, .55, 1.258, 1.292), (.75, .765, .88, .67, 1.05, .52, 1.212, 1.244), (1.25, .71, .88, .60, 1.00, .45, 1.108, 1.132),
+                     (1.72, .61, .85, .50, .925, .36, .975, .99), (2.10, .47, .78, .37, .81, .25, .835, .842)],
+              chaikin=(2, .25), roof_edge=(2, .22), sweep=(.36, 2.0, .20), wheels=(-1.28, .345, .26, 1.17, .365, .32, .945), room=(-.66, 1.02, .34, .97),
+              windows=[([(-.57, .942), (.05, .955), (.46, .965)], [(-.25, 1.082), (.06, 1.158), (.46, 1.17)]), ([(.56, .97), (1.02, .99)], [(.56, 1.158), (.86, 1.10)])],
+              screen=([(-.635, .895), (0, .895), (.635, .895)], [(-.505, 1.165), (0, 1.205), (.505, 1.165)]), rear=([(-.43, 1.0), (.43, 1.0)], [(-.39, 1.17), (.39, 1.17)]))
+
+
+def shikra(c):
+    det = c.det
+    c.mouth([(-.36, .195), (.36, .195), (.42, .28), (.36, .345), (-.36, .345), (-.42, .28)], -2.04, "mesh", 3, "trim", "trim", .006, .011)
+    for s in (-1, 1):
+        c.mouth(side([(.49, .195), (.71, .205), (.75, .30), (.71, .40), (.55, .37)], s), -1.76, "h", 4, "trim", "trim", .009, .011)
+        pocket(c.body, c.M["dark"], [(.60, .50), (.76, .46), (.80, .60), (.74, .74), (.64, .72)], (1, 0, 0), s * 1.35, s * .78, .82)  # intake in the hip
+        for k in range(4):  # outlets behind the rear wheels
+            pocket(c.body, c.M["dark"], side([(.70, .41 + k * .042), (.83, .43 + k * .042), (.83, .452 + k * .042), (.70, .432 + k * .042)], s), BACK, 2.6, 1.98, .97)
+    c.round_lamp(.695, .69, .106)
+    c.tail_lamp([(-.80, .690), (-.40, .700), (0, .703), (.40, .700), (.80, .690)], [(-.80, .742), (-.40, .730), (0, .726), (.40, .730), (.80, .742)], False)
+    c.sk.line(det["tail"], B([(-.80, .716), (.80, .716)]), BACK, .010, .022, 60, thick=.005)  # the thin bright line in it
+    c.splitter("carbon", .135, [(0, -2.295), (.22, -2.285), (.42, -2.235), (.58, -2.145), (.70, -2.02), (.78, -1.87), (.80, -1.78)])
+    c.plates(.42, .585, "LEC 330")
+    c.badge(.545, "SHIKRA", .765, .045)
+    c.doors([(-.60, .885), (-.68, .56), (-.60, .22), (.44, .22), (.60, .50), (.58, .90)])
+    c.handles([(.28, .785)])
+    for s in (-1, 1):
+        d = (-s, 0, 0)
+        c.lines("trim", U([(s * .60, -.88), (s * .595, -1.35), (s * .50, -1.82), (s * .28, -1.99), (0, -2.02)]), TOP, .006, .002, steps=70)  # bonnet
+        c.lines("trim", U([(s * .50, 1.62), (s * .52, 1.90)]), TOP, .006, .002, steps=20)  # engine lid
+        c.lines("paint", U([(s * .18, -1.96), (s * .24, -1.5), (s * .36, -.98)]), TOP, .035, .0, .007, 40)
+        c.lines("trim", X(s, [(.585, .49), (.625, .735), (.75, .755), (.815, .60), (.77, .445), (.585, .49)]), d, .016, .006, .006, 40)  # lip of the intake
+        for k in range(3):
+            c.lines("paint", X(s, [(.62, .545 + k * .055), (.79, .535 + k * .055)]), d, .010, .010, .004, 6)
+        c.lines("carbon", X(s, [(-.86, .185), (0, .185), (.72, .20)]), d, .075, .004, .004)
+        c.lines("drl", F(side([(.53, .425), (.72, .445)], s)), FRONT, .012, .008, .004, 12)  # day light over the intakes
+        c.lines("red", B(side([(.64, .365), (.76, .378)], s)), BACK, .018, .006, .003, 8)  # reflector
+        c.lines("amber", F(side([(.53, .447), (.72, .467)], s)), FRONT, .008, .006, .003, 12)
+        for k in range(9):  # slats over the engine, along the car
+            x = s * (.045 + k * .048)
+            c.lines("trim", U([(x, 1.70), (x * 1.03, 1.93)]), TOP, .026, .003, 0, 8)
+            c.lines("paint", U([(x + s * .024, 1.70), (x * 1.03 + s * .024, 1.93)]), TOP, .010, .006, .004, 8)
+        c.sk.panel(det["trim"], X(s, [(-.62, .325), (.0, .325), (.62, .335)]), X(s, [(-.58, .455), (.0, .455), (.66, .465)]), d, .004, 24, 3)  # the stripe along the door
+        lettering(det["paint"], "SHIKRA RS", .098, lambda a, b: c.sk.on((s * 2, -.04 + s * a, .39 + b), d, .010), fine=3, fat=.035)
+        c.sk.panel(det["trim"], X(s, [(.452, .962), (.568, .967)]), X(s, [(.452, 1.168), (.568, 1.162)]), d, .005, 3, 5)  # the pillar between the windows
+        for k in range(4):  # louvres over the front wheels
+            c.lines("trim", U([(s * .70, -1.40 + k * .06), (s * .845, -1.385 + k * .06)]), TOP, .026, .004, 0, 8)
+    roof = [(-.45, .0), (-.20, -.055), (.20, -.055), (.45, .0)], [(-.40, .82), (-.20, .84), (.20, .84), (.40, .82)]
+    c.sk.panel(det["carbon"], U(roof[0]), U(roof[1]), TOP, .004, 14, 14)  # carbon roof
+    c.sk.panel(det["carbon"], U([(-.30, -2.0), (0, -2.02), (.30, -2.0)]), U([(-.56, -.96), (0, -1.0), (.56, -.96)]), TOP, .006, 18, 20)  # carbon bonnet
+    for s in (-1, 1):
+        c.sk.panel(det["trim"], U([(s * .07, -1.62), (s * .25, -1.56)]), U([(s * .09, -1.30), (s * .31, -1.24)]), TOP, .012, 6, 5)  # nostril
+        for k in range(3):  # open slats on top of the front fenders
+            c.lines("carbon", U([(s * .66, -1.12 + k * .075), (s * .84, -1.06 + k * .075)]), TOP, .042, .006, .012, 8)
+        for k in range(2):  # LED points in the round lamps
+            for j in (-1, 1):
+                p = c.sk.on((s * (.695 + j * .036), -3, .69 + (k * 2 - 1) * .032), FRONT, .040)
+                if p:
+                    box(det["drl"], p, (.022, .010, .018))
+    c.lines("tail", U([(-.26, 1.655), (.26, 1.655)]), TOP, .014, .008, .003, 14)  # third brake light
+    rows = []  # the tail kicks up: a spoiler from hip to hip
+    for k in range(17):
+        x = (k / 8 - 1) * .80
+        y = 2.13 - .16 * (abs(x) / .80) ** 2.4
+        z = c.on((x, y - .10, 3), TOP).z
+        h = .052 * (1 - .55 * (abs(x) / .80) ** 3)
+        rows.append([(x, y - .17, c.on((x, y - .17, 3), TOP).z - .004), (x, y - .07, z + h * .42), (x, y + .035, z + h), (x, y + .045, z + h - .010), (x, y + .015, z + h * .35 - .02), (x, y - .03, z - .05)])
+    loft(det["wing"], rows)
+    sec = [(-.5, 0), (-.4, .06), (-.1, .085), (.3, .05), (.5, .01), (.5, -.012), (0, -.035), (-.4, -.03)]  # the big wing over it
+    loft(det["wing"], [[(f * .86, 2.13 - .03 * f * f + a * .32, 1.285 + .20 * (b + a * .12)) for a, b in sec] for f in [k / 8 - 1 for k in range(17)]])
+    for s in (-1, 1):
+        plate(det["wingc"], [(s * .875, 1.93, 1.19), (s * .875, 2.33, 1.22), (s * .875, 2.33, 1.335), (s * .875, 2.02, 1.32)], (1, 0, 0), .016)
+        foot = c.on((s * .40, 1.78, 3), TOP).z
+        neck = [(1.66, foot - .03), (1.86, foot - .03), (2.02, 1.10), (2.14, 1.30), (2.10, 1.335), (2.00, 1.30), (1.88, 1.12)]  # swan neck: it takes the blade from above
+        plate(det["wingc"], [(s * .40, y, z) for y, z in neck], (1, 0, 0), .022)
+    c.sk.panel(det["trim"], B([(-.60, .335), (0, .335), (.60, .335)]), B([(-.52, .485), (0, .50), (.52, .485)]), BACK, .008, 24, 4)  # the dark middle of the bumper
+    for x in (-.44, -.28, .28, .44):
+        y = c.sk.on((x, 3, .40), BACK).y
+        plate(det["carbon"], [(x, y - .16, .30), (x, y + .05, .33), (x, y + .045, .44), (x, y - .02, .47)], (1, 0, 0), .013)
+    for s in (-1, 1):
+        p = c.sk.on((s * .125, 3, .405), BACK)
+        for key, prof in (("chrome", [(-.05, .066), (.055, .070), (.062, .066), (.062, .060)]), ("titan", [(.062, .060), (.0, .056), (-.05, .054)]), ("trim", [(-.045, .055), (-.044, 0)])):
+            lathe(det[key], p, (0, 1, 0), prof, 0, 32)
+    for s in (-1, 1):  # round mirrors: a painted shell on a dark foot
+        root = c.on((s * 2, -.42, .925), (-s, 0, 0))
+        oval = lambda x, k, dy, front=1.0: [(s * x, -.42 + dy + (front if math.cos(a) < 0 else .55) * .075 * k * math.cos(a), 1.02 + .058 * k * math.sin(a)) for a in (2 * PI * j / 18 for j in range(18))]
+        loft(det["paint"], [oval(*r) for r in ((.835, .30, 0), (.845, .72, 0), (.875, .93, 0), (.93, 1.0, 0), (.99, .98, .004), (1.03, .85, .010), (1.052, .58, .016), (1.058, .25, .02))])
+        lathe(det["trim"], (s * .948, -.38, 1.02), (0, 1, 0), [(-.012, .040), (.006, .053), (.008, .049)], 0, 24)
+        lathe(det["chrome"], (s * .948, -.373, 1.02), (0, 1, 0), [(-.001, .050), (0, 0)], 0, 24)
+        c_ = Vector((s * .875, -.42, .972))
+        loft(det["trim"], [[p + Vector((0, a * w, b * h)) for a, b in ((-1, -.6), (-.5, -1), (.5, -1), (1, -.6), (1, .6), (.5, 1), (-.5, 1), (-1, .6))] for p, w, h in ((root - Vector((s * .03, 0, .0)), .055, .014), (root.lerp(c_, .5), .042, .013), (c_, .040, .016))])
+        bar(det["amber"], (s * .90, -.4915, 1.015), (s * 1.02, -.480, 1.018), .008, .010)
+
+
+MUSCLE = dict(paint=(.50, .012, .008), second=(.01, .01, .011), rim_color=(.018, .018, .021), caliper=(.50, .012, .01), rim="twin5", fin=1.05, haunch=(.03, .045),
+              body=[(-2.38, .78, .17, .86, .26, .87, .52, .82, .69, .50, .73, .74), (-2.18, .88, .15, .95, .27, .96, .56, .88, .77, .58, .81, .82),
+                    (-1.80, .90, .15, .98, .29, .99, .60, .91, .86, .62, .88, .90), (-1.36, .90, .15, 1.0, .31, 1.02, .64, .92, .90, .64, .91, .94),
+                    (-.90, .90, .15, .97, .31, .98, .67, .90, .92, .64, .94, .97), (0.0, .90, .15, .95, .31, .97, .70, .89, .94, .65, .97, .98),
+                    (.90, .90, .15, .98, .32, .99, .73, .91, .97, .65, .99, 1.0), (1.36, .90, .16, 1.01, .34, 1.03, .74, .92, 1.0, .65, 1.01, 1.02),
+                    (2.0, .86, .21, .97, .39, .98, .76, .89, .99, .62, 1.01, 1.02), (2.38, .78, .32, .88, .46, .89, .72, .83, .92, .56, .95, .96)],
+              cabin=[(-.90, .72, .84, .70, .88, .60, .93, .95), (-.55, .80, .90, .75, 1.00, .61, 1.11, 1.13), (-.05, .82, .92, .75, 1.13, .60, 1.31, 1.34),
+                     (.40, .82, .92, .74, 1.16, .60, 1.35, 1.38), (.95, .80, .92, .72, 1.13, .57, 1.29, 1.32), (1.50, .76, .92, .68, 1.04, .52, 1.15, 1.17), (2.02, .68, .94, .60, .98, .46, 1.02, 1.03)],
+              chaikin=(1, .20), sweep=(.26, 2.4, .10), wheels=(-1.36, .345, .28, 1.36, .345, .28, 1.06), room=(-.60, 1.45, .36, 1.0), back_seat=.92,
+              windows=[([(-.48, 1.02), (.50, 1.045)], [(-.12, 1.22), (.50, 1.30)]), ([(.61, 1.05), (1.36, 1.08)], [(.61, 1.30), (1.05, 1.22)])],
+              screen=([(-.64, 1.01), (0, 1.01), (.64, 1.01)], [(-.51, 1.26), (0, 1.30), (.51, 1.26)]), rear=([(-.54, 1.07), (.54, 1.07)], [(-.45, 1.25), (.45, 1.25)]))
+
+
+def muscle(c):
+    # a long bonnet with a black vent, one wide dark face with three bars of light a side, three upright bars at the tail, four pipes under a black panel
+    det = c.det
+    c.mouth([(-.44, .47), (.44, .47), (.52, .55), (.46, .655), (-.46, .655), (-.52, .55)], -2.20, "mesh", 4, "trim", "trim", .008, .016)
+    c.mouth([(-.54, .215), (.54, .215), (.60, .30), (.48, .375), (-.48, .375), (-.60, .30)], -2.16, "h", 3, "trim", "trim", .014)
+    for s in (-1, 1):
+        c.mouth(side([(.68, .24), (.80, .26), (.81, .42), (.72, .44)], s), -2.04, "h", 2, "trim", "trim")
+    c.skin()
+    c.lamp([(.56, .565), (.80, .59)], [(.52, .665), (.83, .685)], [[(.60, .655), (.575, .585)], [(.68, .665), (.655, .59)], [(.76, .672), (.735, .597)]], [])
+    c.sk.panel(det["carbon"], B([(-.76, .60), (0, .59), (.76, .60)]), B([(-.78, .82), (0, .83), (.78, .82)]), BACK, .005, 24, 6)
+    for s in (-1, 1):
+        for x in (.50, .60, .70):  # three upright bars
+            c.lines("trim", B(side([(x - .010, .625), (x + .010, .80)], s)), BACK, .074, .010, .006, 8)
+            c.lines("tail", B(side([(x - .009, .635), (x + .009, .79)], s)), BACK, .048, .020, .008, 8)
+    c.sk.panel(det["trim"], B([(-.72, .26), (.72, .26)]), B([(-.76, .40), (.76, .40)]), BACK, .006, 20, 4)
+    c.splitter("carbon", .145, [(0, -2.46), (.52, -2.40), (.84, -2.08), (.88, -1.86)])
+    c.splitter("carbon", .25, [(0, 2.42), (.64, 2.38), (.78, 1.92)])
+    for x in (-.30, -.10, .10, .30):
+        plate(det["carbon"], [(x, 2.08, .20), (x, 2.44, .26), (x, 2.42, .40), (x, 2.08, .32)], (1, 0, 0), .012)
+    c.plates(.425, .50, "LEC 500")
+    c.badge(.71, "MUSCLE GT", .70, .05)
+    c.doors([(-.74, .94), (-.82, .56), (-.70, .24), (.46, .24), (.62, .56), (.56, .98)])
+    c.handles([(.34, .86)], "trim")
+    c.sk.panel(det["second"], U([(-.52, -.03), (0, -.07), (.52, -.03)]), U([(-.49, .92), (0, .96), (.49, .92)]), TOP, .004, 18, 18)  # black roof
+    c.sk.panel(det["trim"], U([(-.30, -1.62), (.30, -1.62)]), U([(-.34, -1.30), (.34, -1.30)]), TOP, .004, 14, 6)  # the vent in the bonnet
+    for k in range(5):
+        c.lines("carbon", U([(-.30, -1.59 + k * .062), (.30, -1.59 + k * .062)]), TOP, .034, .014, .004, 14)
+    for s in (-1, 1):
+        d = (-s, 0, 0)
+        c.lines("paint", U([(s * .36, -2.28), (s * .42, -1.6), (s * .46, -.92)]), TOP, .045, .0, .014)
+        c.lines("trim", U([(s * .66, -.92), (s * .64, -1.7), (s * .54, -2.22)]), TOP)
+        c.lines("paint", X(s, [(-.84, .40), (0, .40), (.86, .50)]), d, .034, .002, .014)
+        c.lines("paint", X(s, [(-1.5, .80), (-.2, .84), (.5, .86), (1.0, .93), (1.9, .94)]), d, .024, .0, .010)  # the line that jumps over the rear wheel
+        c.lines("carbon", X(s, [(-.92, .19), (0, .19), (.92, .20)]), d, .08, .004, .010)
+        c.lines("trim", X(s, [(-.95, .52), (-.91, .68)]), d, .04, .006, .004, 8)
+        plate(det["carbon"], [(s * .86, -2.10, .155), (s * .965, -1.86, .155), (s * .965, -1.86, .32), (s * .87, -2.06, .26)], (1, -.4, 0), .012)
+        plate(det["wingc"], [(s * .56, 2.06, 1.00), (s * .56, 2.22, .99), (s * .56, 2.32, 1.10), (s * .56, 2.18, 1.11)], (1, 0, 0), .020)
+    loft(det["wingc"], [[(f * .80, 2.24 - .06 * f * f + a * .24, 1.115 - .02 * f * f + .28 * (b + a * .14)) for a, b in [(-.5, 0), (-.42, .055), (-.15, .085), (.2, .06), (.5, .012), (.5, -.012), (.1, -.04), (-.3, -.045), (-.46, -.03)]] for f in [k / 8 - 1 for k in range(17)]])
+    c.mirrors(-.58, .98, key="carbon")
+    for x in (.50, .65):
+        c.exhaust(x, .32, .056, 22)
+
+
+CARS = dict(shikra=(SHIKRA, shikra, 1.38), sardar=(SARDAR, sardar, 2.15), faulad=(FAULAD, faulad, 2.15), nawab=(NAWAB, nawab, 1.62), badshah=(BADSHAH, badshah, 1.75), shahanshah=(SHAHANSHAH, shahanshah, 1.45),
+            toofan=(TOOFAN, toofan, 1.56), nafees=(NAFEES, nafees, 1.40), baaz=(BAAZ, baaz, 1.30), muscle_gt=(MUSCLE, muscle, 1.46))
 
 
 def build(name):
     C, detail, high = CARS[name]
     c = Car(name, C)
     detail(c)
-    c.done(long=(4.4, 5.2), high=high)
+    c.done(long=(4.4, 5.2), high=high, most=C.get("most", 52000))
 
 
 if __name__ == "__main__":
@@ -795,4 +1119,4 @@ if __name__ == "__main__":
     for car in [a for a in args if a in CARS] or CARS:
         build(car)
         if "preview" in args:
-            H.pictures(car, args[args.index("preview") + 1], .66 if CARS[car][2] > 2 else .8, views=(0, 2))
+            H.pictures(car, args[args.index("preview") + 1], .66 if CARS[car][2] > 2 else .8, views=(0, 1, 2, 3, 4, 5) if car == "shikra" else (0, 2))

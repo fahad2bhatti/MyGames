@@ -5,13 +5,13 @@ extends RefCounted
 #  - a ring of distant mountains behind the map, hazed into the sky
 #  - lake fix: the water sheet floated above a hollow on its north side (dark strip); the bank is raised under it
 #  - a light colour grade
-# Every texture is generated at start-up, so nothing has to be downloaded. Optional CC0 photo textures are used
-# instead when present: res://assets/textures/grass.jpg, rock.jpg, asphalt.jpg (see the upgrade notes).
+# Every texture is generated at start-up, but for the asphalt: a CC0 photo (assets/textures/SOURCES.md), on HIGH only. Optional CC0
+# photo textures are used instead when present: res://assets/textures/grass.jpg, rock.jpg (see the upgrade notes).
 # GFX LOW (pause menu, or by itself on a slow phone) keeps the plain materials and no sun shadow, at 30 FPS.
 # RESOLUTION is a choice of its own: 480p, 720p, 1080p or AUTO.
 
 const GFX_FILE := "user://gfx.cfg"
-const HEIGHTS: Array[int] = [480, 720, 1080]
+const HEIGHTS: Array[int] = [480, 720, 900, 1080]
 const SLOW_LOOP := 12.0 # ms; the Redmi (Helio G85 class) needs 8, and its chip is on the list. shortcut: only far slower processors count, lower it with more phones measured
 const TEX_DIR := "res://assets/textures/"
 const WATER_Y := 40.4
@@ -22,8 +22,11 @@ const ROAD_GAP := Rect2(-777, 268, 59, 71.1)          # no water here: past the 
 static var _detail: ImageTexture
 static var _bump: ImageTexture
 static var _shaders := {}
+static var _shaders_lock := Mutex.new()
 static var _rested := 0 # ms
 static var _loop := -1.0 # ms
+static var _top := 0     # FPS, see top_rate()
+static var _asked := 0.0 # FPS
 static var ending: Semaphore # the game quits: the thread stops at its next rest(), see regions.gd
 static var stopped := false
 
@@ -74,11 +77,20 @@ static func _loop_ms() -> float: # how long the processor takes for the same sma
 		_loop = best
 	return _loop
 
-static func traffic() -> bool:
-	return _read("traffic", true)
+const TRAFFIC := {"OFF": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3}
 
-static func set_traffic(on: bool) -> void:
-	_write("traffic", on)
+static func traffic() -> int:
+	var v: Variant = _read("traffic", 2)
+	return clampi(v, 0, 3) if v is int else 2 if v else 0 # it was ON or OFF until 2026-12-30
+
+static func set_traffic(level: int) -> void:
+	_write("traffic", level)
+
+static func traffic_name() -> String:
+	return TRAFFIC.find_key(traffic())
+
+static func crowd() -> float: # share of the vehicles on every road
+	return [0.0, 0.25, 0.5, 1.0][traffic()]
 
 # Lines of the 3D picture. 0 = AUTO: the most this phone keeps up with (found by slower()).
 static func resolution() -> int:
@@ -95,7 +107,8 @@ static func next_resolution(screen: int) -> void: # AUTO, then each size this sc
 
 static func slower() -> void: # AUTO only: one size down
 	if resolution() == 0:
-		_write("auto_lines", HEIGHTS[maxi(HEIGHTS.find(lines()) - 1, 0)])
+		var least := 1 if fast() else 0 # at 90 FPS and 480 lines the far road is a blur
+		_write("auto_lines", HEIGHTS[maxi(HEIGHTS.find(lines()) - 1, least)])
 
 static func resolution_name() -> String:
 	return ("AUTO (%dp)" if resolution() == 0 else "%dp") % lines()
@@ -103,14 +116,59 @@ static func resolution_name() -> String:
 static func scale(screen: Vector2i) -> float: # of the 3D picture; the UI stays crisp
 	return clampf(float(lines()) / mini(screen.x, screen.y), 0.25, 1.0)
 
+# FRAME RATE. Android holds a game at 60 FPS, which is 45 on a 90 Hz screen, until it asks for more.
+static func fast() -> bool:
+	return top_rate() > 60 and _read("fast", false)
+
+static func set_fast(on: bool) -> void:
+	_write("fast", on)
+	_write("res", 0) # a size chosen for 45 FPS would hold it back
+	_write("auto_lines", HEIGHTS[-1])
+
+static func top_rate() -> int: # the most this phone's screen can show; 60 where the game cannot ask for it
+	if _top == 0:
+		_top = 60
+		if _surface():
+			for m: Variant in _view().getDisplay().getSupportedModes():
+				_top = maxi(_top, roundi(m.getRefreshRate()))
+	return _top
+
+static func goal() -> float: # FPS the phone gives the game at this moment
+	var hz := DisplayServer.screen_get_refresh_rate()
+	return 45.0 if hz <= 0.0 else hz if fast() else minf(hz, 60.0)
+
+static func _view() -> Variant:
+	return Engine.get_singleton("AndroidRuntime").getActivity().getGodot().getRenderView().getView()
+
+static func _surface() -> Variant: # null: not Android, or older than Android 11
+	if not Engine.has_singleton("AndroidRuntime"):
+		return null
+	var s: Variant = _view().getHolder().getSurface()
+	return s if s and s.has_java_method("setFrameRate") else null
+
+static func ask_rate(again := false) -> void: # again: Android has made the surface anew
+	var hz := float(top_rate()) if fast() else 0.0 # 0: as the system likes
+	if hz == _asked and not (again and hz > 0.0):
+		return
+	var s: Variant = _surface()
+	if s == null:
+		return
+	_asked = hz
+	s.setFrameRate(hz, 0)
+	var tree: SceneTree = Engine.get_main_loop()
+	await tree.create_timer(0.5).timeout
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED) # Godot's frame pacing keeps the old rate until the swapchain is made anew
+	await tree.process_frame
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED) # see main.gd _ready()
+
 # On a phone that manages 24 FPS, frames cover 2 or 3 physics steps by turns and the road jerks past. At a steady 30 each covers 2.
 static func apply(main: Node) -> void:
 	var on := high()
 	var vp: Viewport = main.get_viewport()
 	vp.scaling_3d_scale = scale(main.get_window().size)
-	vp.msaa_3d = Viewport.MSAA_2X if on else Viewport.MSAA_DISABLED # 0.3 ms on a Pixel 7a
-	main._sun.shadow_enabled = on
-	if not on:
+	vp.msaa_3d = Viewport.MSAA_2X if on and not fast() else Viewport.MSAA_DISABLED # 0.3 ms on a Pixel 7a
+	main._sun.shadow_enabled = on and not fast() # 64 -> 80 FPS on a Pixel 7a
+	if not on and not fast():
 		Engine.max_fps = 30
 	elif Engine.max_fps == 30:
 		Engine.max_fps = 0
@@ -189,11 +247,14 @@ static func _photo(file: String) -> Texture2D:
 	return load(p) as Texture2D if ResourceLoader.exists(p) else null
 
 static func _shader(key: String, code: String) -> Shader:
+	_shaders_lock.lock() # regions.gd's thread asks too, also while a scene loads
 	if not _shaders.has(key):
 		var s := Shader.new()
 		s.code = code
 		_shaders[key] = s
-	return _shaders[key]
+	var found: Shader = _shaders[key]
+	_shaders_lock.unlock()
+	return found
 
 # ---------------- Shaders ----------------
 const TERRAIN_SHADER := """
@@ -253,7 +314,7 @@ const SURFACE_SHADER := """
 shader_type spatial;
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform sampler2D bump : filter_linear_mipmap, repeat_enable;
-uniform sampler2D photo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D photo : filter_linear_mipmap_anisotropic, repeat_enable; // of asphalt: r, g slope, b roughness, a brightness
 uniform float use_photo = 0.0;
 uniform float photo_scale = 0.25;
 uniform vec3 base : source_color = vec3(0.07);
@@ -267,6 +328,10 @@ uniform float bump_amt = 0.2;
 uniform float tri = 0.0;
 uniform float tint = 0.0; // 1: base times the vertex colour
 uniform float wet = 0.0; // rain: darker, with pools that mirror the sky
+uniform float drops = 1.0; // 0: the car is in a tunnel, no drops land around it
+uniform mat4 car_from; // into the box around the player's car, whose picture and shade lie on the soaked road
+uniform vec3 car_half = vec3(0.0); // half its size; 0: none (LOW has a flat shadow)
+uniform vec3 car_paint = vec3(0.1); // as lit as it is now
 varying vec3 wp;
 varying vec3 wn;
 
@@ -293,7 +358,10 @@ void fragment() {
 	vec3 col = base * mix(vec3(1.0), COLOR.rgb, tint) * mix(1.0 - vary, 1.0 + vary, d.r) * mix(1.0 - patch_amt, 1.0 + patch_amt, big.g);
 	col += vec3(0.16, 0.155, 0.15) * step(1.0 - speck * 0.3, d.g) * near;
 	if (use_photo > 0.5) {
-		col = mix(col, texture(photo, wp.xz * photo_scale).rgb * mix(0.85, 1.15, big.r), near * 0.9);
+		vec4 real = texture(photo, wp.xz * photo_scale);
+		col *= real.a * 2.0;
+		bb = real.rg;
+		d.b = real.b;
 	}
 	ALBEDO = col;
 	ROUGHNESS = mix(rough_lo, rough_hi, d.b);
@@ -311,7 +379,26 @@ void fragment() {
 			vec2 off = fract(wp.xz * 3.0) - 0.3 - 0.4 * rnd;
 			float age = fract(TIME * 1.6 + rnd.x);
 			float dist = length(off);
-			b += off / max(dist, 0.001) * smoothstep(0.07, 0.0, abs(dist - age * 0.3)) * (1.0 - age) * 0.35 * close * wet;
+			b += off / max(dist, 0.001) * smoothstep(0.07, 0.0, abs(dist - age * 0.3)) * (1.0 - age) * 0.35 * close * wet * drops;
+		}
+		vec3 q = (car_from * vec4(wp, 1.0)).xyz;
+		if (car_half.x > 0.0 && dot(q, q) < 200.0) { // the Mobile renderer has no screen reflections: follow the mirrored ray to the car
+			vec3 look = normalize(wp - CAMERA_POSITION_WORLD);
+			vec3 up = normalize(n + vec3(b.x, 0.0, b.y) * 0.5);
+			vec3 r = mat3(car_from) * reflect(look, up);
+			vec3 size = car_half * vec3(1.12, 1.35, 1.08); // an egg about the size of the car: no hard edges, as on rough asphalt
+			vec3 p = (q + vec3(0.0, car_half.y * 0.5, 0.0)) / size;
+			r /= size;
+			float mid = -dot(p, r) / dot(r, r);
+			float off = dot(p, p) - mid * mid * dot(r, r);
+			float seen = max(smoothstep(1.0, 0.4, off) * step(0.0, mid), smoothstep(1.0, 0.6, dot(p, p)));
+			vec3 hit = p + r * max(mid - sqrt(max(1.0 - off, 0.0) / dot(r, r)), 0.0);
+			vec3 c = mix(car_paint * 0.1, car_paint, smoothstep(-0.2, 0.1, hit.y) * (1.0 - 0.85 * smoothstep(0.45, 0.65, hit.y))); // sill, body, glass
+			c += vec3(2.2, 0.04, 0.02) * smoothstep(-0.4, -0.65, hit.z) * smoothstep(0.3, 0.05, abs(hit.y - 0.3)) * smoothstep(0.15, 0.5, abs(hit.x)); // tail lights
+			EMISSION = c * seen * (0.1 + 1.1 * pow(1.0 - max(dot(-look, up), 0.0), 5.0)) * mix(0.55, 1.0, pool);
+			float under = (1.0 - smoothstep(0.0, 0.7, length(max(abs(q.xz) - car_half.xz + 0.35, 0.0)))) * (1.0 - smoothstep(0.3, 2.0, -q.y - car_half.y));
+			ALBEDO *= 1.0 - 0.85 * under;
+			SPECULAR *= (1.0 - seen) * (1.0 - under); // the car hides the sky: a dark decal alone does not show on a road that shines
 		}
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x, b.y * tri, b.y)), 0.0)).xyz);
@@ -380,7 +467,7 @@ void fragment() {
 """
 
 # ---------------- Apply ----------------
-static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, speck: float, rlo: float, rhi: float, bump: float, tri: bool, photo: Texture2D = null, photo_scale := 0.25) -> ShaderMaterial:
+static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, speck: float, rlo: float, rhi: float, bump: float, tri: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader("surface", SURFACE_SHADER)
 	m.set_shader_parameter("detail", _detail)
@@ -394,10 +481,15 @@ static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, 
 	m.set_shader_parameter("rough_hi", rhi)
 	m.set_shader_parameter("bump_amt", bump)
 	m.set_shader_parameter("tri", 1.0 if tri else 0.0)
-	if photo:
-		m.set_shader_parameter("photo", photo)
-		m.set_shader_parameter("use_photo", 1.0)
-		m.set_shader_parameter("photo_scale", photo_scale)
+	return m
+
+static func asphalt() -> ShaderMaterial: # of every road but the desert's
+	if not high():
+		return _surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
+	var m := _surface_mat(Color(0.25, 0.25, 0.255), 0.22, 0.12, 0.10, 0.0, 0.72, 0.95, 0.3, false)
+	m.set_shader_parameter("photo", load(TEX_DIR + "asphalt.png"))
+	m.set_shader_parameter("use_photo", 1.0)
+	m.set_shader_parameter("photo_scale", 1.0 / 2.1) # a tile is 2.1 m
 	return m
 
 # The roadside gravel's material as earth, coloured by the vertices.
@@ -434,7 +526,6 @@ static func style(root: Node) -> void:
 	if not high():
 		return
 	_textures()
-	var asphalt := _photo("asphalt.jpg")
 	var mats := {}
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
@@ -443,17 +534,17 @@ static func style(root: Node) -> void:
 				continue
 			var key := src.resource_name
 			if not mats.has(key):
-				mats[key] = _material_for(key, src, asphalt)
+				mats[key] = _material_for(key, src)
 			if mats[key]:
 				mi.set_surface_override_material(s, mats[key])
 
-static func _material_for(key: String, src: BaseMaterial3D, asphalt: Texture2D) -> Material:
+static func _material_for(key: String, src: BaseMaterial3D) -> Material:
 	var c := src.albedo_color
 	match key:
 		"Grass":
 			return _terrain_mat()
 		"Asphalt":
-			return _surface_mat(c, 0.22, 0.28, 0.14, 0.55, 0.62, 0.92, 0.18, false, asphalt, 0.2)
+			return asphalt()
 		"Gravel":
 			return _surface_mat(c * Color(0.74, 0.72, 0.70), 0.35, 0.35, 0.18, 0.45, 0.85, 1.0, 0.45, false)
 		"Rock", "ShoreRock":
@@ -531,12 +622,19 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 	parent.add_child(mi)
 	return m
 
-# Gentle grade: a little more contrast and colour than the flat default; affordable on Mobile.
+# Gentle grade: a little more contrast and colour than the flat default, on HIGH also a film's: cool shadows, warm lights.
 static func grade(env: Environment) -> void:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.07
 	env.adjustment_saturation = 1.08
 	env.adjustment_brightness = 0.98
+	if high():
+		var film := Gradient.new() # what each of red, green and blue becomes
+		film.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+		film.colors = PackedColorArray([Color(0.0, 0.004, 0.016), Color(0.225, 0.245, 0.265), Color(0.5, 0.5, 0.495), Color(0.78, 0.76, 0.73), Color(1.0, 0.99, 0.955)])
+		var strip := GradientTexture1D.new()
+		strip.gradient = film
+		env.adjustment_color_correction = strip
 	env.fog_light_color = Color(0.67, 0.74, 0.81) # gentle blue-grey haze for atmospheric depth
 	env.fog_density = 0.00085
 	env.ambient_light_energy = 1.22 # slight boost so shaded leaf undersides read softly

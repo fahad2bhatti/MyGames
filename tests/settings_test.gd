@@ -110,7 +110,7 @@ func _run() -> void:
 	_check(arrows.size() == 2 and arrows.all(func(b: Button) -> bool: return not b.is_visible_in_tree()), "tilt hides the arrows")
 	Settings.set_tilt(false)
 	_check(arrows.all(func(b: Button) -> bool: return b.is_visible_in_tree()), "and they are back at once")
-	arrows[0].position = Vector2(300, 400) # headless lays them out for a 64 px window
+	arrows[0].position = Vector2(560, 300) # where no other button is, whatever window headless lays them out for
 	await process_frame
 	await _touch(arrows[0], true)
 	var held: float = car.steer_override
@@ -126,8 +126,8 @@ func _run() -> void:
 	var wrong := []
 	for players: Dictionary in [sfx._loops, sfx._shots]:
 		for nm: String in players:
-			var engine: bool = nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff"]
-			if players[nm].bus != (&"ENGINE" if engine else &"EFFECTS"):
+			var engine: bool = nm.begins_with("engine_") or nm in ["turbo", "shift", "pop", "blowoff", "starter"]
+			if players[nm].bus != (&"ENGINE" if engine else &"EFFECTS" if nm in ["gate", "close", "time_up", "click", "respawn"] else &"WORLD"):
 				wrong.append(nm)
 	_check(wrong.is_empty() and sfx._shots.click.bus == &"EFFECTS" and sfx._shots.pop.bus == &"ENGINE", "every sound on its bus %s" % [wrong])
 	var e := AudioServer.get_bus_index(&"ENGINE")
@@ -139,7 +139,7 @@ func _run() -> void:
 	var other: Node = sfx.get_script().new() # what a scene reload does
 	root.add_child(other)
 	other.setup(car, true)
-	_check(AudioServer.bus_count == 3 and AudioServer.get_bus_volume_linear(e) == 0.0, "a reload adds no bus and keeps the volume")
+	_check(AudioServer.bus_count == 4 and AudioServer.get_bus_volume_linear(e) == 0.0, "a reload adds no bus and keeps the volume")
 	other.free()
 	DirAccess.remove_absolute(Settings.FILE)
 	print("PASS" if ok else "FAIL")

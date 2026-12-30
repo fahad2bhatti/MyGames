@@ -59,18 +59,35 @@ func _run() -> void:
 	main._fps_n = 0
 	for i in 15 * 40: # one decision at 40 FPS
 		main._watch_fps(1.0 / 40.0)
-	_check(Gfx.lines() == 720 and Gfx.high(), "40 FPS: AUTO goes one size down")
+	_check(Gfx.lines() == 900 and Gfx.high(), "40 FPS: AUTO goes one size down")
 	var seen := []
-	for i in 4:
+	for i in 5:
 		Gfx.next_resolution(1080)
 		seen.append(Gfx.resolution())
-	_check(seen == [480, 720, 1080, 0] and Gfx.lines() == 1080, "the button goes through all sizes, back to a fresh AUTO")
+	_check(seen == [480, 720, 900, 1080, 0] and Gfx.lines() == 1080, "the button goes through all sizes, back to a fresh AUTO")
 	for i in 4:
 		Gfx.next_resolution(720)
 		seen.append(Gfx.resolution())
-	_check(not 1080 in seen.slice(4), "a 720 screen is not offered 1080")
+	_check(not 1080 in seen.slice(5), "a 720 screen is not offered 1080")
 	Gfx._write("res", 1080)
 	_drive(main, 40.0)
 	_check(Gfx.lines() == 1080, "a size chosen by hand stays")
+	_check(not Gfx.fast() and Gfx.top_rate() == 60, "no Android phone: no FRAME RATE to choose")
+	Gfx._top = 90
+	Gfx.set_fast(true)
+	Gfx.apply(main)
+	_check(Gfx.fast() and Gfx.lines() == 1080 and not main._sun.shadow_enabled and Engine.max_fps == 0, "90 FPS: no shadows, the size is AUTO's")
+	_drive(main, 40.0)
+	_drive(main, 40.0)
+	_drive(main, 40.0)
+	_check(Gfx.lines() == 720, "90 FPS: never below 720 lines")
+	Gfx.set_high(false)
+	Gfx.apply(main)
+	_check(Engine.max_fps == 0, "90 FPS on LOW: not held at 30")
+	Gfx.set_fast(false)
+	Gfx.apply(main)
+	_check(Engine.max_fps == 30, "NORMAL on LOW: held at 30 again")
+	Gfx._top = 0
+	DirAccess.remove_absolute(Gfx.GFX_FILE)
 	print("PASS" if ok else "FAIL")
 	quit()

@@ -41,9 +41,10 @@ func _run() -> void:
 	await process_frame
 	_check(not intro.is_queued_for_deletion() and current_scene.menu.page == "start", "a tap too early does nothing")
 	_check(await _wait(func(): return intro.tap.modulate.a > 0.5), "the car, then TAP TO START")
-	_check(intro.credit.modulate.a == 0.0 and intro.body.modulate.a == 1.0 and intro.lights.modulate.a == 1.0, "the car is fully lit, the credit gone")
+	_check(intro.credit.modulate.a == 0.0 and intro.body.modulate.a == 1.0 and intro.lights.modulate.a == 1.0 and intro.title.modulate.a == 1.0, "the car is fully lit, the name over it, the credit gone")
 	_tap()
 	_check(await _wait(func(): return not is_instance_id_valid(id), 3.0) and current_scene.menu.page == "start" and paused, "a tap opens the start page, and only that")
+	_check(await _wait(func(): return current_scene.menu._env.background_energy_multiplier == 1.0, 3.0), "the lamps of the garage come on and stay on")
 	_tap()
 	_check(current_scene.menu.page == "menu", "START ENGINE can be tapped then")
 	_check(load("res://scripts/gfx.gd")._read("started", false), "...and only the first")

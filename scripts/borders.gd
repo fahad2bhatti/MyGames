@@ -22,7 +22,6 @@ var map_lines: Array[PackedVector2Array] = [] # for the minimap
 var _lines: Array[PackedVector3Array] = []    # tunnel, sand: from south to north, z always falls
 var _lamp: OmniLight3D
 var _bars: Array[Node3D] = []
-var _shut: Array[CollisionShape3D] = []
 var _mouth := 0.0         # z of the tunnel's northern end
 var _tilt := 0.0          # the ring's slope where the sand road meets it, m per m to the left
 
@@ -62,7 +61,7 @@ func build() -> void:
 		for p in l:
 			flat.append(Vector2(p.x, p.z))
 		map_lines.append(flat)
-	var asphalt := Gfx._surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
+	var asphalt := Gfx.asphalt()
 	_tunnel(asphalt)
 	_sand(asphalt)
 	for k in 2:
@@ -87,13 +86,15 @@ func _left(k: int, i: int) -> Vector2:
 	return Vector2(t.z, -t.x).normalized()
 
 func on(p: Vector3) -> int: # 0: in the tunnel, 1: on the sand road, -1: elsewhere
+	if not visible: # the chain from Islamabad lies in a world of its own
+		return -1
 	for k in 2:
 		if p.z < _lines[k][0].z and p.z > _lines[k][-1].z and absf(_along(k, p)[2]) < (TUBE + 1.0 if k == 0 else BESIDE):
 			return k
 	return -1
 
 func inside(p: Vector3) -> bool: # in the tunnel, also in the last bit of it, where the northern road has begun
-	return p.z < _lines[0][0].z and p.z > _mouth and absf(p.x - _lines[0][-1].x) < 40.0
+	return visible and p.z < _lines[0][0].z and p.z > _mouth and absf(p.x - _lines[0][-1].x) < 40.0
 
 func road_y(p: Vector3) -> float:
 	var k := on(p)
@@ -153,7 +154,7 @@ func _mesh(nm: String, st: SurfaceTool, mat: Material, solid := &"") -> MeshInst
 			mi.get_child(0).add_to_group(&"rail")
 	return mi
 
-func _plain(c: Color, lit := false) -> StandardMaterial3D:
+static func _plain(c: Color, lit := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.roughness = 0.9
@@ -212,10 +213,12 @@ func _tunnel(asphalt: Material) -> void: # from the city's gate to the portal th
 	add_child(_lamp)
 
 func light(p: Vector3) -> void: # every frame, by regions.gd
-	_lamp.visible = inside(p)
+	var own: Node3D = get_parent().own
+	var deep: float = _lines[0][0].z - p.z if inside(p) else own.deep(p) if own and own.has_method("deep") else -1.0
+	_lamp.visible = deep >= 0.0
 	if _lamp.visible:
 		_lamp.global_position = p + Vector3.UP * 5.0
-		_lamp.light_energy = 1.7 - 0.6 * cos((_lines[0][0].z - p.z) / Tunnel.LAMPS * TAU)
+		_lamp.light_energy = 1.2 - 0.8 * cos(deep / Tunnel.LAMPS * TAU)
 
 func _sand(asphalt: Material) -> void:
 	var b := _lines[1].size() - 1
@@ -236,37 +239,53 @@ func _toll(k: int) -> void:
 	var i: int = w[0]
 	var l := _left(k, i)
 	var half: float = RAIL if k == 0 else _half(k, i) + 2.0
-	var stand := Node3D.new()
+	var stand := bar(half, k == 0)
 	stand.transform = Transform3D(Basis(Vector3(l.x, 0, l.y), Vector3.UP, Vector3(l.x, 0, l.y).cross(Vector3.UP)), _lines[k][i])
 	add_child(stand)
+	_bars.append(stand)
+
+# Two striped bars from posts `half` m to either side, down, and a wall in the air that stops a car. In a tunnel it needs its own light.
+static func bar(half: float, tunnel: bool) -> Node3D:
+	var stand := Node3D.new()
 	var box := func(to: Node3D, at: Vector3, size: Vector3, c: Color) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = BoxMesh.new()
 		mi.mesh.size = size
-		mi.material_override = _plain(c, true) if k == 0 else _plain(c)
+		mi.material_override = _plain(c, tunnel)
 		mi.position = at
 		to.add_child(mi)
 	for s: float in [-1.0, 1.0]:
 		box.call(stand, Vector3(s * half, 0.7, 0), Vector3(0.5, 1.4, 0.5), Color(0.62, 0.45, 0.05))
-		var bar := Node3D.new() # one from either side
-		bar.position = Vector3(s * half, 1.1, 0)
-		stand.add_child(bar)
+		var arm := Node3D.new() # one from either side
+		arm.position = Vector3(s * half, 1.1, 0)
+		stand.add_child(arm)
 		for j in 6:
-			box.call(bar, Vector3(-s * (j + 0.5) * half / 6.0, 0, 0), Vector3(half / 6.0, 0.22, 0.12), Color(0.62, 0.05, 0.03) if j % 2 == 0 else Color(0.75, 0.75, 0.72))
+			box.call(arm, Vector3(-s * (j + 0.5) * half / 6.0, 0, 0), Vector3(half / 6.0, 0.22, 0.12), Color(0.62, 0.05, 0.03) if j % 2 == 0 else Color(0.75, 0.75, 0.72))
 	var body := StaticBody3D.new()
 	body.add_to_group(&"solid")
 	var cs := CollisionShape3D.new()
 	cs.shape = BoxShape3D.new()
-	cs.shape.size = Vector3(2.0 * half, 7.0, 0.6) if k == 0 else Vector3(120.0, 80.0, 0.6) # nor round it over the sand
+	cs.shape.size = Vector3(2.0 * half, 7.0, 0.6) if tunnel else Vector3(120.0, 80.0, 0.6) # nor round it over the sand
 	body.add_child(cs)
 	stand.add_child(body)
-	_bars.append(stand)
-	_shut.append(cs)
+	return stand
 
-func open(k: int) -> void:
-	if _shut[k].disabled:
+static func shut(stand: Node3D) -> CollisionShape3D:
+	return stand.get_child(4).get_child(0)
+
+func loading(p: Vector3) -> String: # what to tell who comes to a bar that is still down
+	var k := on(p)
+	if k < 0 or shut(_bars[k]).disabled or absf(p.z - BORDER[k]) > 300.0:
+		return ""
+	return [["NORTHERN ROAD", "CITY"], ["DESERT", "NORTHERN ROAD"]][k][int(p.z < BORDER[k])] + " IS LOADING..."
+
+func open(k: int, on := true) -> void:
+	lift(_bars[k], on)
+
+static func lift(stand: Node3D, on: bool) -> void: # up, or down again
+	if shut(stand).disabled == on:
 		return
-	_shut[k].disabled = true
-	var up := create_tween().set_parallel()
-	for j in [1, 3]: # after their posts, see _toll()
-		up.tween_property(_bars[k].get_child(j), "rotation:z", (2 - j) * deg_to_rad(82.0), BAR).set_trans(Tween.TRANS_SINE)
+	shut(stand).disabled = on
+	var up := stand.create_tween().set_parallel()
+	for j in [1, 3]: # after their posts, see bar()
+		up.tween_property(stand.get_child(j), "rotation:z", (2 - j) * deg_to_rad(82.0) * float(on), BAR).set_trans(Tween.TRANS_SINE)

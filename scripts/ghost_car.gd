@@ -14,6 +14,7 @@ const PART := 2.5         # m/s at which two cars that overlap move apart
 const STEER_MAX := 0.45
 
 var gate := 0             # gates passed
+var region := 0          # where that phone says it is
 var delay := DELAY
 var live := false         # near us: drawn where it is now, not DELAY ago, so that what is seen is what is hit
 var _buf: Array = []      # [t, position, rotation, velocity, steer, flags, yaw rate], oldest first
@@ -44,15 +45,6 @@ func _ready() -> void:
 	for w: VehicleWheel3D in _hub_y:
 		_hubs[w] = [Vector3(w.position.x, _hub_y[w], w.position.z), w.wheel_radius]
 	body.position.y = spec.ride
-	# Cars of one model share their materials: without its own tail lights this car would brake with the player's.
-	_tail_mats.clear()
-	for mi: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-		for s in mi.mesh.get_surface_count() if mi.mesh else 0:
-			var m := mi.get_active_material(s) as BaseMaterial3D
-			if m and "Taillight" in m.resource_name:
-				m = m.duplicate()
-				mi.set_surface_override_material(s, m)
-				_tail_mats.append(m)
 
 func _physics_process(_delta: float) -> void:
 	pass
@@ -71,7 +63,7 @@ func label(text: String) -> void:
 	_tag.outline_size = 16
 	add_child(_tag)
 
-static func pack(t: int, car: Node3D, passed: int, to := 0, push_sum := Vector3.ZERO) -> PackedByteArray: # to: slot of the car push_sum is for
+static func pack(t: int, car: Node3D, passed: int, to := 0, push_sum := Vector3.ZERO, region := 0) -> PackedByteArray: # to: slot of the car push_sum is for; region: see net_roam.gd
 	var b := PackedByteArray()
 	b.resize(SIZE)
 	b.encode_u32(0, t)
@@ -84,7 +76,7 @@ static func pack(t: int, car: Node3D, passed: int, to := 0, push_sum := Vector3.
 	for i in 4:
 		b.encode_s16(16 + 2 * i, roundi(q[i] * 32767.0))
 	b.encode_s8(30, roundi(clampf(car.steering / STEER_MAX, -1.0, 1.0) * 127.0))
-	b.encode_u8(31, int(car.is_braking()) | int(car.gear == -1) << 1)
+	b.encode_u8(31, int(car.is_braking()) | int(car.gear == -1) << 1 | region << 2)
 	b.encode_u8(32, passed)
 	b.encode_u8(33, to)
 	for i in 3:
@@ -97,9 +89,16 @@ func push(b: PackedByteArray, now: int, me := 0) -> bool:
 		return false
 	var p := Vector3(b.decode_float(4), b.decode_float(8), b.decode_float(12))
 	var q := Quaternion(b.decode_s16(16), b.decode_s16(18), b.decode_s16(20), b.decode_s16(22))
-	if not p.is_finite() or p.length() > 20000.0 or q.length_squared() < 1.0:
+	if not p.is_finite() or p.length() > 40000.0 or q.length_squared() < 1.0:
 		return false
 	var t := b.decode_u32(0)
+	if not _buf.is_empty() and t < _buf[-1][0] - 5000: # no late packet: that player has started anew
+		_buf.clear()
+		_last = []
+		_shove = Vector3.ZERO
+		_shove_at = -INF
+		_off = INF
+		_taken = Vector3.INF
 	if not _buf.is_empty() and t <= _buf[-1][0]:
 		return false
 	var o := float(now) - t
@@ -112,6 +111,7 @@ func push(b: PackedByteArray, now: int, me := 0) -> bool:
 		b.decode_s8(30) / 127.0 * STEER_MAX, b.decode_u8(31), spin])
 	if _buf.size() > 40:
 		_buf.pop_front()
+	region = b.decode_u8(31) >> 2 & 15
 	gate = b.decode_u8(32)
 	var sum := Vector3(b.decode_float(34), b.decode_float(38), b.decode_float(42))
 	if me and b.decode_u8(33) == me and sum.is_finite():
@@ -178,12 +178,11 @@ func advance(now: float, delta: float) -> void:
 	var braking: bool = a[5] & 1
 	if braking != _was_braking:
 		_was_braking = braking
-		for m in _tail_mats:
-			m.emission_energy_multiplier = TAIL_BRAKE if braking else TAIL_ON
-		if _tail_glow:
-			_tail_glow.albedo_color.a = 1.0 if braking else 0.22
+		lamps.brake(braking)
 	for l in _rev_lights:
 		l.visible = a[5] & 2
+	if front_rotor:
+		pose_bike(a[3].dot(global_basis.z), a[6], a[4], delta)
 	_roll += a[3].dot(global_basis.z) * delta
 	for w: VehicleWheel3D in _hubs:
 		var turn := Basis(Vector3.UP, a[4] if w.use_as_steering else 0.0)

@@ -1,8 +1,7 @@
 # Upgrade parts for every car model.  blender -b --factory-startup -P models/parts.py [-- car_name ...]
 # Reads assets/<car>.glb (never writes it), measures the body with rays, builds parts that fit it, writes assets/parts/<car>.glb.
 # Blender front = -Y (Godot +Z), ground z = 0. Node names are what scripts/tuning.gd looks for:
-#   Engine_1..3, Spoiler_1..3, Kit_1..2, Caliper_0..3, Disc_<0..3>_<FL FR RL RR>, Rim_<1..3>_<FL FR RL RR>,
-#   Rest = the car's carbon mesh without its own wing, shown when another spoiler is fitted.
+#   Spoiler_1..3, Kit_1..2, Caliper_0..3, Disc_<0..3>_<FL FR RL RR>, Rim_<1..3>_<FL FR RL RR>,
 import math
 import os
 import sys
@@ -15,35 +14,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "..", "assets")
 PI = math.pi
 
-# tips: exhaust (x, y, z); mid: the engine sits behind the seats, so stage 2 and 3 go there; scoop: (y, half width) of the hood parts
-# deck: y where the wing posts stand; wing: y of the blade; wing_z: its height over the deck; aero: carbon mesh with a wing in it
+# deck: y where the wing posts stand; wing: y of the blade; wing_z: its height over the deck
 # lift: how much higher than a road car the body stands: the kit goes up with it
-# wing_test: which loose pieces of that mesh are the wing (lowest corner)
+# short, stacks: for a small engine lid: share of the length of the parts on it, open stacks in a row (4)
+# tone: a two-tone car's rear colour, for the parts that sit on it (they must not take the player's paint)
 CARS = {
     "f1_car": dict(f1=True),
-    "car": dict(tips=[(x, 2.27, 0.60) for x in (-0.19, -0.065, 0.065, 0.19)], mid=True, scoop=(1.38, 0.3), deck=1.95, wing=2.2, wing_z=0.34,
-                aero="Car_CarbonAero", wing_test=lambda lo: lo.y > 1.7 and lo.z > 0.77),
-    "street_coupe": dict(tips=[(-0.55, 2.38, 0.3), (0.55, 2.38, 0.3)], scoop=(-1.35, 0.25), deck=1.9, wing=2.05, wing_z=0.3),
-    "jdm_drift": dict(tips=[(-0.47, 2.27, 0.25)], scoop=(-1.3, 0.28), deck=1.9, wing=2.1, wing_z=0.42,
-                      aero="JDM_CarbonAero", wing_test=lambda lo: lo.y > 1.8 and lo.z > 0.77),
-    "muscle_gt": dict(tips=[(x, 2.49, 0.26) for x in (-0.66, -0.52, 0.52, 0.66)], scoop=(-1.35, 0.3), deck=2.1, wing=2.25, wing_z=0.3,
-                      aero="Muscle_CarbonAero", wing_test=lambda lo: lo.y > 2.1 and lo.z > 0.77),
-    "wrc_rally": dict(tips=[(-0.1, 2.14, 0.29), (0.1, 2.14, 0.29)], scoop=(-1.25, 0.22), deck=1.3, wing=1.85, wing_z=0.2,
-                      aero="WRC_CarbonAero", wing_test=lambda lo: lo.y > 1.5 and lo.z > 1.2),
-    "retro_gt": dict(tips=[(x, 2.24, 0.27) for x in (-0.36, -0.24, 0.24, 0.36)], mid=True, scoop=(1.35, 0.28), deck=1.9, wing=2.08, wing_z=0.3),
-    "shaheen": dict(tips=[(-0.105, 2.36, 0.60), (0.105, 2.36, 0.60)], mid=True, scoop=(1.45, 0.27), deck=2.0, wing=2.17, wing_z=0.3),
-    "sultan": dict(tips=[(x, 2.37, 0.385) for x in (-0.235, -0.10, 0.10, 0.235)], mid=True, scoop=(1.38, 0.26), deck=1.92, wing=2.08, wing_z=0.3),
-    "sehra": dict(lift=0.36, tips=[(0.62, 2.27, 0.44)], scoop=(-1.38, 0.28), deck=1.62, wing=1.78, wing_z=0.17),
-    "bagola": dict(lift=0.24, tips=[(-0.30, 2.10, 0.56), (0.30, 2.10, 0.56)], mid=True, scoop=(1.40, 0.24), deck=1.72, wing=1.92, wing_z=0.32),
-    # the luxury cars (luxury_cars.py). tips y None: taken from the car's own pipes. tip: radius of the new ones
-    "sardar": dict(lift=0.22, tips=[(-0.55, None, 0.49), (0.55, None, 0.49)], tip=0.068, scoop=(-1.5, 0.3), deck=1.7, wing=1.88, wing_z=-0.05),
-    "faulad": dict(lift=0.22, tips=[(-0.58, None, 0.52), (0.58, None, 0.52)], tip=0.068, scoop=(-1.55, 0.3), deck=1.62, wing=1.8, wing_z=-0.07),
-    "nawab": dict(tips=[(-0.52, None, 0.40), (0.52, None, 0.40)], tip=0.075, scoop=(-1.6, 0.26), deck=1.98, wing=2.14, wing_z=0.24),
-    "badshah": dict(tips=[(-0.55, None, 0.45), (0.55, None, 0.45)], tip=0.072, scoop=(-1.6, 0.26), deck=2.05, wing=2.2, wing_z=0.24),
-    "shahanshah": dict(tips=[(x, None, 0.40) for x in (-0.62, -0.46, 0.46, 0.62)], tip=0.062, scoop=(-1.35, 0.28), deck=1.88, wing=2.03, wing_z=0.28),
-    "toofan": dict(tips=[(x, None, 0.37) for x in (-0.50, -0.34, 0.34, 0.50)], tip=0.066, scoop=(-1.45, 0.28), deck=1.95, wing=2.1, wing_z=0.28),
-    "nafees": dict(tips=[(-0.48, None, 0.37), (0.48, None, 0.37)], tip=0.073, scoop=(-1.35, 0.28), deck=1.86, wing=2.0, wing_z=0.28),
-    "baaz": dict(tips=[(0.0, None, 0.575)], tip=0.108, mid=True, scoop=(1.35, 0.24), deck=1.62, wing=2.02, wing_z=0.3),
+    "muscle_gt": dict(deck=1.98, wing=2.15, wing_z=0.28),
+    "shaheen": dict(deck=2.0, wing=2.17, wing_z=0.3),
+    "sultan": dict(deck=1.90, wing=2.06, wing_z=0.3, tone=(0.004, 0.011, 0.048)),
+    "sehra": dict(lift=0.36, deck=1.62, wing=1.78, wing_z=0.17),
+    "bagola": dict(lift=0.24, deck=1.72, wing=1.92, wing_z=0.32),
+    # the luxury cars (luxury_cars.py)
+    "sardar": dict(lift=0.22, deck=1.7, wing=1.88, wing_z=-0.05),
+    "faulad": dict(lift=0.22, deck=1.62, wing=1.8, wing_z=-0.07),
+    "nawab": dict(deck=1.98, wing=2.14, wing_z=0.24),
+    "badshah": dict(deck=2.05, wing=2.2, wing_z=0.24),
+    "shahanshah": dict(deck=1.88, wing=2.03, wing_z=0.28),
+    "toofan": dict(deck=1.95, wing=2.1, wing_z=0.28),
+    "nafees": dict(deck=1.86, wing=2.0, wing_z=0.28),
+    "baaz": dict(deck=1.62, wing=2.02, wing_z=0.3),
+    "shikra": dict(deck=1.80, wing=2.02, wing_z=0.3),
 }
 
 
@@ -62,7 +53,6 @@ def mat(name, color, rough, metal=0.0):
 
 def carbon(): return mat("Part_Carbon", (0.018, 0.019, 0.022), 0.35, 0.2)
 def metal(): return mat("Part_Metal", (0.55, 0.56, 0.6), 0.25, 0.9)
-def burnt(): return mat("Part_Titanium", (0.32, 0.28, 0.42), 0.3, 0.9)
 def dark(): return mat("Part_Dark", (0.006, 0.006, 0.007), 0.8)
 def paint(): return mat("Part_Paint", (0.8, 0.8, 0.8), 0.25, 0.3)  # takes the body colour in the game
 def accent(): return mat("Part_Accent", (0.9, 0.36, 0.01), 0.35)
@@ -103,16 +93,6 @@ class Part:
         v = axis.cross(u)
         rings = [[Vector(c) + axis * d + (u * math.cos(2 * PI * k / seg) + v * math.sin(2 * PI * k / seg)) * max(r, 1e-4) for k in range(seg)] for d, r in profile]
         self.loft(rings, m, cap=False)
-
-    def tube(self, pts, r, m, seg=10):
-        pts = [Vector(p) for p in pts]
-        rings = []
-        for k, p in enumerate(pts):
-            d = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
-            u = d.cross(Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))).normalized()
-            v = d.cross(u)
-            rings.append([p + (u * math.cos(2 * PI * a / seg) + v * math.sin(2 * PI * a / seg)) * r for a in range(seg)])
-        self.loft(rings, m)
 
     def plate(self, pts, thick, axis, m):
         """A flat outline pushed `thick` along axis."""
@@ -259,7 +239,7 @@ def build(name):
         pts = [q.matrix_world @ v.co for q in group if q.type == "MESH" for v in q.data.vertices]
         c = o.matrix_world.translation
         wheels[o.name[6:8]] = dict(x=c.x, y=c.y, z=c.z, r=max(abs(p.z - c.z) for p in pts), half=max(abs(p.x - c.x) for p in pts),
-                                   face=0.064 if name == "retro_gt" else 0.054)
+                                   face=0.054)
     r_f = max(w["r"] for w in wheels.values())
     for kind in (1, 2, 3):
         src = rim(kind).done()
@@ -279,47 +259,10 @@ def build(name):
         build_f1()
         return export(name)
 
-    # the carbon mesh without its wing
-    skip = {"Car_RearWingBlade", "Car_Spoiler", "Car_SpoilerPostL", "Car_SpoilerPostR", "JDM_RearWing", "Body_Wing", "RW_Carbon", "WRC_WingFlap"}
-    if "aero" in cfg:
-        o = bpy.data.objects[cfg["aero"]]
-        rest = o.copy()
-        rest.data = o.data.copy()
-        rest.parent = None
-        rest.matrix_world = o.matrix_world
-        rest.name = "Rest"
-        bpy.context.scene.collection.objects.link(rest)
-        bm = bmesh.new()
-        bm.from_mesh(rest.data)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
-        seen, gone = set(), []
-        for v in bm.verts:
-            if v in seen:
-                continue
-            island, todo = [], [v]
-            seen.add(v)
-            while todo:
-                q = todo.pop()
-                island.append(q)
-                for e in q.link_edges:
-                    n = e.other_vert(q)
-                    if n not in seen:
-                        seen.add(n)
-                        todo.append(n)
-            pts = [o.matrix_world @ q.co for q in island]
-            if cfg["wing_test"](Vector([min(p[i] for p in pts) for i in range(3)])):
-                gone += island
-        assert gone, name + ": no wing found in " + cfg["aero"]
-        bmesh.ops.delete(bm, geom=gone, context="VERTS")
-        bm.to_mesh(rest.data)
-        bm.free()
-        rest.data.set_sharp_from_angle(angle=math.radians(30))
-        made.append(rest)
-        skip.add(cfg["aero"])
-
+    skip = {"Body_Wing", "RW_Carbon"}
     # a ray target in car space, without wheels, mirrors and wings
     verts, faces = [], []
-    for o in stock + [q for q in made if q.name == "Rest"]:
+    for o in stock:
         if o.name in skip or o.name.startswith("Wheel") or any(s in o.name for s in ("Mirror", "Lugs", "Caliper", "Interior", "ArchLiner")):
             continue
         n = len(verts)
@@ -341,73 +284,8 @@ def build(name):
 
     width = max(side(y, 0.45) for y in (-0.2, 0.0, 0.2))
 
-    # ---- engine ----
-    pipes = [o.matrix_world @ v.co for o in stock if o.name == "Exhaust" for v in o.data.vertices]
-
-    def tips(p, r, m):
-        for x, y, z in cfg["tips"]:
-            if y is None:
-                y = max(q.y for q in pipes) - 0.04
-            p.lathe((x, y - 0.12, z), (0, 1, 0), [(0, r * 0.9), (0.2, r), (0.215, r * 1.04), (0.215, r * 0.86), (0.06, r * 0.8), (0.06, 0)], m, 20)
-            p.lathe((x, y - 0.12, z), (0, 1, 0), [(0.061, r * 0.8), (0.0615, 0)], dark(), 12)
-
-    sy, sw = cfg["scoop"]
-    tip_r = cfg.get("tip", 0.05 if len(cfg["tips"]) > 2 else 0.065)
-
-    def scoop(p, m):  # a raised duct on the hood (mouth forward) or on the engine deck
-        length = 0.62
-        rings = []
-        for k in range(7):
-            f = k / 6
-            y = sy - length / 2 + length * f
-            h = 0.11 * (1 - f) ** 0.7 + 0.004
-            base = [down(x, y) for x in (-sw, -sw * 0.5, 0, sw * 0.5, sw)]
-            rings.append([(-sw, y, base[0] - 0.02), (-sw * 0.92, y, base[0] + h * 0.7), (-sw * 0.7, y, max(base) + h), (0, y, max(base) + h * 1.05), (sw * 0.7, y, max(base) + h),
-                          (sw * 0.92, y, base[4] + h * 0.7), (sw, y, base[4] - 0.02)])
-        p.loft(rings, m)
-        y = sy - length / 2 - 0.002
-        z = max(down(0, y), down(sw * 0.6, y))
-        p.plate([(-sw * 0.84, y, z + 0.015), (sw * 0.84, y, z + 0.015), (sw * 0.68, y, z + 0.088), (-sw * 0.68, y, z + 0.088)], 0.004, (0, 1, 0), dark())
-
-    p = Part("Engine_1")
-    tips(p, tip_r, metal())
-    p.done()
-    p = Part("Engine_2")
-    tips(p, tip_r * 1.12, burnt())
-    if cfg.get("mid"):  # an open rib cover over the engine
-        for k in range(6):
-            y = sy - 0.25 + k * 0.1
-            z = max(down(x, y) for x in (-sw, 0, sw))
-            p.box((0, y, z + 0.03), (sw * 2, 0.03, 0.05), carbon())
-        for s in (-1, 1):
-            z0, z1 = (max(down(s * sw, y), down(0, y)) for y in (sy - 0.3, sy + 0.3))
-            p.loft([[(s * sw + dx, sy - 0.3, z0 + dz) for dx, dz in ((-0.02, 0), (0.02, 0), (0.02, 0.07), (-0.02, 0.07))],
-                    [(s * sw + dx, sy + 0.3, z1 + dz) for dx, dz in ((-0.02, 0), (0.02, 0), (0.02, 0.07), (-0.02, 0.07))]], accent())
-    else:
-        scoop(p, paint())
-    p.done()
-    p = Part("Engine_3")
-    tips(p, tip_r * 1.25, burnt())
-    z = max(down(x, y) for x in (-0.16, 0, 0.16) for y in (sy - 0.25, sy, sy + 0.25))
-    if cfg.get("mid"):  # eight open stacks
-        p.box((0, sy, z + 0.02), (0.44, 0.62, 0.07), carbon(), 0.94)
-        for s in (-1, 1):
-            for k in range(4):
-                p.lathe((s * 0.11, sy - 0.21 + k * 0.14, z + 0.05), (s * 0.18, 0, 1), [(0, 0.04), (0.08, 0.036), (0.13, 0.042), (0.15, 0.058), (0.146, 0.05), (0.09, 0.032), (0.05, 0)], metal(), 16)
-            p.box((s * 0.215, sy, z + 0.075), (0.012, 0.56, 0.05), accent())
-    else:  # a blower through the hood
-        p.box((0, sy, z + 0.0), (0.42, 0.56, 0.06), carbon(), 0.94)
-        p.box((0, sy, z + 0.085), (0.3, 0.46, 0.13), metal(), 0.9)
-        for k in range(5):
-            p.box((0, sy - 0.17 + k * 0.085, z + 0.153), (0.28, 0.025, 0.02), dark())
-        p.box((0, sy + 0.02, z + 0.215), (0.34, 0.34, 0.12), accent(), 0.85)
-        for s in (-1, 0, 1):  # three round butterflies facing forward
-            p.lathe((s * 0.105, sy - 0.145, z + 0.215), (0, -1, 0), [(0, 0.05), (0.03, 0.05), (0.03, 0.043), (0.012, 0.043)], metal(), 16)
-            p.lathe((s * 0.105, sy - 0.158, z + 0.215), (0, -1, 0), [(0, 0.043), (0.0005, 0)], dark(), 12)
-        p.lathe((0, sy - 0.24, z + 0.075), (0, -1, 0), [(0, 0.07), (0.05, 0.07), (0.05, 0.0)], dark(), 20)
-    p.done()
-
     # ---- spoilers ----
+    low = paint if "tone" not in cfg else lambda: mat("Part_Second", cfg["tone"], 0.22, 0.5)  # ducktail, end plates, skirts
     deck, wy, wz = cfg["deck"], cfg["wing"], cfg["wing_z"]
     dz = down(0.4, deck)
     p = Part("Spoiler_1")  # ducktail along the edge of the tail
@@ -423,11 +301,11 @@ def build(name):
         while (down(x, y1) or 0) < dz - 0.22:
             y1 -= 0.01
         h = 0.105 * (1 - 0.55 * f ** 4)
-        b = down(x, y1 - 0.01)
+        b = down(x, y1 - 0.01) or down(x, y1)  # the ray may slip through a seam of the body
         a = down(x, y1 - 0.24)
         a = b if a is None else min(a, b + 0.12)  # a rear window or a roof pillar is no place to start from
         rings.append([(x, y1 - 0.24, a - 0.012), (x, y1 - 0.1, max(a, b) + h * 0.42), (x, y1 + 0.035, b + h), (x, y1 + 0.04, b + h - 0.018), (x, y1 - 0.005, b - 0.02)])
-    p.loft(rings, paint())
+    p.loft(rings, low())
     p.done()
 
     def posts(p, xs, top, y_top, m, thick=0.016):
@@ -441,7 +319,7 @@ def build(name):
     p.blade(half, wy, top + 0.02, 0.27, carbon(), 9, 0.03)
     posts(p, (-0.42, 0.42), top + 0.03, wy, carbon())
     for s in (-1, 1):
-        p.plate([(s * half, wy - 0.17, top - 0.09), (s * half, wy + 0.17, top - 0.06), (s * half, wy + 0.17, top + 0.09), (s * half, wy - 0.1, top + 0.07)], 0.014, (1, 0, 0), paint())
+        p.plate([(s * half, wy - 0.17, top - 0.09), (s * half, wy + 0.17, top - 0.06), (s * half, wy + 0.17, top + 0.09), (s * half, wy - 0.1, top + 0.07)], 0.014, (1, 0, 0), low())
     p.done()
     p = Part("Spoiler_3")  # two decks
     half = width * 0.95
@@ -469,7 +347,7 @@ def build(name):
     for stage in (1, 2):
         p = Part("Kit_%d" % stage)
         out = (0.05, 0.095)[stage - 1]
-        main = (paint(), carbon())[stage - 1]
+        main = (low(), carbon())[stage - 1]
         for s in (-1, 1):  # side skirts
             rings, trim = [], []
             for k in range(13):
@@ -509,22 +387,6 @@ def build(name):
 
 def build_f1():
     red, white = paint(), mat("Part_White", (0.8, 0.81, 0.84), 0.35, 0.1)
-    for stage in (1, 2, 3):  # engine: exhausts, then a fin with a bigger intake, then side pipes too
-        p = Part("Engine_%d" % stage)
-        r = 0.045 + 0.008 * stage
-        for x in ((0,) if stage == 1 else (-0.075, 0.075)):
-            p.lathe((x, 2.05, 0.58), (0, 1, 0.12), [(0, r * 0.9), (0.3, r), (0.31, r * 1.05), (0.31, r * 0.86), (0.1, r * 0.8), (0.1, 0)], metal() if stage == 1 else burnt(), 20)
-        if stage > 1:
-            p.plate([(0, 0.75, 0.86), (0, 2.12, 0.6), (0, 2.12, 0.86), (0, 1.0, 0.99)], 0.018, (1, 0, 0), red)
-            p.loft([[(a * w, y, 0.86 + b * h) for a, b in ((-1, -1), (1, -1), (0.8, 1), (-0.8, 1))] for y, w, h in ((-0.06, 0.12, 0.085), (0.3, 0.12, 0.1), (0.85, 0.03, 0.05))], red)
-            p.box((0, -0.062, 0.86), (0.17, 0.006, 0.13), dark())
-        if stage == 3:
-            for s in (-1, 1):
-                for k in range(3):
-                    y = 0.55 + k * 0.2
-                    p.tube([(s * 0.36, y, 0.4), (s * 0.42, y + 0.03, 0.52), (s * 0.45, y + 0.12, 0.6), (s * 0.46, y + 0.26, 0.63)], 0.03, burnt())
-            p.plate([(0, 1.3, 0.84), (0, 2.12, 0.79), (0, 2.12, 0.83), (0, 1.3, 0.88)], 0.024, (1, 0, 0), accent())
-        p.done()
     for stage, (half, chord, decks, top) in enumerate([(0.62, 0.2, 1, 0.94), (0.8, 0.3, 2, 1.02), (0.92, 0.34, 3, 1.08)], 1):
         p = Part("Spoiler_%d" % stage)
         for k in range(decks):
@@ -560,8 +422,7 @@ def export(name):
     for o in made:
         o.select_set(True)
         for v in o.data.vertices:
-            p = o.matrix_world @ v.co if o.name == "Rest" else v.co
-            assert all(math.isfinite(c) for c in p), o.name
+            assert all(math.isfinite(c) for c in v.co), o.name
     os.makedirs(os.path.join(ASSETS, "parts"), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(ASSETS, "parts", name + ".glb"), export_format="GLB", use_selection=True, export_yup=True)
     print("PARTS", name, sum(len(p.vertices) - 2 for o in {o.data.name: o for o in made}.values() for p in o.data.polygons), "triangles")
@@ -577,14 +438,14 @@ def sheet(name, out):  # -- car preview <folder>: pictures of the parts on the c
     sc.camera, cam.type, cam.ortho_scale = co, "ORTHO", 5.9
     sc.render.resolution_x, sc.render.resolution_y = 600, 330
     cfg = CARS[name]
-    wing = {"Car_RearWingBlade", "Car_Spoiler", "Car_SpoilerPostL", "Car_SpoilerPostR", "JDM_RearWing", "Body_Wing", "RW_Carbon", cfg.get("aero")}
+    wing = {"Body_Wing", "RW_Carbon"}
     body = [o for o in bpy.data.objects if o.type == "MESH" and o not in made]
     for n in (1, 2, 3):
         for o in body:
             o.hide_render = o.name in wing or o.name.startswith(("Wheel", "RW", "Tire", "Rim", "Stripe")) or "Lugs" in o.name or "Caliper" in o.name
         for o in made:
             k = o.name.split("_")
-            o.hide_render = not (o.name == "Rest" or (len(k) > 1 and k[1] == str(min(n, 2) if k[0] == "Kit" else n)))
+            o.hide_render = not (len(k) > 1 and k[1] == str(min(n, 2) if k[0] == "Kit" else n))
         for view, d in (("a", (-0.75, -1, 0.42)), ("b", (0.75, 1, 0.42))):
             d = Vector(d).normalized()
             co.location, co.rotation_euler = Vector((0, 0, 0.6)) + d * 12, (-d).to_track_quat("-Z", "Y").to_euler()
