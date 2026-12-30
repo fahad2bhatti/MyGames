@@ -58,17 +58,18 @@ void fragment() {
 const SNOW_BOX := Vector3(26, 14, 26)
 const RAIN_BOX := Vector3(26, 14, 26)
 const RAIN_FALL := 16.0 # m/s
-# Each drop has a fixed place in a box that repeats through the world, so the car really drives through the rain.
+const RAIN_PAST := 6.0 # m/s: faster than this it does not come at the camera, or it lies flat instead of falling when the view turns
+# Each drop has its place in a box that repeats through the world; a fast car carries the box along, see RAIN_PAST.
 const RAIN_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never, skip_vertex_transform;
 uniform vec3 box;
 uniform vec3 streak; // m travelled past the camera while the eye sees one drop
-uniform float fallen;
+uniform vec3 moved;
 varying float seen;
 void vertex() {
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
-	vec3 p = mod(MODEL_MATRIX[3].xyz - vec3(0.0, fallen, 0.0) - cam, box) - box * 0.5;
+	vec3 p = mod(MODEL_MATRIX[3].xyz + moved - cam, box) - box * 0.5;
 	vec3 side = normalize(cross(streak, p)) * 0.008;
 	seen = smoothstep(1.5, 5.0, length(p));
 	VERTEX = (VIEW_MATRIX * vec4(cam + p + streak * VERTEX.y + side * VERTEX.x * 2.0, 1.0)).xyz;
@@ -88,7 +89,7 @@ var _lamp: SpotLight3D
 var _halos: Array[MeshInstance3D] = [] # none on the F1, which has no headlights
 var _roads := []      # [material, dry values]
 var _clear := {}      # what main.gd built, to go back to
-var _fallen := 0.0
+var _fallen := Vector3.ZERO
 var _spray: Array[CPUParticles3D] = [] # one behind each rear wheel
 var _paint: BaseMaterial3D
 var _look := {}       # what is on now
@@ -419,10 +420,11 @@ func _weather(delta: float) -> void:
 			_spray[i].initial_velocity_min = v.length() * 0.55 # drags along behind the car
 			_spray[i].initial_velocity_max = v.length() * 0.8
 	if _rain.visible:
-		_fallen = fmod(_fallen + RAIN_FALL * delta, RAIN_BOX.y)
+		var past := Vector3.DOWN * RAIN_FALL - v.limit_length(RAIN_PAST) # as the camera sees a drop go
+		_fallen = (_fallen + (past + v) * delta).posmodv(RAIN_BOX)
 		var m: ShaderMaterial = _rain.multimesh.mesh.material
-		m.set_shader_parameter("fallen", _fallen)
-		m.set_shader_parameter("streak", (Vector3.DOWN * RAIN_FALL - _main.car.linear_velocity) * 0.03)
+		m.set_shader_parameter("moved", _fallen)
+		m.set_shader_parameter("streak", past * 0.03)
 
 # Soft light around the player's headlights: quads, because full-screen glow crashed the phone's GPU (see main.gd).
 func _build_halos() -> void:

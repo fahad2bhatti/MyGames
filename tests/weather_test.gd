@@ -114,6 +114,9 @@ func _run() -> void:
 				await physics_frame
 				await process_frame
 			_check(w._spray.size() == 2 and w._spray.all(func(p: CPUParticles3D) -> bool: return p.emitting == (want == "RAIN")), "%s: %s, spray behind the wheels only in the rain" % [map_name, want])
+			if want == "RAIN":
+				var slant := rad_to_deg((w._rain.multimesh.mesh.material.get_shader_parameter("streak") as Vector3).angle_to(Vector3.DOWN))
+				_check(slant > 5.0 and slant < 25.0, "%s: at %.0f km/h the rain still falls, %.0f deg from straight down" % [map_name, main.car.linear_velocity.length() * 3.6, slant])
 			_check((_look() == clear) == (want == "CLEAR") and (absf(main._sun.light_energy - sun) < 0.02) == (want == "CLEAR"), "%s: %s sky, fog and road" % [map_name, want])
 		if map_name == "open":
 			w.next()
