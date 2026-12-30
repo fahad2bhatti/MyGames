@@ -110,7 +110,7 @@ func _run() -> void:
 	_check(arrows.size() == 2 and arrows.all(func(b: Button) -> bool: return not b.is_visible_in_tree()), "tilt hides the arrows")
 	Settings.set_tilt(false)
 	_check(arrows.all(func(b: Button) -> bool: return b.is_visible_in_tree()), "and they are back at once")
-	arrows[0].position = Vector2(300, 400) # headless lays them out for a 64 px window
+	arrows[0].position = Vector2(560, 300) # where no other button is, whatever window headless lays them out for
 	await process_frame
 	await _touch(arrows[0], true)
 	var held: float = car.steer_override

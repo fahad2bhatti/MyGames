@@ -44,15 +44,6 @@ func _ready() -> void:
 	for w: VehicleWheel3D in _hub_y:
 		_hubs[w] = [Vector3(w.position.x, _hub_y[w], w.position.z), w.wheel_radius]
 	body.position.y = spec.ride
-	# Cars of one model share their materials: without its own tail lights this car would brake with the player's.
-	_tail_mats.clear()
-	for mi: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-		for s in mi.mesh.get_surface_count() if mi.mesh else 0:
-			var m := mi.get_active_material(s) as BaseMaterial3D
-			if m and "Taillight" in m.resource_name:
-				m = m.duplicate()
-				mi.set_surface_override_material(s, m)
-				_tail_mats.append(m)
 
 func _physics_process(_delta: float) -> void:
 	pass
@@ -185,10 +176,7 @@ func advance(now: float, delta: float) -> void:
 	var braking: bool = a[5] & 1
 	if braking != _was_braking:
 		_was_braking = braking
-		for m in _tail_mats:
-			m.emission_energy_multiplier = TAIL_BRAKE if braking else TAIL_ON
-		if _tail_glow:
-			_tail_glow.albedo_color.a = 1.0 if braking else 0.22
+		lamps.brake(braking)
 	for l in _rev_lights:
 		l.visible = a[5] & 2
 	if front_rotor:

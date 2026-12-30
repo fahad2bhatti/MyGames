@@ -83,6 +83,9 @@ var _starting: Tween         # the starter motor is running
 var _engine_btn: Button
 var _cruise_btn: Button
 var _window_btn: Button
+var _lights_btn: Button
+var _signal_btns := {} # 1: left, -1: right
+var _ticked := false   # the relay of the indicators
 const CHASE_FOV := Vector2(55.0, 66.0) # deg, standing and fast: a longer lens than the other views, the car is big and not stretched
 var cam_mode := 0
 var _speed_panel: PanelContainer
@@ -794,7 +797,13 @@ func _build_touch_ui() -> void:
 		car.cruise = v if car.cruise == 0.0 and v > car.CRUISE_MIN and car.engine_on else 0.0)
 	_window_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.47), Vector2(0.082, 0.13), small)
 	_window_btn.pressed.connect(func(): cockpit.windows_down = not cockpit.windows_down)
-	for b: Button in [_engine_btn, _cruise_btn, _window_btn]:
+	# Lights and indicators, left of the pedals: the car stays clear.
+	_lights_btn = _mk_btn("", Color(0.95, 0.95, 0.8), Vector2(0.742, 0.66), Vector2(0.122, 0.12), small)
+	_lights_btn.pressed.connect(func(): weather.switch_lights())
+	for way: int in [1, -1]:
+		_signal_btns[way] = _mk_btn("\u25C1" if way == 1 else "\u25B7", Color(1.0, 0.62, 0.1), Vector2(0.742 if way == 1 else 0.807, 0.80), Vector2(0.057, 0.12), 0.05)
+		_signal_btns[way].pressed.connect(func(): car.lamps.press(way))
+	for b: Button in [_engine_btn, _cruise_btn, _window_btn, _lights_btn, _signal_btns[1], _signal_btns[-1]]:
 		b.toggle_mode = true # lit while on, see _show_switches
 		ui.add_child(b)
 
@@ -909,6 +918,13 @@ func _show_switches() -> void:
 	_engine_btn.visible = race == null or roam # not in a race, where a slip of the thumb would cost it
 	_cruise_btn.text = "CRUISE\n" + (str(roundi(car.cruise * 3.6)) if car.cruise > 0.0 else "OFF")
 	_cruise_btn.set_pressed_no_signal(car.cruise > 0.0)
+	_lights_btn.text = "LIGHTS\n" + ("ON" if weather.lights_on() else "OFF")
+	_lights_btn.set_pressed_no_signal(weather.lights_on())
+	for way: int in _signal_btns:
+		_signal_btns[way].set_pressed_no_signal(car.lamps.lit and car.lamps.side == way)
+	if _ticked != car.lamps.lit:
+		_ticked = car.lamps.lit
+		sfx.one("click", -16.0, 1.5 if _ticked else 1.2)
 	_window_btn.visible = CAM_MODES[cam_mode] == "INSIDE" and not cockpit.told.open
 	if _window_btn.visible:
 		_window_btn.text = "WINDOW\n" + ("UP" if cockpit.windows_down else "DOWN") # what a press does
@@ -925,7 +941,7 @@ func _show_inside(on: bool) -> void:
 		_speed_panel.visible = not on
 		# Keep touch controls usable while clearing the view of the grips.
 		for b in _hud.get_children():
-			if b is Button and (b.is_in_group("steer_button") or b == _cruise_btn or b == _engine_btn):
+			if b is Button and (b.is_in_group("steer_button") or b in [_cruise_btn, _engine_btn, _lights_btn] or b in _signal_btns.values()):
 				b.modulate.a = 0.42 if on else 1.0
 	cam.near = 0.04 if on else 0.1
 	_look_finger = -1

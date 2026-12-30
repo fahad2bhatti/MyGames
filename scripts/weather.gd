@@ -86,6 +86,8 @@ var _main: Node
 var _sky: ShaderMaterial
 var _rain: MultiMeshInstance3D
 var _lamp: SpotLight3D
+var _need := false   # should the headlights be on?
+var _turned := false # the driver has it the other way round
 var _halos: Array[MeshInstance3D] = [] # none on the F1, which has no headlights
 var _roads := []      # [material, dry values]
 var _clear := {}      # what main.gd built, to go back to
@@ -352,14 +354,25 @@ func _go_under(delta: float) -> void:
 
 # The city's lamps and windows follow the weather (_show); in a tunnel only the traffic switches its lights on as well.
 func _light_up() -> void:
-	_lamp.visible = _inside or dark() or not _look.is_empty() and _look.get("lamp", 1.0) > 0.5
+	var need: bool = _inside or dark() or not _look.is_empty() and _look.get("lamp", 1.0) > 0.5
+	if need != _need: # they come on and go out by themselves again
+		_need = need
+		_turned = false
+	_lamp.visible = need != _turned
 	_lamp.light_energy = 30.0 if _inside else 14.0 if mode == "CLIMB" else 50.0 # by day the full beam burns the snow out, and the walls are close
 	_lamp.spot_angle_attenuation = 4.0 if mode == "CLIMB" or _inside else 1.0 # softer sideways: its edge slid along the snow banks
 	for h in _halos:
 		h.visible = _lamp.visible
 	for n in get_tree().get_nodes_in_group(&"headlights"):
 		if n.get("vehicles") != null:
-			n.set_headlights(_lamp.visible)
+			n.set_headlights(need)
+
+func lights_on() -> bool:
+	return _lamp.visible
+
+func switch_lights() -> void: # the driver's own switch, until night, a tunnel or the weather asks for the other
+	_turned = not _turned
+	_light_up()
 
 # The soaked road shows the car and its shade: see SURFACE_SHADER. shortcut: only the player's own car, add the nearest traffic if its lack shows
 func _mirror_car() -> void:

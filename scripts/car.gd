@@ -2,9 +2,6 @@ extends VehicleBody3D
 signal rail_hit(pos: Vector3, power: float) # guardrail impact: world position, closing speed (m/s)
 # Wraps a Blender model: glTF front faces +Z, and VehicleBody3D drives toward +Z too.
 
-const TAIL_ON := 0.8     # running-light emission (kept moderate so ACES keeps it red, not pink)
-const TAIL_BRAKE := 5.5  # brake-light emission
-const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
 const PULL_FULL := 80.0 / 3.6 # m/s: up to here the engine gives its full pull, beyond it less and less
 const DRAG := 0.1         # 1/s: Godot's default linear damping, the only air drag a car has
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
@@ -26,8 +23,6 @@ var throttle := 0.0      # what the engine gets, from the driver or the cruise c
 var foot := Vector2.ZERO # gas and brake pedal as the driver holds them, 0..1
 var rear_wheels: Array[VehicleWheel3D] = []
 
-var _tail_mats: Array[BaseMaterial3D] = []
-var _tail_glow: StandardMaterial3D
 var _was_braking := true # forces the first light update
 var _hub_y := {}            # wheel -> modelled hub height (car space)
 var _ground_n := Vector3.UP # last averaged contact normal; reused while airborne
@@ -142,6 +137,7 @@ const CARS := [
 const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR", "BIKE"] # garage order, slowest kind first
 const Tuning := preload("res://scripts/tuning.gd")
 const Settings := preload("res://scripts/settings.gd")
+const Lamps := preload("res://scripts/car_lamps.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
 var spec := Tuning.tuned(spec_of(pick()), tune)
 static func spec_of(i: int) -> Dictionary:
@@ -176,6 +172,7 @@ var front_rotor: Node3D
 var rear_rotor: Node3D
 var _spin := 0.0
 var body: Node3D            # the drawn car without its wheels
+var lamps: Lamps            # tail lights and indicators
 var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
 
@@ -268,6 +265,9 @@ func _ready() -> void:
 	_wheelbase = zs.max() - zs.min()
 	# Model kept at its designed scale: the old 0.9 vertical squash dragged the arches down onto the tyres.
 	_polish(model)
+	lamps = Lamps.new()
+	model.add_child(lamps)
+	lamps.setup(self)
 	_link(model)
 
 # Parts that follow the wheels, in models that have them as nodes of their own: Arm_FL (turns round its joint on the car),
@@ -339,15 +339,8 @@ func _polish(n: Node) -> void:
 				bm.albedo_color = Color(0.02, 0.03, 0.05, 1.0)
 				bm.metallic = 0.3
 				bm.roughness = 0.05
-			elif "Taillight" in bm.resource_name:
-				# Rich red LED: pure red emission (the imported orange-pink at energy 8 tonemapped to pale pink).
-				bm.albedo_color = Color(0.3, 0.0, 0.0)
-				bm.emission_enabled = true
-				bm.emission = TAIL_RED
-				bm.emission_energy_multiplier = TAIL_ON
-				_tail_mats.append(bm)
 		if "Taillight" in nm:
-			_add_tail_glow(mi)
+			_add_reverse_lights(mi)
 	for c in n.get_children():
 		_polish(c)
 
@@ -358,26 +351,10 @@ static func shine(bm: BaseMaterial3D, roof: bool, metal: float) -> void: # clear
 	bm.clearcoat = 0.6 if roof else 1.0
 	bm.clearcoat_roughness = 0.3 if roof else 0.02
 
-# Cheap fake bloom: an additive soft-edged quad just behind the LED bar (full-screen glow cost too much on mobile).
-func _add_tail_glow(mi: MeshInstance3D) -> void:
+# Reverse lights: a small white lamp + glow either side of the centre, lit only while backing up.
+func _add_reverse_lights(mi: MeshInstance3D) -> void:
 	var bb := mi.get_aabb()
-	var q := QuadMesh.new()
-	q.size = Vector2(bb.size.x * 1.15, 0.34)
-	_tail_glow = StandardMaterial3D.new()
-	_tail_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_tail_glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_tail_glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_tail_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_tail_glow.albedo_texture = _glow_tex()
-	_tail_glow.albedo_color = Color(0.7, 0.0, 0.0, 0.22)
-	q.material = _tail_glow
-	var g := MeshInstance3D.new()
-	g.mesh = q
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var c := bb.get_center()
-	g.position = Vector3(c.x, c.y, bb.position.z - 0.02) # rear is -Z
-	mi.add_child(g)
-	# Reverse lights: a small white lamp + glow either side of the centre, lit only while backing up.
 	var rm := StandardMaterial3D.new()
 	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rm.albedo_color = Color(1.0, 1.0, 1.0)
@@ -472,10 +449,7 @@ func _physics_process(delta: float) -> void:
 			l.visible = reversing
 	if braking != _was_braking:
 		_was_braking = braking
-		for m in _tail_mats:
-			m.emission_energy_multiplier = TAIL_BRAKE if braking else TAIL_ON
-		if _tail_glow:
-			_tail_glow.albedo_color.a = 1.0 if braking else 0.22
+		lamps.brake(braking)
 	if frozen:
 		engine_force = 0.0
 		brake = 60.0
