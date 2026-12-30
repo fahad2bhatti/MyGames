@@ -60,7 +60,11 @@ func setup(m: Node) -> void:
 			for i in range(0, r.size(), 2):
 				_world = _world.expand(Vector2(r[i], r[i + 1]))
 			var k := r.size() / 4 * 2
-			_places.append([Pak.Places.PLACES[nm].title, Vector2(r[k], r[k + 1])])
+			var exits: Array = Pak.Places.PLACES[nm].get("exits", [])
+			for e: Dictionary in exits:
+				_places.append([e.name, Vector2(e.sight.x, e.sight.z)])
+			if not exits.any(func(e: Dictionary) -> bool: return e.name == Pak.Places.PLACES[nm].title): # HASAN ABDAL and ATTOCK are cities
+				_places.append([Pak.Places.PLACES[nm].title, Vector2(r[k], r[k + 1])])
 		_world = _world.grow(600.0)
 	_u = m._ui_size.y / 390.0
 	layer = 9 # under the pause menu
@@ -288,6 +292,8 @@ func _roads() -> void:
 			for i in range(0, Pak.Places.ROADS[nm].size(), 2):
 				pts.append(Vector2(Pak.Places.ROADS[nm][i], Pak.Places.ROADS[nm][i + 1]))
 			_line(pts, 1, ROAD, 12.0)
+		for l: Array in Pak.Places.STREETS: # exits of the motorway, and the cities they lead to
+			_line(_points(PackedFloat32Array(l), 2), 1, STREET, 8.0)
 		return
 	var ring := _points(preload("res://scripts/world_data.gd").pts(), 3)
 	for d: Dictionary in City.LINKS:

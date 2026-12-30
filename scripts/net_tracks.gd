@@ -4,9 +4,9 @@ extends RefCounted
 
 const Plan := preload("res://scripts/city_plan.gd")
 const NAMES := ["VALLEY", "CITY", "FALCON PEAK", "HIGHWAY", "CIRCUIT", "FALCON PASS", "CHEENAR PASS", "SHEESHA PASS", "BARFANI TOP", "DESERT",
-	"LARKHAVEN", "NORTHERN ROAD", "DESERT", "ISLAMABAD", "MOTORWAY", "MURREE", "NATHIA GALI", "ABBOTTABAD", "NARAN", "BABUSAR TOP", "HUNZA", "PASSU CONES"] # the order goes over the network: a change needs a new Room.VERSION
+	"LARKHAVEN", "NORTHERN ROAD", "DESERT", "ISLAMABAD", "MOTORWAY", "HASAN ABDAL", "ATTOCK", "MURREE", "NATHIA GALI", "ABBOTTABAD", "NARAN", "BABUSAR TOP", "HUNZA", "PASSU CONES"] # the order goes over the network: a change needs a new Room.VERSION
 const MAPS := ["open", "open", "open", "north", "circuit", "open", "north", "north", "north", "desert",
-	"open", "north", "desert", "islamabad", "motorway", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # main.map_name of each
+	"open", "north", "desert", "islamabad", "motorway", "hasan", "attock", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # main.map_name of each
 const ROAM := 10         # from here on no races but FREE ROAM, and where it begins: net_roam.gd
 const CLOCK := "24 HOURS" # the day goes round; with every other sky the hour stands still
 const SKIES := [CLOCK, "DAY", "NIGHT", "RAIN", "FOG"]

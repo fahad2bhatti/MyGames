@@ -10,7 +10,7 @@ const Car := preload("res://scripts/car.gd")
 const Tuning := preload("res://scripts/tuning.gd")
 const Tracks := preload("res://scripts/net_tracks.gd")
 
-const VERSION := 16      # raise when messages or the race change: only equal versions play together
+const VERSION := 17      # raise when messages or the race change: only equal versions play together
 const MAX := 8
 const LAPS := [1, 2, 3, 5] # the host's choice, on a track that comes back to its start
 const NAME_MAX := 12

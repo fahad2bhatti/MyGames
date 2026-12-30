@@ -17,6 +17,8 @@ const HERE := {
 const SOME := ["car", "truck", "sedan", "van", "bus", "pickup", "saloon", "fastback", "truck", "hybrid", "van", "car"] # again and again
 const TOP := [34.0, 30.0, 26.0] # m/s on the lanes of the motorway, from the middle outwards...
 const PASS := 17.0              # ...and in the mountains
+const TOLL := 5.0               # m/s through the toll plaza: nobody but the player has to stop there
+const PLAZA := 8                # points of the road that this goes for, on both sides of its middle
 const GRIP := 3.2               # m/s^2 a driver puts up with in a bend
 const PIECE := [24, 99]         # points of the road in one lane without a joint, there and on the motorway
 const VOICES := 6               # so many of them are heard
@@ -110,12 +112,12 @@ func _covers(_p: Vector2) -> bool:
 func _road_of(nm: String) -> Array: # what _lay() has to know
 	var b: Variant = _main.regions.built[nm]
 	if nm == "islamabad":
-		return [nm, null, null, null, 0]
+		return [nm, null, null, null, 0, -1]
 	var road: Node = b.own
-	return [nm, b._trk, b._trk_y, road.half, road.half.size() - (1 if road.ends.size() == 2 else 13)] # in front of the block at the very end
+	return [nm, b._trk, b._trk_y, road.half, road.half.size() - (1 if road.ends.size() == 2 else 13), road._d.get("toll", -1)] # in front of the block at the very end
 
-static func _lay(nm: String, line: Variant, up: Variant, half: Variant, to: int) -> Array[Way]: # also on a thread
-	var out := _town() if nm == "islamabad" else _strip(line, up, half, to, nm == "motorway")
+static func _lay(nm: String, line: Variant, up: Variant, half: Variant, to: int, toll: int) -> Array[Way]: # also on a thread
+	var out := _town() if nm == "islamabad" else _strip(line, up, half, to, _motor(nm), toll)
 	for l in out:
 		l.survey()
 	return out
@@ -153,12 +155,17 @@ static func _town() -> Array[Way]: # see the end of tools/town_lanes.py
 			w.apart += 0.5
 	return out
 
+static func _motor(nm: String) -> bool:
+	return Pak.NUMBER.get(nm) == "M-1"
+
 static func _aside(k: int, half: float) -> float: # m from the middle of the road to that of its k-th lane; tools/make_islamabad.py knows it too
+	if half > 14.7: # to the booths: LANES in motorway.gd
+		return remap(minf(half, 27.0), 14.7, 27.0, [3.15, 6.85, 10.6][k], [3.0, 8.0, 13.0][k])
 	if k == 0:
 		return half * 0.5 if half < 6.0 else remap(half, 6.0, 9.0, 3.0, 2.25) if half < 9.0 else remap(half, 9.0, 14.7, 2.25, 3.15)
 	return remap(half, 9.0, 14.7, 6.75, 6.85) if k == 1 else 10.6
 
-static func _strip(line: PackedVector2Array, up: PackedFloat32Array, half: PackedFloat32Array, to: int, motor: bool) -> Array[Way]:
+static func _strip(line: PackedVector2Array, up: PackedFloat32Array, half: PackedFloat32Array, to: int, motor: bool, toll: int) -> Array[Way]:
 	var out: Array[Way] = []
 	var last := line.size() - 1
 	for way: int in [1, -1]:
@@ -167,6 +174,12 @@ static func _strip(line: PackedVector2Array, up: PackedFloat32Array, half: Packe
 		var a := 0 if way == 1 else to
 		while (to - a if way == 1 else a) > 0:
 			var b := clampi(a + way * PIECE[int(motor)], 0, to)
+			var pay := false
+			if toll > 0:
+				for c: int in [toll - PLAZA, toll + PLAZA]:
+					if signi(c - a) == way and signi(b - c) == way:
+						b = c
+				pay = absi((a + b) / 2 - toll) < PLAZA
 			var fast := INF
 			var wide := INF
 			for i in range(a, b + way, way):
@@ -180,6 +193,8 @@ static func _strip(line: PackedVector2Array, up: PackedFloat32Array, half: Packe
 				var l := Way.new()
 				l.narrow = k == 0 and motor
 				l.fast = maxf(minf(TOP[k] if motor else PASS, fast), 5.0)
+				if pay:
+					l.fast = TOLL
 				l.head = a == (0 if way == 1 else to)
 				l.tail = b == (to if way == 1 else 0)
 				row.append(l)
@@ -193,7 +208,7 @@ static func _strip(line: PackedVector2Array, up: PackedFloat32Array, half: Packe
 				for k in row.size():
 					row[k].put(line[i] + Vector2(-t.y, t.x) * _aside(k, half[i]), up[i], run)
 			for k in row.size():
-				if k > 0:
+				if k > 0 and not pay: # there are booths between them
 					row[k].beside.append(row[k - 1])
 					row[k - 1].beside.append(row[k])
 				if k < before.size():
@@ -340,7 +355,7 @@ func _dodge(v: Driver, b: RigidBody3D, left: float) -> float:
 
 # ---------------- Coming and going ----------------
 func _here_now() -> Dictionary:
-	return HERE.get(_main.map_name, HERE.other)
+	return HERE.motorway if _motor(_main.map_name) else HERE.get(_main.map_name, HERE.other)
 
 func _hired(here: Dictionary) -> int: # a kind that is not seen there is two in twelve of them
 	return ceili(here.many[0 if Kit.Gfx.high() else 1] * _share) * SOME.size() / (SOME.size() - 2 * here.without.size())

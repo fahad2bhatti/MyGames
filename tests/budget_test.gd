@@ -22,7 +22,7 @@ func _lines() -> Array: # of the map's roads: points 1 to 5 m apart
 	for i in main._trk.size():
 		ring.append(Vector3(main._trk[i].x, main._trk_y[i] if i < main._trk_y.size() else 0.0, main._trk[i].y))
 	out.append(ring)
-	if main.map_name == "islamabad":
+	if main.own and main.own.get("_streets"):
 		out.append_array(main.own._streets.filter(func(l: PackedVector3Array) -> bool: return l.size() > 30))
 	if main.city:
 		for l: PackedVector2Array in main.city.map_lines + main.mountain.map_lines:

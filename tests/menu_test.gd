@@ -290,11 +290,11 @@ func _run() -> void:
 	await _frames(2)
 	_check(not menu.net_menu._laps.visible and room.roaming(), "FREE ROAM has no laps")
 	maps = [menu.net_menu._map.text]
-	for i in 12:
+	for i in 14:
 		menu.net_menu._map_btns[1].pressed.emit()
 		await _frames(2)
 		maps.append(menu.net_menu._map.text)
-	_check(maps[0] == "MAP: LARKHAVEN" and maps[3] == "MAP: ISLAMABAD" and maps[10] == "MAP: HUNZA" and maps[12] == maps[0], "it can begin in twelve places %s" % str(maps))
+	_check(maps[0] == "MAP: LARKHAVEN" and maps[3] == "MAP: ISLAMABAD" and maps[12] == "MAP: HUNZA" and maps[14] == maps[0], "it can begin in fourteen places %s" % str(maps))
 	skies = await sky.call(5)
 	_check(skies == ["SKY: 24 HOURS", "SKY: DAY", "SKY: NIGHT", "SKY: RAIN", "SKY: FOG", "SKY: 24 HOURS"], "...under a day that goes round, or another sky: %s" % str(skies))
 	menu.net_menu._kinds[false].pressed.emit()

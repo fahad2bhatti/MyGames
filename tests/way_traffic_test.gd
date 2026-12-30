@@ -4,6 +4,7 @@ extends SceneTree
 # place, and the nearest ones are heard.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/way_traffic_test.gd -- islamabad     (or motorway, murree ...)
 #   ... -- murree cross      (the tunnel to the next place)
+#   ... -- motorway toll     (between the booths, under bars that lift)
 var main: Node
 var car: RigidBody3D
 var land: Node3D
@@ -11,6 +12,7 @@ var traffic: Node3D
 var ok := true
 var part := OS.get_cmdline_user_args()
 var place := part[0] if part else "motorway"
+var motor := place in ["motorway", "hasan", "attock"]
 
 func _initialize() -> void:
 	var cfg := ConfigFile.new()
@@ -40,6 +42,8 @@ func _run() -> void:
 	print("       made in %d ms, %d lanes" % [Time.get_ticks_msec() - from, traffic.lanes.size()])
 	if "cross" in part:
 		await _cross()
+	elif "toll" in part:
+		await _toll()
 	else:
 		_lanes()
 		if place == "islamabad":
@@ -61,6 +65,33 @@ func _run() -> void:
 	cfg.save("user://map.cfg")
 	print("PASS" if ok else "FAIL")
 	quit()
+
+func _toll() -> void:
+	var more: Node3D = land._more
+	_park(land.on(land._d.toll, 34.0, 1.0))
+	var back: Transform3D = more.plaza.affine_inverse()
+	var through := {}
+	var booths := 0
+	var shut := 0
+	var speeds := PackedFloat32Array()
+	for f in 5400:
+		await physics_frame
+		for v in traffic.vehicles:
+			var q: Vector3 = back * v.body.global_position
+			if v.lane == null or absf(q.z) > 11.0 + v.half or absf(q.y) > 5.0:
+				continue
+			through[v] = signf(q.x)
+			speeds.append(v.speed)
+			for x: float in more.LANES:
+				booths += int(absf(absf(q.x) - x - 2.5) < 0.75 + v.wide * 0.5)
+			for b in more.bars:
+				if absf(b.x - q.x) < 2.0 and absf(q.z * b.way + more.HUT) < v.half:
+					shut += int(b.arm.get_child(0).rotation.z > -1.0)
+	speeds.sort()
+	_check(through.size() >= 6 and through.values().has(1.0) and through.values().has(-1.0), "toll plaza: %d of them came through, in both directions" % through.size())
+	_check(booths == 0 and shut == 0, "none of them through a booth (%d) or a bar that is down (%d)" % [booths, shut])
+	_check(speeds.size() > 0 and speeds[speeds.size() / 2] < 6.5, "slowly: half of them under %.0f km/h, the fastest %.0f" % [speeds[speeds.size() / 2] * 3.6, speeds[-1] * 3.6])
+	_check(more.bars.all(func(b: Object) -> bool: return not b.broken) and not traffic.vehicles.any(func(v: RefCounted) -> bool: return v.hit), "nothing is broken")
 
 func _levels() -> void:
 	var there := []
@@ -163,9 +194,9 @@ func _flow(where: String, at: Vector3) -> void: # 45 s beside the road
 	_check(touching == 0, "%s: nobody touches anybody (%d)" % [where, touching])
 	_check(many > 8 and mini(ways[0], ways[1]) > 45 * 2, "%s: %.0f vehicles around, %.0f %% one way" % [where, many, 100.0 * ways[0] / (ways[0] + ways[1])])
 	_check(passed.size() >= 4, "%s: %d of them came past" % [where, passed.size()])
-	_check(changes[1] == 0 and changes[0] >= (4 if place == "motorway" else 0), "%s: %d changed lanes, %d of them without a sign" % [where, changes[0], changes[1]])
+	_check(changes[1] == 0 and changes[0] >= (4 if motor else 0), "%s: %d changed lanes, %d of them without a sign" % [where, changes[0], changes[1]])
 	var mid := speeds[speeds.size() / 2] * 3.6
-	_check(mid > (75.0 if place == "motorway" else 18.0) and mid < (125.0 if place == "motorway" else 65.0), "%s: half of them faster than %.0f km/h, the fastest %.0f; longest wait %d s" % [where, mid, speeds[-1] * 3.6, slowest])
+	_check(mid > (75.0 if motor else 18.0) and mid < (125.0 if motor else 65.0), "%s: half of them faster than %.0f km/h, the fastest %.0f; longest wait %d s" % [where, mid, speeds[-1] * 3.6, slowest])
 	_check(heard > 200 and pitch.y > pitch.x * 1.2 and traffic._voices[0].engine.bus == &"WORLD", "%s: heard, on average %.1f of them, pitch %.2f to %.2f" % [where, heard / 450.0, pitch.x, pitch.y])
 
 func _along(at: Vector3) -> Vector3:

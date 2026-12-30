@@ -6,7 +6,7 @@ extends "res://scripts/net_drive.gd"
 const Regions := preload("res://scripts/regions.gd")
 const APART := 14.0  # m between two cars at the start: more than twice the 6 m between the points of the desert's road
 const BEHIND := 14.0 # m behind a friend that GO TO puts the car
-const CHAIN := ["islamabad", "motorway", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # these lie over each other: a car says where it is, 1 = the first
+const CHAIN := ["islamabad", "motorway", "hasan", "attock", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # these lie over each other: a car says where it is, 1 = the first
 
 var goal := 0        # slot of the friend whose region is still being built
 var _who := {}       # slot -> what his car was built from
