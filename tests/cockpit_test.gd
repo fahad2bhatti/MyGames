@@ -405,6 +405,8 @@ func _places() -> void:
 				bad.append(all[i].text)
 			if not Rect2(Vector2.ZERO, main._ui_size).grow(12.0).encloses(all[i].get_rect()):
 				bad.append(all[i].text)
+			if all[i].text in ["GAS", "BRK", "REV"] and all[i].get_rect().end.x > main._ui_size.x * 0.95: # the hand lies on the edge there, and Android cancels the thumb with it
+				bad.append(all[i].text + " at the edge")
 			for j in i:
 				if all[i].get_rect().intersects(all[j].get_rect()):
 					bad.append(all[i].text + " on " + all[j].text)

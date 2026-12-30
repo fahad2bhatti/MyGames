@@ -761,10 +761,11 @@ func _build_touch_ui() -> void:
 	var holds := [
 		["\u25C0", "steer", 1.0, white, Vector2(0.025, 0.66), Vector2(0.11, 0.26), 0.09],
 		["\u25B6", "steer", -1.0, white, Vector2(0.155, 0.66), Vector2(0.11, 0.26), 0.09],
-		["GAS", "throttle", 1.0, Color(0.3, 0.9, 0.4), Vector2(0.875, 0.42), Vector2(0.10, 0.16), 0.055],
-		["BRK", "brake", 1.0, Color(1.0, 0.3, 0.25), Vector2(0.875, 0.60), Vector2(0.10, 0.16), 0.055],
-		["REV", "throttle", -1.0, Color(1.0, 0.75, 0.15), Vector2(0.875, 0.78), Vector2(0.10, 0.16), 0.055],
+		["GAS", "throttle", 1.0, Color(0.3, 0.9, 0.4), Vector2(0.845, 0.42), Vector2(0.10, 0.16), 0.055],
+		["BRK", "brake", 1.0, Color(1.0, 0.3, 0.25), Vector2(0.845, 0.60), Vector2(0.10, 0.16), 0.055],
+		["REV", "throttle", -1.0, Color(1.0, 0.75, 0.15), Vector2(0.845, 0.78), Vector2(0.10, 0.16), 0.055],
 	]
+	# The pedals stay 5 % off the edge: a palm on the edge makes Android cancel the thumb, and GAS lets go.
 	for d in holds:
 		var b := _mk_btn(d[0], d[3], d[4], d[5], d[6])
 		b.button_down.connect(func(): car.set(d[1] + "_override", d[2]))
@@ -802,10 +803,10 @@ func _build_touch_ui() -> void:
 	_window_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.47), Vector2(0.082, 0.13), small)
 	_window_btn.pressed.connect(func(): cockpit.windows_down = not cockpit.windows_down)
 	# Lights and indicators, left of the pedals: the car stays clear.
-	_lights_btn = _mk_btn("", Color(0.95, 0.95, 0.8), Vector2(0.742, 0.66), Vector2(0.122, 0.12), small)
+	_lights_btn = _mk_btn("", Color(0.95, 0.95, 0.8), Vector2(0.712, 0.66), Vector2(0.122, 0.12), small)
 	_lights_btn.pressed.connect(func(): weather.switch_lights())
 	for way: int in [1, -1]:
-		_signal_btns[way] = _mk_btn("\u25C1" if way == 1 else "\u25B7", Color(1.0, 0.62, 0.1), Vector2(0.742 if way == 1 else 0.807, 0.80), Vector2(0.057, 0.12), 0.05)
+		_signal_btns[way] = _mk_btn("\u25C1" if way == 1 else "\u25B7", Color(1.0, 0.62, 0.1), Vector2(0.712 if way == 1 else 0.777, 0.80), Vector2(0.057, 0.12), 0.05)
 		_signal_btns[way].pressed.connect(func(): car.lamps.press(way))
 	for b: Button in [_engine_btn, _cruise_btn, _window_btn, _lights_btn, _signal_btns[1], _signal_btns[-1]]:
 		b.toggle_mode = true # lit while on, see _show_switches
