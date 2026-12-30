@@ -273,11 +273,15 @@ func _loop(nm: String, data: PackedFloat32Array) -> void:
 	_vol[nm] = 0.0
 
 func _file(nm: String, file: String) -> void:
-	var w: AudioStreamWAV = load("res://assets/sound/%s.wav" % file)
-	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	w.loop_end = w.data.size() / 2 - 1 # 16 bit, one channel; the engine plays this frame too: one more is outside the memory and crashed the phone
-	_loops[nm] = _player(w)
+	_loops[nm] = _player(loop(file))
 	_vol[nm] = 0.0
+
+static func loop(file: String) -> AudioStreamWAV:
+	var w: AudioStreamWAV = load("res://assets/sound/%s.wav" % file)
+	if w.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_end = w.data.size() / 2 - 1 # 16 bit, one channel; the engine plays this frame too: one more is outside the memory and crashed the phone
+	return w
 
 func _shot(nm: String, data: PackedFloat32Array) -> void:
 	_shots[nm] = _player(_wav(data))

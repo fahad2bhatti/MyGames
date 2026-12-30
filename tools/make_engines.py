@@ -46,6 +46,7 @@ CARS = {
     "s6": (6, ["i6_idle", "i6big_idle", ("s6_mid", "s6_off"), ("s6_rev", "s6_off"), ("s6_hi", "s6_off")]),
     "i6": (6, ["i6_idle", "i6big_idle", ("i6_rev", "i6_off"), ("i6_rev", "i6_off", 5000)]),
     "box4": (4, [("box4_lo", "box4_lo", 1200), "box4_lo", "box4_mid", "box4_hi"]),
+    "car4": (4, ["190e_on_mid"]), # the ordinary cars of scripts/way_traffic.gd: one speed is enough for them
     # motorbikes: a V4, a 1300, a litre bike and a supercharged one
     "bike_v4": (4, ["v4_idle", ("v4_rev", "v4_off"), ("v4_rev", "v4_coast", 8000), ("v4_rev", "v4_coast", 12500)]),
     "bike_big": (4, ["bike12_idle", ("bike13_lo", "bike13_off"), ("bike13_mid", "bike6_coast"), ("bike13_hi", "bike6_off"), ("bike6_mid", "bike6_off", 9800)]),

@@ -10,6 +10,7 @@ import gzip, json, math, os, random, sys, urllib.parse, urllib.request
 from collections import defaultdict
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+import town_lanes
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = HOME + "/tools/islamabad/"
@@ -31,6 +32,7 @@ HILL_ROADS = ("Damn-i-koh Road", "Pir Sohawa Road")
 FAR_CELL = 100
 BEND, STEEP = 16.0, 0.14          # tightest bend (m) and steepest climb of it
 STEP = 5.0
+PACE = {"trunk": 18.0, "primary": 17.0, "secondary": 14.0, "tertiary": 12.0, "residential": 8.5, "unclassified": 8.5} # m/s of the traffic, which keeps off the other kinds
 BED = 0.35                        # m the land lies below a road
 rng = np.random.default_rng(7)
 random.seed(4)
@@ -233,12 +235,15 @@ def main():
     flat = lambda g: [(round((a - LON0) * KX - EAST, 2), round(NORTH - (b - LAT0) * KY, 2)) for a, b in g]
     ways, hill, houses, away, woods, parks, water = [], [], [], [], [], [], []
     mosque = None
+    oneway = set() # [from, to] of each stretch
     land = (X0 + 120, Z0 + 130, X0 + (NX - 1) * CELL - 120, 7400)
     for e in els:
         t, p = e["t"], flat(e["g"])
         kind = t.get("highway", "").replace("_link", "")
         if len(p) < 2:
             continue
+        if t.get("oneway", "yes" if t.get("junction") == "roundabout" else "no") == "yes":
+            oneway.update(zip(p, p[1:]))
         if kind == "secondary" and t.get("name") in HILL_ROADS:
             hill.append((t["name"], p))
         elif "building" in t and len(p) > 3:
@@ -299,6 +304,7 @@ def main():
     ends = [(c[k], c[k - 1] if k else c[1]) for p, kind in join(ways, line) if kind in ("trunk", "primary", "secondary") for c, how in clip(p, BOX) for k in (0, -1)
         if how[k] and c[k][1] > BOX[3] - 1 and AVENUE[0] < c[k][0] < AVENUE[1]]
     assert len(ends) == 2, ends
+    ends_south = ends
     mid = np.mean([e[0] for e in ends], 0)
     way = np.sum([(np.array(q) - r) / math.dist(q, r) for q, r in ends], 0)
     a, exit_ = math.atan2(way[1], way[0]), [mid]
@@ -358,7 +364,7 @@ def main():
         nodes[c[-1]] += 1
         for q in c[1:-1]:
             nodes[q] += 2
-    roads, bars = [], []
+    roads, bars, drawn = [], [], []
     for c, kind, ends in cut:
         big = kind in ("trunk", "primary", "secondary")
         p = resample(c, 1.0)
@@ -369,12 +375,17 @@ def main():
             if nodes[c[k]] > 1 and not ends[k]:
                 d = p[k] - p[inner]
                 p = np.r_[[p[0] + d / np.hypot(*d) * 1.8], p] if k == 0 else np.r_[p, [p[-1] + d / np.hypot(*d) * 1.8]]
-            if ends[k] and len(p) > 8 and not (big and math.dist(p[k], mid) < 20):
+            if ends[k] and big and math.dist(p[k], mid) < 20: # the motorway begins at a right angle: no grass between it and the avenue
+                d, e = p[k] - p[inner], exit_[1] - exit_[0]
+                p = np.r_[p, [p[k]]] if k else np.r_[[p[k]], p]
+                p[k] += d * max((mid - p[k]).dot(e) / d.dot(e) + 1.5 / np.hypot(*d), 0)
+            elif ends[k] and len(p) > 8:
                 d = p[k] - p[4 if k == 0 else -5]
                 bars.append((*(p[k] - d / np.hypot(*d) * 6.0), math.atan2(d[0], d[1]), HALF[kind]))
         p = resample(p, STEP)
         if p is not None:
             roads.append([p, kind, HALF[kind], big])
+            drawn.append(c)
 
     # which points lie on another road: no lines there. Everything that is road: a fine picture of it
     seg, owner, wide = [], [], []
@@ -406,6 +417,24 @@ def main():
         l = np.c_[t[:, 1], -t[:, 0]] / np.hypot(*t.T)[:, None] * h
         a, b = at(H, *(p + l).T), at(H, *(p - l).T) # both edges lie on the ground: roads that cross fit together
         out_roads.append((h, float(big), p, (a + b) / 2, (a - b) / 2 / h, plain))
+    # where the traffic drives. In the game it keeps to the right: one-way streets are turned round
+    net = []
+    for (h, _, p, y, tilt, _), (_, kind, _, _), c in zip(out_roads, roads, drawn):
+        if kind in PACE:
+            c, m = town_lanes.unfold(c)
+            if m: # the map has this street twice, and join() has made one line of it that comes back
+                n = max(2, int((m + 1.8) / STEP))
+                p, y, tilt = p[:n], y[:n], tilt[:n]
+            on = [(b, a) in oneway for a, b in zip(c, c[1:])]
+            back = [(a, b) in oneway for a, b in zip(c, c[1:])]
+            way = 0 if 2 * (sum(on) + sum(back)) < len(on) else 1 if sum(on) > sum(back) else -1
+            lanes = [[1, h * 0.5], [-1, h * 0.5]] if way == 0 else [[way, -h * 0.45], [way, h * 0.45]] if h > 4.0 else [[way, 0.0]]
+            net.append(town_lanes.Road(p, y, tilt, lanes, PACE[kind], h, [("exit", q) for q, _ in ends_south if q == c[0]] + [(q, q) for q in c] + [("exit", q) for q, _ in ends_south if q == c[-1]], h < 3.5))
+    net.append(town_lanes.Road(hill[:-9], hy[:-9], 0 * hy[:-9], [[1, HILL * 0.5], [-1, HILL * 0.5]], PACE["secondary"], 4.2, [(q, q) for q in line], open_=True))
+    inner, outer = np.interp(exit_half, (9.0, 14.7), (2.25, 3.15)), np.interp(exit_half, (9.0, 14.7), (6.75, 6.85)) # as in scripts/way_traffic.gd
+    net.append(town_lanes.Road(exit_, 0 * exit_half + exit_y, 0 * exit_half, [[d, o] for d in (1, -1) for o in (inner, outer)], PACE["trunk"], 5.0, [("exit", exit_[0])], open_=True))
+    lanes, _ = town_lanes.lay(net)
+
     # the mountain road's rail is open where another road joins, and where it is still in the town
     joins = np.array([gap(x, z, len(roads)) < 13.0 for x, z in hill])
     joins[:int(np.flatnonzero(joins[:260]).max(initial=0)) + 12] = True
@@ -481,6 +510,7 @@ def main():
         "BARS": [c for x, z, a, h in bars for c in (x, float(at(H, x, z)), z, a, h)],
         "EXIT": [c for q, h in zip(exit_, exit_half) for c in (*q, exit_y, h)],
         "FAR_LAND": far_land.ravel().tolist(),
+        "LANES": lanes,
         "SPANS": [v for a in range(0, NZ - 1, TILE) for b in range(0, NX - 1, TILE) for s in [solid[a:a + TILE + 1, b:b + TILE + 1]] for v in (s.min(), s.max())],
     }
     of, all_ = {}, []

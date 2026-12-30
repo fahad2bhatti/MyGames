@@ -16,6 +16,7 @@ const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
+const WayTraffic := preload("res://scripts/way_traffic.gd")
 const Weather := preload("res://scripts/weather.gd")
 const NetRace := preload("res://scripts/net_race.gd")
 const NetRoam := preload("res://scripts/net_roam.gd")
@@ -233,7 +234,7 @@ func _set_up() -> void:
 		menu = Menu.new()
 		add_child(menu)
 		menu.setup(self)
-		if city and race == null:
+		if (city or own is Islamabad) and race == null:
 			_traffic(Gfx.traffic())
 	elif own == null:
 		story = Story.new()
@@ -1014,11 +1015,15 @@ func _draw_map() -> void:
 # Checkpoints are implicit: _lap_advance integrates forward progress around the ring, so a lap only counts after
 # the car has passed every angle in order (reversing or cutting back over the line never scores).
 # ---------------- Pause / restart / mute ----------------
-func _traffic(on: bool) -> void: # on the valley road and in the city; only in drives started from the menu
-	for old: Node in [get_node_or_null("ValleyTraffic"), city.get_node_or_null("Traffic")]:
+func _traffic(on: bool) -> void: # on the valley road and in the city, or from Islamabad to the north; only in drives started from the menu
+	for old: Node in [get_node_or_null("ValleyTraffic"), get_node_or_null("WayTraffic"), city.get_node_or_null("Traffic") if city else null]:
 		if old:
 			old.free()
-	if on:
+	if on and own is Islamabad:
+		var way := WayTraffic.new()
+		way.name = "WayTraffic"
+		add_child(way)
+	elif on:
 		var valley := Traffic.new()
 		valley.name = "ValleyTraffic"
 		add_child(valley)
@@ -1100,7 +1105,7 @@ func _build_pause_ui() -> void:
 		t.text = "PAUSED" if race == null else "THE DRIVE GOES ON" if roam else "THE RACE GOES ON"
 		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
 		carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF")
-		carsb.visible = city != null and menu != null and race == null
+		carsb.visible = (city != null or own is Islamabad) and menu != null and race == null
 		for b in [restart, mapb, gfxb]: # they start over or reload the scene
 			b.visible = race == null
 		gotob.visible = race != null and roam
