@@ -404,10 +404,10 @@ def materials(name, paint, rim, caliper):
              lens=mat("Mat_HeadlightLens", (.02, .022, .028), .06, .4), drl=mat("Mat_HeadlightDRL", (.9, .95, 1.0), .2), tail=mat("Mat_TaillightLED", (.6, .005, .005), .25),
              amber=mat("Mat_Indicator", (.8, .28, .01), .3), rubber=mat("Mat_RubberTire", (.012, .012, .013), .85), disc=mat("Mat_CarbonCeramicRotor", (.10, .10, .11), .45, .4),
              rim=mat("Mat_Rim", rim, .28, .85), caliper=mat("Mat_Caliper", caliper, .35),
-             metal=mat("Mat_EngineMetal", (.42, .43, .46), .3, .9), titan=mat("Mat_TitaniumBlued", (.30, .27, .42), .28, .9), second=mat("Mat_SecondTone", (.012, .018, .035), .22, .5),
+             metal=mat("Mat_EngineMetal", (.42, .43, .46), .3, .9), titan=mat("Mat_TitaniumBlued", (.66, .67, .70), .12, 1.0), second=mat("Mat_SecondTone", (.012, .018, .035), .22, .5),
              tread=mat("Mat_TyreTread", (.012, .012, .013), .9), letters=mat("Mat_TyreLetters", (.75, .75, .72), .7), faint=mat("Mat_TyreSmall", (.05, .05, .052), .8),
              window=mat("Mat_WindowTint", (.012, .016, .022), .04, .2), inside=mat("Mat_InteriorDark", (.05, .05, .056), .75), stitch=mat("Mat_InteriorAccent", paint, .6),
-             screen=mat("Mat_Screen", (.02, .25, .45), .3), plate=mat("Mat_PlateWhite", (.75, .75, .72), .5), red=mat("Mat_Badge", (.45, .01, .012), .3))
+             screen=mat("Mat_Screen", (.02, .25, .45), .3), plate=mat("Mat_PlateWhite", (.75, .75, .72), .5), green=mat("Mat_PlateGreen", (.004, .15, .045), .5), red=mat("Mat_Badge", (.45, .01, .012), .3))
     texture(M["tread"], name + "_tread", *tread(), bump=1.6)
     texture(M["carbon"], name + "_carbon", weave())
     w = next(n for n in M["window"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
@@ -462,7 +462,7 @@ def build(name):
 
     fy, fr, fw, ry, rr, rw = C["wheels"]
     WH = {"Wheel_FL": (-1, fy, fr, fw), "Wheel_FR": (1, fy, fr, fw), "Wheel_RL": (-1, ry, rr, rw), "Wheel_RR": (1, ry, rr, rw)}
-    det = {k: bmesh.new() for k in ("paint", "carbon", "glass", "trim", "chrome", "lens", "drl", "tail", "amber", "metal", "titan", "second", "wing", "wingc", "window", "inside", "stitch", "screen", "plate", "red", "letters")}
+    det = {k: bmesh.new() for k in ("paint", "carbon", "glass", "trim", "chrome", "lens", "drl", "tail", "amber", "metal", "titan", "second", "wing", "wingc", "window", "inside", "stitch", "screen", "plate", "green", "red", "letters")}
     for s, y, r, w in WH.values():
         R = r + .038
         x0 = 1.03 - w - .10
@@ -500,7 +500,7 @@ def build(name):
     obj("Caliper", cal, M["caliper"], M["letters"], M["chrome"])
     names = dict(paint="Body_Details", carbon="Carbon", glass="Glass", trim="Trim", chrome="Chrome", lens="Headlight", drl="Headlight_DRL", tail="Taillight", amber="Indicator", metal="EngineMetal",
                  titan="Exhaust", second="SecondTone", wing="Body_Wing", wingc="RW_Carbon", window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen",
-                 plate="Plate", red="Badge", letters="Lettering")
+                 plate="Plate", green="Plate_Band", red="Badge", letters="Lettering")
     mats = dict(wing="paint", wingc="carbon")
     for k, bm in det.items():
         if bm.faces:
@@ -567,6 +567,15 @@ def interior(det, wheel=None):  # right-hand drive; wheel: where the steering wh
         bar(I, (s * .63, -.30, .66), (s * .63, .40, .68), .05, .07)
 
 
+def number(det, text, y, z, f=1, x=0):
+    """A number plate as they are in Punjab: white, a green band on its left, the province under the number. y: the bumper behind it; f: -1 on the nose, 1 on the tail."""
+    box(det["trim"], (x, y + f * .008, z), (.37, .012, .105))
+    box(det["plate"], (x, y + f * .016, z), (.345, .010, .082))
+    box(det["green"], (x + f * .154, y + f * .0165, z), (.036, .011, .082))
+    for words, size, up in ((text, .064, .009), ("PUNJAB", .017, -.030)):
+        lettering(det["trim"], words, size, lambda a, b: (x - (a + .018) * f, y + f * .0225, z + up + b))
+
+
 def extras(skin, det, handle, cap, plate_at, word, badge, plate_text):
     for s in (-1, 1):
         d = (-s, 0, 0)
@@ -585,10 +594,7 @@ def extras(skin, det, handle, cap, plate_at, word, badge, plate_text):
         lathe(det["chrome"], p + (u * math.cos(a) + v * math.sin(a)) * .042 + n * .005, n, [(0, .005), (.004, .004), (.004, 0)], 0, 6)
     # name on the tail, plate, badge on the nose
     lettering(det["letters"], word[0], word[2], lambda x, y: skin.on((-x * 1.25, 3, word[1] + y), BACK, .006))
-    x, y, z = plate_at
-    box(det["trim"], (x, y - .008, z), (.37, .012, .105))
-    box(det["plate"], (x, y, z), (.345, .010, .082))
-    lettering(det["trim"], plate_text, .070, lambda a, b: (x - a, y + .0065, z + b))
+    number(det, plate_text, *plate_at)
     p, q = (skin.on(badge[0], badge[1], o) for o in (0, .02))
     n = (q - p).normalized()
     lathe(det["chrome"], p, n, [(-.01, .040), (.006, .040), (.009, .035), (.006, .033)], 0, 18)
@@ -672,7 +678,7 @@ def shaheen(body, cabin, det, M, whole):
     plate(det["carbon"], [(-.72, -2.10, .115), (-.45, -2.36, .115), (0, -2.46, .115), (.45, -2.36, .115), (.72, -2.10, .115), (.80, -1.86, .115), (-.80, -1.86, .115)], (0, 0, 1), .018)  # splitter
     for s in (-1, 1):
         plate(det["carbon"], [(s * .78, -2.10, .11), (s * .84, -1.82, .11), (s * .86, -1.82, .26), (s * .80, -2.02, .22)], (1, 0, 0), .012)
-    extras(skin, det, handle=(.12, .665), cap=(.80, 1.02), plate_at=(0, 2.385, .432), word=("SHAHEEN", .795, .060), badge=((0, -2.24, 2), TOP), plate_text="JR 012")
+    extras(skin, det, handle=(.12, .665), cap=(.80, 1.02), plate_at=(2.369, .432), word=("SHAHEEN", .795, .060), badge=((0, -2.24, 2), TOP), plate_text="LEC 799")
     for s in (-1, 1):
         for wy, wr in ((-1.40, .345), (1.35, .36)):  # bolts round the carbon arches
             for k in range(9):

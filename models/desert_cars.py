@@ -9,10 +9,10 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hypercars import PI, Skin, bar, box, cut, finish, frame, interior, lathe, lettering, loft, mat, obj, pictures, plate  # noqa: E402
+from hypercars import PI, Skin, bar, box, cut, finish, frame, interior, lathe, lettering, loft, mat, number, obj, pictures, plate  # noqa: E402
 
 PARTS = dict(paint="Body_Details", second="SecondTone", trim="Trim", chrome="Chrome", lens="Headlight", drl="Headlight_DRL", tail="Taillight", amber="Indicator", metal="EngineMetal", titan="Exhaust",
-             window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen", plate="Plate", letters="Lettering", steel="Frame", accent="Accent", canvas="Canvas", lamp="RoofLamps")
+             window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen", plate="Plate", green="Plate_Band", letters="Lettering", steel="Frame", accent="Accent", canvas="Canvas", lamp="RoofLamps")
 
 
 def materials(paint, accent, second):
@@ -20,7 +20,7 @@ def materials(paint, accent, second):
              chrome=mat("Mat_Chrome", (.62, .63, .66), .2, 1.0), lens=mat("Mat_HeadlightLens", (.55, .58, .60), .08, .3), drl=mat("Mat_HeadlightDRL", (.9, .95, 1.0), .2), tail=mat("Mat_TaillightLED", (.6, .005, .005), .25),
              amber=mat("Mat_Indicator", (.8, .28, .01), .3), metal=mat("Mat_EngineMetal", (.42, .43, .46), .35, .9), titan=mat("Mat_TitaniumBlued", (.34, .29, .30), .3, .9),
              window=mat("Mat_WindowTint", (.012, .016, .022), .04, .2), inside=mat("Mat_InteriorDark", (.05, .045, .04), .8), stitch=mat("Mat_InteriorAccent", accent, .7), screen=mat("Mat_Screen", (.02, .25, .45), .3),
-             plate=mat("Mat_PlateWhite", (.75, .75, .72), .5), letters=mat("Mat_Lettering", (.78, .74, .64), .6), steel=mat("Mat_FrameBlack", (.018, .018, .02), .38, .5), accent=mat("Mat_Accent", accent, .45),
+             plate=mat("Mat_PlateWhite", (.75, .75, .72), .5), green=mat("Mat_PlateGreen", (.004, .15, .045), .5), letters=mat("Mat_Lettering", (.78, .74, .64), .6), steel=mat("Mat_FrameBlack", (.018, .018, .02), .38, .5), accent=mat("Mat_Accent", accent, .45),
              canvas=mat("Mat_Canvas", (.30, .22, .11), .9), lamp=mat("Mat_LampCover", (.85, .55, .04), .3), rubber=mat("Mat_RubberTire", (.016, .015, .014), .9), disc=mat("Mat_Disc", (.14, .14, .15), .45, .7),
              caliper=mat("Mat_Caliper", accent, .4), rim=mat("Mat_Rim", (.70, .68, .62), .4, .2))
     next(n for n in M["window"].node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Alpha"].default_value = .50
@@ -364,9 +364,7 @@ def sehra():
         y = 2.095 + min(.035, (z - .7) * .1) - max(0, z - 1.10) * .17
         tube(det["steel"], [(-.70, y, z), (-.46, y, z)], .010, 5)
     loft(det["steel"], [[(x, y - d, z) for y, z in ((2.06, .50), (2.24, .53), (2.25, .66), (2.06, .68))] for x, d in ((-.92, .10), (-.70, 0), (.70, 0), (.92, .10))])
-    box(det["trim"], (-.42, 2.262, .60), (.37, .010, .105))
-    box(det["plate"], (-.42, 2.268, .60), (.345, .010, .082))
-    lettering(det["trim"], "SBD 786", .070, lambda a, b: (-.42 - a, 2.2745, .60 + b))
+    number(det, "LEC 786", 2.254, .60, x=-.42)
     tube(det["titan"], [(.60, 1.2, .46), (.62, 2.0, .44), (.62, 2.27, .44)], .032, 12)
     lathe(det["trim"], (.62, 2.271, .44), (0, 1, 0), [(0, .026), (.001, 0)], 0, 12)
 
@@ -508,9 +506,7 @@ def bagola():
     for s in (-1, 1):  # tail lamps, plate, whip
         lathe(det["trim"], (s * .40, 2.05, .83), (0, 1, 0), [(-.05, 0), (-.04, .055), (.0, .062)], 0, 14)
         lathe(det["tail"], (s * .40, 2.05, .83), (0, 1, 0), [(0, .058), (.014, .050), (.018, 0)], 0, 14)
-    box(det["trim"], (0, 2.262, .66), (.33, .010, .10))
-    box(det["plate"], (0, 2.268, .66), (.31, .010, .08))
-    lettering(det["trim"], "SBD 07", .066, lambda a, b: (-a, 2.2745, .66 + b))
+    number(det, "LEC 007", 2.254, .66)
     pole, flag = bmesh.new(), bmesh.new()
     tube(pole, [(.46, 1.98, .84), (.47, 2.04, 1.5), (.48, 2.16, 2.12)], .007, 5)
     loft(flag, [[(.478 + dx, y, 1.96 + .16 * q + (y - 2.14) * .1) for dx, q in ((-.003, 0), (-.003, 1), (.003, 1), (.003, 0))] for y in (2.13, 2.25, 2.40)])

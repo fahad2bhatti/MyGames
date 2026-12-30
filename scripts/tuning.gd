@@ -78,6 +78,11 @@ static func dress(model: Node3D, spec: Dictionary, tune: Dictionary) -> void:
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(s) as BaseMaterial3D
+			if m and m.resource_name == "Mat_WindowTint": # dark glass that mirrors the sky; the seats just show through
+				m.albedo_color.a = 0.74
+				m.metallic = 0.0
+				m.metallic_specular = 1.0
+				m.roughness = 0.03
 			if m and (m.resource_name in BODY_PAINT or (spec.style == "BIKE" and m.resource_name.begins_with("Mat_Paint"))):
 				if body == null:
 					body = m
