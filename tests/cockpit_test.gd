@@ -264,7 +264,7 @@ func _outside(pit: Node3D) -> void: # what is left of the noise, the rain and th
 	var glass: Node3D = pit.find_child("Glass_Front", true, false)
 	_check(not glass.visible and not pit._night_light.visible, "a clear day: no drops, no lamp")
 	var parked: Basis = pit._wipers[0].basis
-	main._day = PI # the clear sky's sunset: its orange must not get into the drops
+	main.hour = 17.4 # the clear sky's sunset: its orange must not get into the drops
 	main.weather.apply("RAIN")
 	var swing := 0.0
 	for i in 20:
@@ -310,6 +310,12 @@ func _swipe() -> void: # the views from outside turn too, and the car obeys in a
 		await _secs(1.0)
 		var view := func() -> Basis: return car.global_basis.inverse() * main.cam.global_basis
 		var place: Basis = view.call()
+		if mode == "CHASE": # the car is big and sits a little under the middle, and the road shows over its roof
+			var share := func(p: Vector3) -> float: return main.cam.unproject_position(p).y / root.get_visible_rect().size.y # 0: top of the screen, 1: bottom
+			var middle: float = share.call(car.global_position + Vector3.UP * 0.3)
+			var road: float = share.call(car.global_position + car.global_basis.z * 15.0 - Vector3.UP * 0.4)
+			var roof: float = share.call(car.global_position + Vector3.UP * 0.8)
+			_check(absf(main.cam.fov - main.CHASE_FOV.x) < 0.5 and middle > 0.52 and middle < 0.72 and road < roof, "CHASE: %.0f deg, the car's middle at %.2f of the screen, its roof at %.2f, the road 15 m on at %.2f" % [main.cam.fov, middle, roof, road])
 		var off := func() -> float: return rad_to_deg(place.get_rotation_quaternion().angle_to(view.call().get_rotation_quaternion()))
 		await _touch(free, 0, true)
 		await _drag(free, Vector2(200, 0), 0)

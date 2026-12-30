@@ -632,7 +632,8 @@ func update(delta: float, rpm: float, gear: String, kmh: float, starting: bool, 
 		var m := _road.material_override as ShaderMaterial
 		m.set_shader_parameter("me", _here())
 		m.set_shader_parameter("ahead", Vector2(_car.global_basis.z.x, _car.global_basis.z.z).normalized())
-		_text.clock.text = Time.get_time_string_from_system().left(5)
+		var hour: float = _car.get_parent().hour # main.gd
+		_text.clock.text = "%02d:%02d" % [int(hour), int(fmod(hour, 1.0) * 60.0)]
 
 func _write(what: String, words: String) -> void: # not every dashboard shows everything
 	if _text.has(what):

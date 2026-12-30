@@ -15,7 +15,7 @@ import hypercars as H  # noqa: E402
 from hypercars import BACK, FRONT, PI, TOP, Skin, bar, box, cut, frame, lathe, lettering, loft, obj, plate, pocket, resample, shell, soften, spline  # noqa: E402
 
 NAMES = dict(paint="Body_Details", carbon="Carbon", trim="Trim", chrome="Chrome", lens="Headlight", drl="Headlight_DRL", tail="Taillight", amber="Indicator", metal="EngineMetal", titan="Exhaust",
-             second="SecondTone", wing="Body_Wing", wingc="RW_Carbon", window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen", plate="Plate", red="Badge", letters="Lettering")
+             second="SecondTone", wing="Body_Wing", wingc="RW_Carbon", window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen", plate="Plate", green="Plate_Band", red="Badge", letters="Lettering")
 
 
 def F(pts):  # points seen from the front
@@ -320,14 +320,24 @@ class Car:
                 self.sk.line(det["trim"], B(line), BACK, .007, .018, 10, thick=.002)
             self.sk.line(det["chrome"], B(outline + outline[:1]), BACK, .012, .012, 30, thick=.004)
 
+    def lip(self, w, y=.10):
+        """A low black spoiler along the edge of the boot, y before its end. It makes way for a spoiler from the garage."""
+        y = self.ends[1] - y
+        loft(self.det["wingc"], [[(x, y - .10 * (x / w) ** 2 + dy, self.on((x, y - .08, 3), TOP).z + dz) for dy, dz in ((-.10, -.006), (.04, .052), (.06, .040), (.02, -.02))] for x in (-w, -w * .54, 0, w * .54, w)])
+
+    def diffuser(self, low, high, w, *fins):
+        """The black end of the floor between the pipes, with upright fins."""
+        self.sk.panel(self.det["trim"], B([(-w, low), (0, low), (w, low)]), B([(-w * .94, high), (0, high), (w * .94, high)]), BACK, .006, 20, 4)
+        for x in [s * x for x in fins for s in (-1, 1)]:
+            y = self.sk.on((x, 3, (low + high) / 2), BACK).y
+            plate(self.det["carbon"], [(x, y - .22, low - .06), (x, y + .05, low - .01), (x, y + .045, high - .03), (x, y - .02, high)], (1, 0, 0), .013)
+
     def plates(self, front_z, rear_z, text):
         for d, z in ((FRONT, front_z), (BACK, rear_z)):
             f = -d[1]  # -1 on the nose, +1 on the tail
             hits = (self.sk.on((x, f * 3, z + h), d) for x in (-.17, 0, .17) for h in (-.05, 0, .05))
             y = max(f * p.y for p in hits if p) * f  # the plate sits on the furthest point behind it
-            box(self.det["trim"], (0, y + f * .008, z), (.37, .012, .105))
-            box(self.det["plate"], (0, y + f * .016, z), (.345, .010, .082))
-            lettering(self.det["trim"], text, .070, lambda a, b: (-a * f, y + f * .0225, z + b))
+            H.number(self.det, text, y, z, f)
 
     def badge(self, z, word, word_z, size=.06):
         det = self.det
@@ -504,7 +514,7 @@ def sardar(c):
     c.bumper(-1, .50, .18, "trim", 1.92, .18)
     c.bumper(1, .52, .18, "trim", 1.92, .18)
     c.splitter("metal", .40, [(0, -2.40), (.50, -2.37), (.62, -2.18)])
-    c.plates(.45, .74, "JR 205")
+    c.plates(.45, .74, "LEC 205")
     c.badge(1.075, "SARDAR", .91, .085)
     lettering(c.det["trim"], "SARDAR", .085, lambda a, b: c.on((-a * 1.2, 3, .91 + b), BACK, .017))  # in black: the body is white
     c.doors([(-.90, 1.12), (-.93, .70), (-.82, .46), (.08, .46), (.10, 1.18)], [(.10, .46), (.85, .46), (1.00, .85), (1.08, 1.18)])
@@ -557,7 +567,7 @@ def faulad(c):
     c.bumper(-1, .55, .22, "trim", 1.90, .18)
     c.bumper(1, .55, .20, "trim", 1.90, .18)
     c.splitter("metal", .43, [(0, -2.30), (.46, -2.28), (.60, -2.05)])
-    c.plates(.56, .50, "JR 225")
+    c.plates(.56, .50, "LEC 225")
     c.badge(1.135, "FAULAD", .93, .065)
     c.doors([(-.84, 1.14), (-.84, .46), (.10, .46), (.10, 1.18)], [(.10, .46), (.90, .46), (1.06, .95), (1.06, 1.18)])
     c.handles([(-.18, 1.04), (.68, 1.04)], "trim")
@@ -610,9 +620,10 @@ def nawab(c):
     c.lamp([(.45, .65), (.80, .675)], [(.44, .775), (.81, .785)], [[(.47, .76), (.64, .765), (.79, .772)]], [(.53, .71, .034), (.63, .712, .034), (.73, .718, .034)])
     c.tail_lamp([(.44, .80), (.80, .78)], [(.44, .87), (.79, .86)])
     c.sk.line(c.det["chrome"], B([(-.44, .835), (.44, .835)]), BACK, .03, .006, 20, thick=.004)
+    c.lip(.70)
     c.sk.line(c.det["chrome"], F([(-.86, .34), (-.66, .345), (-.56, .36)]), FRONT, .02, .006, 12, thick=.004)
     c.sk.line(c.det["chrome"], F([(.56, .36), (.66, .345), (.86, .34)]), FRONT, .02, .006, 12, thick=.004)
-    c.plates(.365, .58, "JR 250")
+    c.plates(.365, .58, "LEC 250")
     c.badge(.84, "NAWAB", .70, .07)
     c.doors([(-.84, 1.02), (-.92, .60), (-.82, .26), (.19, .26), (.19, 1.05)], [(.19, .26), (1.10, .26), (1.16, .58), (1.38, .82), (1.38, 1.07)])
     c.handles([(-.08, .90), (.82, .91)], "chrome")
@@ -627,6 +638,7 @@ def nawab(c):
     c.sk.line(c.det["chrome"], U([(0, -1.0), (0, -1.8), (0, -2.40)]), TOP, .02, .008, 40, thick=.004)
     c.mirrors(-.70, .98, key="second")
     c.exhaust(.52, .40, .07, 24)
+    c.diffuser(.35, .47, .40, .12, .28)
 
 
 BADSHAH = dict(paint=(.008, .024, .125), second=(.50, .505, .53), rim_color=(.70, .71, .74), caliper=(.03, .03, .035), rim="slots", fin=1.55, seal="chrome", bezel="chrome", two_tone=True, round=(.34, .07, .06),
@@ -656,8 +668,10 @@ def badshah(c):
     c.lines("chrome", B([(-.60, .495), (.60, .495)]), BACK, .018, .006, .004)
     y = c.sk.on((0, 3, .835), BACK).y
     bar(c.det["chrome"], (-.34, y + .012, .835), (.34, y + .012, .835), .035, .026)  # the handle over the plate
-    c.plates(.345, .70, "JR 260")
+    c.plates(.345, .70, "LEC 260")
     c.badge(.955, "BADSHAH", .575, .055)
+    c.lip(.60)
+    c.diffuser(.37, .47, .42, .12, .29)
     lettering(c.det["trim"], "BADSHAH", .055, lambda a, b: c.on((-a * 1.2, 3, .575 + b), BACK, .017))
     c.doors([(-.86, 1.07), (-.94, .62), (-.84, .28), (.15, .28), (.15, 1.12)], [(.15, .28), (1.20, .28), (1.28, .62), (1.46, .86), (1.46, 1.11)])
     c.handles([(-.05, .95), (.18, .95)], "chrome")  # side by side: the back doors open the other way
@@ -705,9 +719,11 @@ def shahanshah(c):
     c.lamp([(.44, .545), (.66, .535), (.77, .59)], [(.42, .625), (.62, .675), (.78, .68)], [[(.45, .615), (.62, .662), (.765, .668)]], [(.54, .592, .030), (.65, .598, .034)])
     c.tail_lamp([(.30, .72), (.76, .70)], [(.30, .77), (.78, .76)])
     c.sk.line(c.det["tail"], B([(-.30, .745), (.30, .745)]), BACK, .016, .010, 20, thick=.004)
+    c.lip(.62)
+    c.diffuser(.34, .47, .34, .10, .24)
     c.splitter("carbon", .13, [(0, -2.44), (.52, -2.34), (.80, -2.02), (.84, -1.90)])
     c.splitter("carbon", .26, [(0, 2.30), (.62, 2.26), (.72, 1.86)])
-    c.plates(.20, .56, "JR 285")
+    c.plates(.20, .56, "LEC 285")
     c.badge(.63, "SHAHANSHAH", .64, .055)
     c.doors([(-.62, .90), (-.70, .55), (-.60, .22), (.60, .22), (.78, .55), (.82, .96)])
     c.handles([(.38, .80)])
@@ -751,7 +767,7 @@ def toofan(c):
     c.tail_lamp([(.40, .76), (.64, .735), (.81, .72)], [(.36, .815), (.62, .84), (.81, .865)])
     c.splitter("carbon", .15, [(0, -2.46), (.50, -2.39), (.82, -2.08), (.86, -1.92)])
     c.splitter("carbon", .26, [(0, 2.42), (.62, 2.36), (.74, 1.95)])
-    c.plates(.185, .60, "JR 300")
+    c.plates(.185, .60, "LEC 300")
     c.badge(.705, "TOOFAN", .885, .045)
     c.doors([(-.82, .94), (-.90, .56), (-.78, .24), (.42, .24), (.56, .56), (.48, .99)])
     c.handles([(.28, .86)])
@@ -829,7 +845,7 @@ def nafees(c):
     c.splitter("carbon", .20, [(0, 2.36), (.66, 2.32), (.80, 1.84)])
     for x in (-.60, -.40, -.20, .20, .40, .60):
         plate(det["carbon"], [(x, 1.86, .13), (x, 2.42, .21), (x, 2.40, .40), (x, 1.90, .22)], (1, 0, 0), .014)
-    c.plates(.19, .345, "JR 320")
+    c.plates(.19, .345, "LEC 320")
     c.badge(.565, "NAFEES", .455, .050)
     c.doors([(-.66, .86), (-.74, .52), (-.64, .21), (.52, .21), (.72, .52), (.78, .92)])
     c.handles([(.40, .80)], "trim")
@@ -916,7 +932,7 @@ def baaz(c):
     c.doors([(-.74, .70), (-.82, .45), (-.66, .19), (.24, .19), (.38, .48), (.42, .76)])
     c.splitter("carbon", .105, [(0, -2.46), (.46, -2.38), (.78, -2.10), (.88, -1.80)])
     c.splitter("carbon", .13, [(0, 2.24), (.70, 2.30), (.78, 1.78)])
-    c.plates(.225, .32, "JR 345")
+    c.plates(.225, .32, "LEC 345")
     c.badge(.29, "BAAZ R", .49, .05)
     box(det["metal"], (0, 1.40, .80), (.54, .78, .14), 0, .9)
     for k in range(6):
@@ -959,7 +975,7 @@ def shikra(c):
     c.tail_lamp([(-.80, .690), (-.40, .700), (0, .703), (.40, .700), (.80, .690)], [(-.80, .742), (-.40, .730), (0, .726), (.40, .730), (.80, .742)], False)
     c.sk.line(det["tail"], B([(-.80, .716), (.80, .716)]), BACK, .010, .022, 60, thick=.005)  # the thin bright line in it
     c.splitter("carbon", .135, [(0, -2.295), (.22, -2.285), (.42, -2.235), (.58, -2.145), (.70, -2.02), (.78, -1.87), (.80, -1.78)])
-    c.plates(.42, .585, "JR 330")
+    c.plates(.42, .585, "LEC 330")
     c.badge(.545, "SHIKRA", .765, .045)
     c.doors([(-.60, .885), (-.68, .56), (-.60, .22), (.44, .22), (.60, .50), (.58, .90)])
     c.handles([(.28, .785)])
@@ -1013,6 +1029,9 @@ def shikra(c):
         neck = [(1.66, foot - .03), (1.86, foot - .03), (2.02, 1.10), (2.14, 1.30), (2.10, 1.335), (2.00, 1.30), (1.88, 1.12)]  # swan neck: it takes the blade from above
         plate(det["wingc"], [(s * .40, y, z) for y, z in neck], (1, 0, 0), .022)
     c.sk.panel(det["trim"], B([(-.60, .335), (0, .335), (.60, .335)]), B([(-.52, .485), (0, .50), (.52, .485)]), BACK, .008, 24, 4)  # the dark middle of the bumper
+    for x in (-.44, -.28, .28, .44):
+        y = c.sk.on((x, 3, .40), BACK).y
+        plate(det["carbon"], [(x, y - .16, .30), (x, y + .05, .33), (x, y + .045, .44), (x, y - .02, .47)], (1, 0, 0), .013)
     for s in (-1, 1):
         p = c.sk.on((s * .125, 3, .405), BACK)
         for key, prof in (("chrome", [(-.05, .066), (.055, .070), (.062, .066), (.062, .060)]), ("titan", [(.062, .060), (.0, .056), (-.05, .054)]), ("trim", [(-.045, .055), (-.044, 0)])):
@@ -1060,7 +1079,7 @@ def muscle(c):
     c.splitter("carbon", .25, [(0, 2.42), (.64, 2.38), (.78, 1.92)])
     for x in (-.30, -.10, .10, .30):
         plate(det["carbon"], [(x, 2.08, .20), (x, 2.44, .26), (x, 2.42, .40), (x, 2.08, .32)], (1, 0, 0), .012)
-    c.plates(.425, .50, "JR 500")
+    c.plates(.425, .50, "LEC 500")
     c.badge(.71, "MUSCLE GT", .70, .05)
     c.doors([(-.74, .94), (-.82, .56), (-.70, .24), (.46, .24), (.62, .56), (.56, .98)])
     c.handles([(.34, .86)], "trim")

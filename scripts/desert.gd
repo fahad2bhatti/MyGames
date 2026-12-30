@@ -908,8 +908,7 @@ func _process(delta: float) -> void: # after main.gd's day cycle, before weather
 	_throw_sand()
 	var env: Environment = _main._env
 	if _main.weather.mode == "CLEAR":
-		var k := 0.5 - 0.5 * cos(_main._day)
-		env.fog_light_color = (HAZE[0] as Color).lerp(HAZE[1], k * k)
+		env.fog_light_color = (HAZE[0] as Color).lerp(HAZE[1], _main.dusk * _main.dusk).lerp(_main.weather.NIGHT.haze, _main.night)
 	light(delta)
 	for p: CPUParticles3D in _plumes + [_main.dust, _main.impact_dust]: # unshaded: would glow at night
 		p.mesh.material.albedo_color = Color.WHITE.darkened(0.85 * _night * _night)
@@ -921,7 +920,7 @@ func light(delta: float) -> void: # of the hour and the weather; regions.gd asks
 	var clear: bool = _main.weather._look.is_empty()
 	var storm := 1.0 if _main.weather.mode == "STORM" else 0.0
 	_storm = move_toward(_storm, storm, delta)
-	_night = move_toward(_night, {NIGHT = 1.0, STORM = 0.45}.get(_main.weather.mode, 0.0), delta * 2.0)
+	_night = move_toward(_night, maxf(0.45 * storm, _main.night), delta * 2.0)
 	var grains: MultiMeshInstance3D = get_meta(&"grains")
 	grains.visible = storm > 0.0
 	var haze := env.fog_light_color.srgb_to_linear()
@@ -933,7 +932,7 @@ func light(delta: float) -> void: # of the hour and the weather; regions.gd asks
 		m.set_shader_parameter("storm", _storm)
 		m.set_shader_parameter("night", _night)
 	if clear:
-		_mats.Horizon.set_shader_parameter("haze", (SKY.horizon as Color).lerp(HAZE[1], 0.35))
+		_mats.Horizon.set_shader_parameter("haze", (SKY.horizon as Color).lerp(HAZE[1], 0.35).lerp(_main.weather.NIGHT.haze, _main.night))
 	(grains.multimesh.mesh as QuadMesh).material.set_shader_parameter("streak", (Vector3(17, 0, 3) - _main.car.linear_velocity) * 0.022)
 
 # Sand flies back from tyres that drive or slide on it, more of it the faster they go.

@@ -17,6 +17,7 @@ var _crash_at := 0.0
 
 func _begin(m: Node) -> void:
 	_main = m
+	_main.hour = fmod(Time.get_unix_time_from_system() / 60.0, 24.0) # the same light on every phone (DAY: a minute is an hour)
 	_room = Room.current
 	_room.state.connect(func(s: int, data: PackedByteArray):
 		if ghosts.has(s) and ghosts[s].push(data, Time.get_ticks_msec(), _room.me):

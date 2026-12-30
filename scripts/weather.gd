@@ -25,11 +25,13 @@ const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: dista
 	"NIGHT": {top = Color(0.09, 0.13, 0.25), horizon = Color(0.20, 0.26, 0.38), cloud = Color(0.24, 0.29, 0.40), cover = 0.5,
 		sun = 0.3, sun_col = Color(0.55, 0.68, 1.0), haze = Color(0.14, 0.19, 0.29), fog = 0.002, dim = 0.2, mist = 0.2},
 }
-const FAIR := {top = Color(0.22, 0.42, 0.76), horizon = Color(0.72, 0.81, 0.90), ground = Color(0.45, 0.49, 0.50), cloud = Color(0.987, 0.991, 1.0), cover = 0.5} # the sky shader's own values
+const NIGHT: Dictionary = LOOK.NIGHT
+const FAIR := {top = Color(0.22, 0.42, 0.76), horizon = Color(0.72, 0.81, 0.90), ground = Color(0.45, 0.49, 0.50), cloud = Color(0.987, 0.991, 1.0), cover = 0.5, photo = 1.0} # the sky shader's own values
 const AIR := {fog_density = 0.00085, fog_sky_affect = 0.15, ambient_light_sky_contribution = 1.0, ambient_light_energy = 1.22} # a region's own AIR goes before this
+const UNDER := {ambient_light_sky_contribution = 0.3, fog_density = 0.15} # how much of AIR is left in a tunnel; ambient_light_energy says nothing about light from the sky
 const BLEND := 8.0 # s in which the look of one region becomes that of the next
 const FLAKES := 1100
-const SKY := [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "ground"], ["cloud_col", "cloud"], ["cover", "cover"], ["gleam", "gleam"]] # name in the sky's shader and in LOOK
+const SKY := [["top_col", "top"], ["hor_col", "horizon"], ["gnd_col", "ground"], ["cloud_col", "cloud"], ["cover", "cover"], ["gleam", "gleam"], ["photo", "photo"]] # name in the sky's shader and in LOOK
 const SNOW_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never, skip_vertex_transform;
@@ -56,17 +58,18 @@ void fragment() {
 const SNOW_BOX := Vector3(26, 14, 26)
 const RAIN_BOX := Vector3(26, 14, 26)
 const RAIN_FALL := 16.0 # m/s
-# Each drop has a fixed place in a box that repeats through the world, so the car really drives through the rain.
+const RAIN_PAST := 6.0 # m/s: faster than this it does not come at the camera, or it lies flat instead of falling when the view turns
+# Each drop has its place in a box that repeats through the world; a fast car carries the box along, see RAIN_PAST.
 const RAIN_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled, depth_draw_never, skip_vertex_transform;
 uniform vec3 box;
 uniform vec3 streak; // m travelled past the camera while the eye sees one drop
-uniform float fallen;
+uniform vec3 moved;
 varying float seen;
 void vertex() {
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
-	vec3 p = mod(MODEL_MATRIX[3].xyz - vec3(0.0, fallen, 0.0) - cam, box) - box * 0.5;
+	vec3 p = mod(MODEL_MATRIX[3].xyz + moved - cam, box) - box * 0.5;
 	vec3 side = normalize(cross(streak, p)) * 0.008;
 	seen = smoothstep(1.5, 5.0, length(p));
 	VERTEX = (VIEW_MATRIX * vec4(cam + p + streak * VERTEX.y + side * VERTEX.x * 2.0, 1.0)).xyz;
@@ -86,7 +89,7 @@ var _lamp: SpotLight3D
 var _halos: Array[MeshInstance3D] = [] # none on the F1, which has no headlights
 var _roads := []      # [material, dry values]
 var _clear := {}      # what main.gd built, to go back to
-var _fallen := 0.0
+var _fallen := Vector3.ZERO
 var _spray: Array[CPUParticles3D] = [] # one behind each rear wheel
 var _paint: BaseMaterial3D
 var _look := {}       # what is on now
@@ -98,12 +101,17 @@ var _want := {}       # sky and air of that look
 var _from := {}       # ...and what was seen when the car crossed into this region
 var _t := 1.0         # how far the one has become the other
 var _sky_t := 0.0
+var _told := 0.0      # s since the sky last heard the hour
+var _dark := false    # the lamps are on because of the hour
+var _inside := false  # the car is in a tunnel...
+var _deep := 0.0      # ...and how far the eyes are used to its dark, 0..1
+var _soaked := 0.0    # how wet the roads are
+var _car_box := AABB() # around the player's car as drawn, for its picture on the wet road
+var _car_paint := Color(0.1, 0.1, 0.1)
 
 func _ready() -> void:
 	_main = get_parent()
 	_sky = _main._env.sky.sky_material
-	var sun: DirectionalLight3D = _main._sun
-	_clear = {turn = sun.rotation_degrees, sun = sun.light_energy, col = sun.light_color, haze = _main._env.fog_light_color}
 	process_priority = 1 # after the scripts of a region that was built later
 	_region(_main.get_children())
 	_build_rain()
@@ -159,7 +167,7 @@ func _seen() -> Dictionary:
 		var v: Variant = _sky.get_shader_parameter(k[0])
 		out[k[0]] = v if v != null else FAIR.get(k[1], 0.0)
 	for k: String in AIR:
-		out[k] = _main._env.get(k)
+		out[k] = _main._env.get(k) / lerpf(1.0, UNDER.get(k, 1.0), _deep) # borders lie in tunnels
 	return out
 
 func _blend(delta: float) -> void:
@@ -194,8 +202,21 @@ func next() -> void:
 	cfg.set_value("weather", _key(), mode)
 	cfg.save(FILE)
 
+static func kept_hour() -> float:
+	var cfg := ConfigFile.new()
+	cfg.load(FILE)
+	return fposmod(float(cfg.get_value("clock", "hour", 10.0)), 24.0)
+
+func keep_hour() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(FILE)
+	cfg.set_value("clock", "hour", _main.hour)
+	cfg.save(FILE)
+
 func apply(to: String) -> void:
 	mode = to
+	if _t == 1.0: # else the light of the last region is still on its way to this one's
+		_main.daylight() # NIGHT holds the clock's light still
 	_strength = 1.0
 	_at = -99.0
 	if mode == "CLIMB":
@@ -235,6 +256,7 @@ func _part(look: Dictionary, key: String, plain: Variant) -> Variant:
 
 func _show(look: Dictionary, wet: float) -> void:
 	_look = look
+	_soaked = wet
 	for k: Array in SKY:
 		var key: String = "horizon" if k[1] == "ground" and not look.has("ground") else k[1]
 		_want[k[0]] = look.get(key, _main.own.SKY.get(key) if _main.own else null) # null = the shader's own value
@@ -242,6 +264,7 @@ func _show(look: Dictionary, wet: float) -> void:
 	for k: String in AIR:
 		_want[k] = _clear[k]
 	_want.fog_density = look.get("fog", _clear.fog_density)
+	_want.photo = 1.0 if look.is_empty() or mode == "NIGHT" else 1.0 - _strength
 	if mode in ["FOG", "STORM"]:
 		_want.fog_sky_affect = 1.0
 	if _t == 1.0: # else _blend() is on its way there
@@ -249,14 +272,6 @@ func _show(look: Dictionary, wet: float) -> void:
 			_sky.set_shader_parameter(k[0], _want[k[0]])
 		for k: String in AIR:
 			env.set(k, _want[k])
-	if look.is_empty() and not _main.open_world: # there the day cycle sets them, every frame
-		_main._sun.rotation_degrees = _clear.turn
-		_main._sun.light_energy = _clear.sun
-		_main._sun.light_color = _clear.col
-		env.fog_light_color = _clear.haze
-	if _main._ring_mat:
-		_main._ring_mat.set_shader_parameter("dim", look.get("dim", 1.0))
-		_main._ring_mat.set_shader_parameter("mist", look.get("mist", 0.0))
 	for r: Array in _roads:
 		if r[0] is ShaderMaterial:
 			r[0].set_shader_parameter("rough_lo", _damp(r[1], 0.2, wet))
@@ -264,8 +279,6 @@ func _show(look: Dictionary, wet: float) -> void:
 			r[0].set_shader_parameter("wet", wet)
 		else:
 			r[0].roughness = lerpf(r[1], 0.3, wet)
-	if _paint:
-		_paint.albedo_color = Color(0.88, 0.88, 0.78) * (0.3 if mode == "NIGHT" else 1.0)
 	_rain.visible = wet > 0.02
 	_rain.multimesh.visible_instance_count = roundi(wet * _rain.multimesh.instance_count)
 	if _snow:
@@ -274,12 +287,37 @@ func _show(look: Dictionary, wet: float) -> void:
 	for p in _spray:
 		p.emitting = false
 	_main.sfx.rain = wet
-	_lamp.visible = not look.is_empty() and look.get("lamp", 1.0) > 0.5
-	_lamp.light_energy = 14.0 if mode == "CLIMB" else 50.0 # by day the full beam burns the snow out
-	_lamp.spot_angle_attenuation = 4.0 if mode == "CLIMB" else 1.0 # softer sideways: its edge slid along the snow banks
-	for h in _halos:
-		h.visible = _lamp.visible
-	get_tree().call_group(&"headlights", &"set_headlights", _lamp.visible)
+	_tell_hour()
+	_switch_lamps()
+
+func dark() -> bool:
+	return _main.night > 0.4
+
+func dim() -> float: # of the distant mountains
+	return _look.get("dim", 1.0) * (1.0 if mode == "NIGHT" else lerpf(1.0, 0.2, _main.night))
+
+# What has to know the hour but not in every frame: each change of the sky is baked into the light once more.
+func _tell_hour() -> void:
+	_told = 0.0
+	var glow: Color = _main._sun.light_color.srgb_to_linear() * _main._sun.light_energy
+	_sky.set_shader_parameter("sun_dir", _main.sun_at)
+	_sky.set_shader_parameter("sun_glow", Vector3(glow.r, glow.g, glow.b))
+	_sky.set_shader_parameter("haze", _main._env.fog_light_color)
+	_sky.set_shader_parameter("dusk", smoothstep(0.1, 0.8, _main.dusk))
+	_sky.set_shader_parameter("night", _main.night)
+	_sky.set_shader_parameter("side", 1.0 if _main.hour < 12.0 else -1.0)
+	if _main._ring_mat:
+		_main._ring_mat.set_shader_parameter("dim", dim())
+		_main._ring_mat.set_shader_parameter("mist", _look.get("mist", 0.0))
+	if _paint:
+		_paint.albedo_color = Color(0.88, 0.88, 0.78) * lerpf(1.0, 0.3, _main.night)
+	if _dark != dark():
+		_switch_lamps()
+
+func _switch_lamps() -> void: # of the towns, the houses and the traffic
+	_dark = dark()
+	get_tree().call_group(&"headlights", &"set_headlights", _dark or not _look.is_empty() and _look.get("lamp", 1.0) > 0.5)
+	_light_up()
 
 func covered() -> bool: # the car is in a tunnel
 	return _main.city and _main.city.in_tunnel(_main.car.global_position) or _main.borders and _main.borders.inside(_main.car.global_position) or _main.own and _main.own.has_method("deep") and _main.own.deep(_main.car.global_position) > 6.0
@@ -291,7 +329,64 @@ func _process(delta: float) -> void: # runs after main.gd's, which sets the clea
 	_weather(delta)
 	if _t < 1.0:
 		_blend(delta)
+	_go_under(delta)
+	_told += delta
+	if _told > 0.5:
+		_tell_hour()
 	air = _main._env.fog_light_color
+	if _soaked > 0.0 or _main.north: # there the waterfalls wet the road in any weather
+		_mirror_car()
+
+# No daylight in a tunnel: only its lamps and the car's own light.
+func _go_under(delta: float) -> void:
+	if _inside != covered():
+		_inside = not _inside
+		_main.sfx.tunnel = _inside
+		_light_up()
+	if _deep == float(_inside) and not _inside:
+		return
+	_deep = move_toward(_deep, float(_inside), delta * 1.4)
+	for k: String in UNDER:
+		_main._env.set(k, (_want[k] if _t == 1.0 else _main._env.get(k)) * lerpf(1.0, UNDER[k], _deep)) # _blend() has just set it
+	_main._env.background_energy_multiplier = lerpf(1.0, 0.4, _deep) # and what paint and glass mirror of it
+
+# The city's lamps and windows follow the weather (_show); in a tunnel only the traffic switches its lights on as well.
+func _light_up() -> void:
+	_lamp.visible = _inside or dark() or not _look.is_empty() and _look.get("lamp", 1.0) > 0.5
+	_lamp.light_energy = 30.0 if _inside else 14.0 if mode == "CLIMB" else 50.0 # by day the full beam burns the snow out, and the walls are close
+	_lamp.spot_angle_attenuation = 4.0 if mode == "CLIMB" or _inside else 1.0 # softer sideways: its edge slid along the snow banks
+	for h in _halos:
+		h.visible = _lamp.visible
+	for n in get_tree().get_nodes_in_group(&"headlights"):
+		if n.get("vehicles") != null:
+			n.set_headlights(_lamp.visible)
+
+# The soaked road shows the car and its shade: see SURFACE_SHADER. shortcut: only the player's own car, add the nearest traffic if its lack shows
+func _mirror_car() -> void:
+	var high: bool = _main.contact_shadow is Decal
+	if high and _car_box.size == Vector3.ZERO:
+		_measure_car()
+	var from: Transform3D = (_main.car.get_global_transform_interpolated() * Transform3D(Basis.IDENTITY, _car_box.get_center())).affine_inverse()
+	var lit := _car_paint.srgb_to_linear() * air.srgb_to_linear() * 2.0
+	for r: Array in _roads:
+		if r[0] is ShaderMaterial:
+			r[0].set_shader_parameter("drops", 0.0 if _inside else 1.0)
+			if high:
+				r[0].set_shader_parameter("car_from", from)
+				r[0].set_shader_parameter("car_half", _car_box.size * 0.5)
+				r[0].set_shader_parameter("car_paint", Vector3(lit.r, lit.g, lit.b))
+
+func _measure_car() -> void:
+	var car: Node3D = _main.car
+	for mi: MeshInstance3D in car.find_children("*", "MeshInstance3D", true, false):
+		if not mi.is_visible_in_tree() or mi in _halos or mi.mesh == null:
+			continue
+		var b := car.global_transform.affine_inverse() * mi.global_transform * mi.get_aabb()
+		_car_box = b if _car_box.size == Vector3.ZERO else _car_box.merge(b)
+		for s in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(s) as BaseMaterial3D
+			if m and (m.resource_name in _main.Car.Tuning.BODY_PAINT or m.resource_name.begins_with("Mat_Paint")):
+				_car_paint = m.albedo_color
 
 func _weather(delta: float) -> void:
 	if mode == "CLEAR":
@@ -303,9 +398,9 @@ func _weather(delta: float) -> void:
 	var look := _look
 	var sun: DirectionalLight3D = _main._sun
 	sun.rotation_degrees.x = lerpf(sun.rotation_degrees.x, -42.0, _strength)
-	sun.light_energy = lerpf(sun.light_energy, look.sun, _strength)
-	sun.light_color = sun.light_color.lerp(look.sun_col, _strength)
-	_main._env.fog_light_color = _main._env.fog_light_color.lerp(look.haze, _strength)
+	sun.light_energy = lerpf(sun.light_energy, look.sun * lerpf(1.0, NIGHT.sun / 1.25, _main.night) if mode != "NIGHT" else look.sun, _strength)
+	sun.light_color = sun.light_color.lerp((look.sun_col as Color).lerp(NIGHT.sun_col, _main.night), _strength)
+	_main._env.fog_light_color = _main._env.fog_light_color.lerp((look.haze as Color).lerp(NIGHT.haze, _main.night * 0.9), _strength)
 	if _snow and _snow.visible:
 		var wind := Vector3(1.5, -1.6, 0.6).lerp(Vector3(9.0, -2.6, 3.0), smoothstep(0.55, 1.0, look.snow))
 		_moved = (_moved + wind * delta).posmodv(SNOW_BOX)
@@ -313,7 +408,7 @@ func _weather(delta: float) -> void:
 		flake.set_shader_parameter("moved", _moved)
 		flake.set_shader_parameter("streak", (wind - _main.car.linear_velocity) * 0.012)
 	if _main._ring_mat:
-		_main._ring_mat.set_shader_parameter("haze", look.haze)
+		_main._ring_mat.set_shader_parameter("haze", _main._env.fog_light_color)
 	_rain.visible = _rain.multimesh.visible_instance_count != 0 and (mode == "RAIN" or _main.north != null) and not covered()
 	var v: Vector3 = _main.car.linear_velocity
 	for i in _spray.size():
@@ -325,10 +420,11 @@ func _weather(delta: float) -> void:
 			_spray[i].initial_velocity_min = v.length() * 0.55 # drags along behind the car
 			_spray[i].initial_velocity_max = v.length() * 0.8
 	if _rain.visible:
-		_fallen = fmod(_fallen + RAIN_FALL * delta, RAIN_BOX.y)
+		var past := Vector3.DOWN * RAIN_FALL - v.limit_length(RAIN_PAST) # as the camera sees a drop go
+		_fallen = (_fallen + (past + v) * delta).posmodv(RAIN_BOX)
 		var m: ShaderMaterial = _rain.multimesh.mesh.material
-		m.set_shader_parameter("fallen", _fallen)
-		m.set_shader_parameter("streak", (Vector3.DOWN * RAIN_FALL - _main.car.linear_velocity) * 0.03)
+		m.set_shader_parameter("moved", _fallen)
+		m.set_shader_parameter("streak", past * 0.03)
 
 # Soft light around the player's headlights: quads, because full-screen glow crashed the phone's GPU (see main.gd).
 func _build_halos() -> void:

@@ -10,9 +10,11 @@ const HIGH := 14.0  # m from the road to the top of a portal
 
 const TILES := """
 shader_type spatial;
+render_mode ambient_light_disabled; // no daylight in here
 void fragment() {
 	ALBEDO = COLOR.rgb;
-	EMISSION = COLOR.rgb * vec3(0.40, 0.33, 0.23); // its own lamps, day and night
+	float lamp = 0.5 - 0.5 * cos(UV.x / 20.0 * TAU); // UV.x: m from the first one (LAMPS), which begins in the dark between two
+	EMISSION = COLOR.rgb * vec3(0.40, 0.31, 0.19) * mix(0.10, 0.75, lamp * lamp); // its own lamps, day and night
 	ROUGHNESS = 0.55;
 }
 """
@@ -21,6 +23,7 @@ var ground: Callable # Vector3 -> height of the land over it; the valley's if no
 var beyond := 0.0    # m of the tunnel past b, which somebody else builds
 var _place: Callable
 var _half: float
+var _from := 0.0
 
 # place(s, off, up) -> Vector3: s m along the road, off m to its left, up m above it. The tunnel runs from s = a to s = b, `half`
 # is its half width, lanes: m from the middle to those of each direction. turf: the ground's material for the slope over a
@@ -64,9 +67,11 @@ func _strip(st: SurfaceTool, s: float, e: float, p: Vector2, q: Vector2, out: Ve
 	st.set_color(c)
 	st.set_normal(l.normalized())
 	for i: int in ([0, 1, 2, 0, 2, 3] if (v[2] - v[0]).cross(v[1] - v[0]).dot(l) > 0.0 else [0, 2, 1, 0, 3, 2]):
+		st.set_uv(Vector2((s if i < 2 else e) - _from, 0))
 		st.add_vertex(v[i])
 
 func _tube(a: float, b: float) -> void:
+	_from = a
 	var tube := _st()
 	var lit := _st()
 	var pools: Array[Transform3D] = []

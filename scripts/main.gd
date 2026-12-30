@@ -33,7 +33,9 @@ const SKID_MAX := 1200 # ribbon pieces (~0.35 m each) shared by both rear tyres
 
 var car: VehicleBody3D
 var cam := Camera3D.new()
+const SHADE := 0.9          # how dark it is under the car
 var contact_shadow: Node3D
+var _road_under := -0.5     # the road's height seen from the car, as long as it is on the road
 var fps_label: Label
 var dust: CPUParticles3D
 var smoke: Array[CPUParticles3D] = []
@@ -46,7 +48,11 @@ var _trk_y := PackedFloat32Array() # road height per sample (open world only)
 var open_world := true
 var _sun: DirectionalLight3D
 var _env: Environment
-var _day := 0.0
+const DAY := 24.0            # minutes that a day of the game takes: one is an hour
+var hour := 10.0            # 0..24, the clock goes on from drive to drive (weather.gd keeps it)
+var dusk := 0.0             # the sun: 0 high, 1 on the horizon
+var night := 0.0            # 0 day, 1 no more daylight
+var sun_at := Vector3.UP    # where the sun or the moon stands; the light comes from a little higher when it is on the horizon
 # open-world checkpoint race: reach each gate before the clock runs out; every gate adds time
 const CP_STEP := 110      # samples between gates (~660 m)
 const CP_TIME := 18.0
@@ -76,6 +82,7 @@ var _starting: Tween         # the starter motor is running
 var _engine_btn: Button
 var _cruise_btn: Button
 var _window_btn: Button
+const CHASE_FOV := Vector2(55.0, 66.0) # deg, standing and fast: a longer lens than the other views, the car is big and not stretched
 var cam_mode := 0
 var _speed_panel: PanelContainer
 var speed_label: Label
@@ -188,6 +195,7 @@ func _set_up() -> void:
 		borders.build()
 		borders.visible = not own is Islamabad
 		add_child(regions)
+	hour = Weather.kept_hour()
 	_build_sky()
 	Gfx.apply(self)
 	Gfx.ask_rate()
@@ -204,7 +212,6 @@ func _set_up() -> void:
 	_build_fx()
 	if desert:
 		desert.dress()
-		_day = 2.05 # the drive starts in a low afternoon sun: long shadows and bright rims
 	_dust_colours()
 	sfx = Sound.new()
 	add_child(sfx)
@@ -212,7 +219,7 @@ func _set_up() -> void:
 	weather = Weather.new()
 	add_child(weather)
 
-	cam.fov = 65.0
+	cam.fov = CHASE_FOV.x
 	cam.near = 0.1
 	cam.far = 9000.0 if own is Islamabad else 5000.0 if open_world else 1400.0 # from FALCON PASS to the mountains at the far end; high ranges are seen from further off
 	cam.cull_mask &= ~(Cockpit.OUT | 512) # 512: city_light.gd puts it on every part of the car at night
@@ -238,6 +245,16 @@ func _set_up() -> void:
 # Charcoal asphalt: tileable mottling + fine grain + sparse light aggregate. Returns [albedo, normal, roughness].
 # Gravel/dirt runoff: brown base with scattered domed pebbles (drawn wrapped so the tile is seamless).
 # White texture whose alpha falls off radially; used by the contact shadow and dust.
+# The shade under a car: dark all over its floor, soft for the last half metre. size: m
+func _shade_tex(size: Vector2) -> ImageTexture:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var soft := minf(0.55, size.x * 0.5)
+	for y in 64:
+		for x in 64:
+			var out := ((Vector2(x - 31.5, y - 31.5).abs() / 32.0 * size * 0.5) - size * 0.5 + Vector2.ONE * soft).max(Vector2.ZERO).length()
+			img.set_pixel(x, y, Color(1, 1, 1, pow(clampf(1.0 - out / soft, 0.0, 1.0), 1.5)))
+	return ImageTexture.create_from_image(img)
+
 func _soft_tex(power: float) -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	for y in 64:
@@ -344,6 +361,7 @@ func _baked(parts: Array) -> ArrayMesh:
 # ---------------- Sky / atmosphere ----------------
 const SKY_SHADER := """
 shader_type sky;
+// No TIME and no LIGHT0 in here: either would bake the whole sky into the light again in every frame. weather.gd tells the hour twice a second.
 uniform vec3 top_col : source_color = vec3(0.22, 0.42, 0.76);
 uniform vec3 hor_col : source_color = vec3(0.72, 0.81, 0.90);
 uniform vec3 gnd_col : source_color = vec3(0.45, 0.49, 0.50);
@@ -351,28 +369,55 @@ uniform sampler2D clouds : filter_linear_mipmap, repeat_enable;
 uniform float cover = 0.5;
 uniform vec3 cloud_col : source_color = vec3(0.987, 0.991, 1.0);
 uniform float gleam = 0.0; // a bright band only reflections see: car paint shines under a dull sky; too high up for the road to mirror
+uniform float photo = 1.0; // 1: the photographed skies, 0: the colours above, for rain, fog and snow
+uniform sampler2D day_sky : source_color, filter_linear, repeat_enable; // the upper half of a panorama each, see tools/make_textures.py
+uniform sampler2D dusk_sky : source_color, filter_linear, repeat_enable;
+uniform sampler2D night_sky : source_color, filter_linear, repeat_enable;
+uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0); // or to the moon
+uniform vec3 sun_glow = vec3(1.0);
+uniform vec3 haze : source_color = vec3(0.67, 0.74, 0.81);
+uniform float dusk = 0.0;
+uniform float night = 0.0;
+uniform float crisp = 0.0; // 1 on HIGH
+uniform float side = -1.0; // the morning is the evening seen in a mirror
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
 	float h = d.y;
-	vec3 col = mix(hor_col, top_col, pow(clamp(h, 0.0, 1.0), 0.45));
-	col = mix(col, gnd_col, (1.0 - smoothstep(-0.35, -0.2, h))); // from the peak the far mountains end below the horizon
-	float sd = 0.0;
-	if (LIGHT0_ENABLED) {
-		sd = max(dot(d, LIGHT0_DIRECTION), 0.0);
-		// sun disk + soft halo + wide warm glow
-		col += LIGHT0_COLOR * LIGHT0_ENERGY * (pow(sd, 900.0) * 12.0 + pow(sd, 24.0) * 0.30 + pow(sd, 4.0) * 0.06);
+	float sd = max(dot(d, sun_dir), 0.0);
+	vec3 dim = mix(vec3(1.0), vec3(0.05, 0.07, 0.13), night);
+	vec3 col = vec3(0.0);
+	if (photo < 1.0) {
+		col = mix(hor_col, top_col, pow(clamp(h, 0.0, 1.0), 0.45));
+		if (h > 0.0) {
+			vec2 uv = d.xz / (h + 0.12) * 0.18;
+			float n = texture(clouds, uv).r * 0.7 + texture(clouds, uv * 2.3 + vec2(0.37, 0.11)).r * 0.3;
+			float c = smoothstep(cover, cover + 0.22, n) * smoothstep(0.0, 0.2, h);
+			vec3 ccol = cloud_col * mix(0.82, 1.0, smoothstep(cover, cover + 0.4, n));
+			ccol += sun_glow * pow(sd, 8.0) * 0.35;
+			col = mix(col, ccol, c * 0.9);
+		}
+		col *= dim;
 	}
-	if (h > 0.0) {
-		vec2 uv = d.xz / (h + 0.12) * 0.18;
-		float n = texture(clouds, uv).r * 0.7 + texture(clouds, uv * 2.3 + vec2(0.37, 0.11)).r * 0.3;
-		float c = smoothstep(cover, cover + 0.22, n) * smoothstep(0.0, 0.2, h);
-		vec3 ccol = cloud_col * mix(0.82, 1.0, smoothstep(cover, cover + 0.4, n));
-		ccol += LIGHT0_COLOR * pow(sd, 8.0) * 0.35;
-		col = mix(col, ccol, c * 0.9);
+	if (photo > 0.0) {
+		vec2 uv = vec2(atan(d.x, d.z) / TAU, clamp(acos(clamp(h, 0.0, 1.0)) / (PI * 0.5), 0.001, 0.999));
+		vec3 p = vec3(0.0);
+		if (night < 1.0) {
+			if (dusk < 1.0) p = textureLod(day_sky, uv, 0.0).rgb * 1.6;
+			if (dusk > 0.0) p = mix(p, textureLod(dusk_sky, vec2((uv.x - atan(sun_dir.x, sun_dir.z) / TAU) * side + 0.613, uv.y), 0.0).rgb * 2.0, dusk); // 0.613: where its sun stands
+		}
+		if (night > 0.0) p = mix(p, textureLod(night_sky, uv, 0.0).rgb * 0.5, night);
+		p = mix(p, haze, pow(1.0 - clamp(h, 0.0, 1.0), 9.0) * 0.6); // far off the land and the sky are one
+		col = mix(col, p, photo);
 	}
+	col = mix(col, gnd_col * dim, (1.0 - smoothstep(-0.35, -0.2, h))); // from the peak the far mountains end below the horizon
+	col += sun_glow * (pow(sd, 900.0) * 12.0 + pow(sd, 24.0) * 0.30 + pow(sd, 4.0) * 0.06); // sun disk + soft halo + wide warm glow
+	col += vec3(0.85, 0.88, 0.95) * night * photo * smoothstep(0.99972, 0.99982, sd); // the moon
 	if (AT_CUBEMAP_PASS) {
-		col += gleam * smoothstep(0.4, 0.5, h) * (1.0 - smoothstep(0.65, 0.8, h));
+		col *= 1.0 + 2.0 * night * photo; // what it sheds on the land: with a true night sky one saw only the beam
+		float ridge = 0.03 + 0.16 * textureLod(clouds, vec2(atan(d.x, d.z) / TAU * 3.0, 0.3), 0.0).r; // trees and hills round the road, for paint and glass to mirror
+		col = mix(col, gnd_col * dim * 0.22, crisp * smoothstep(-0.22, -0.02, h) * (1.0 - smoothstep(ridge - 0.01, ridge + 0.02, h)));
+		col += gleam * smoothstep(0.4, 0.5, h) * (1.0 - smoothstep(0.65, 0.8, h)) * dim;
 	}
 	COLOR = col;
 }
@@ -392,7 +437,7 @@ func _build_sky() -> void:
 	sun.light_cull_mask &= ~2 # layer 2: the inside of the tunnel
 	add_child(sun)
 
-	# Static, tileable cloud noise sampled by the sky shader (no TIME, so the radiance map is baked once).
+	# Static, tileable cloud noise sampled by the sky shader.
 	var cn := FastNoiseLite.new()
 	cn.seed = 3
 	cn.frequency = 0.012
@@ -404,12 +449,16 @@ func _build_sky() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = sky_shader
 	sky_mat.set_shader_parameter("clouds", ImageTexture.create_from_image(cimg))
+	for s: String in ["day_sky", "dusk_sky", "night_sky"]:
+		sky_mat.set_shader_parameter(s, load("res://assets/textures/sky_%s.png" % s.get_slice("_", 0)))
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = Sky.new()
 	env.sky.sky_material = sky_mat
-	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_256 if Gfx.high() else Sky.RADIANCE_SIZE_128 # what the paint mirrors
+	sky_mat.set_shader_parameter("crisp", 1.0 if Gfx.high() else 0.0)
+	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL # over several frames: all at once is a jolt twice a second (weather.gd _tell_hour)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 1.0
 	env.ambient_light_energy = 1.22
@@ -429,15 +478,16 @@ func _build_sky() -> void:
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 
 func _build_contact_shadow() -> void:
+	var size := Vector2(1.1, 2.55) if car.front_rotor else Vector2(2.7, 5.2)
 	if not Gfx.high(): # a decal costs a Mali-G52 2.4 of 27 ms; this flat picture lies between the wheels (_process)
 		var flat := MeshInstance3D.new()
 		flat.mesh = PlaneMesh.new()
-		flat.mesh.size = Vector2(1.1, 2.55) if car.front_rotor else Vector2(2.7, 5.2)
+		flat.mesh.size = size
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_texture = _soft_tex(1.4)
-		m.albedo_color = Color(0, 0, 0, 0.8)
+		m.albedo_texture = _shade_tex(size)
+		m.albedo_color = Color(0, 0, 0, SHADE)
 		flat.material_override = m
 		flat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		contact_shadow = flat
@@ -445,11 +495,11 @@ func _build_contact_shadow() -> void:
 		return
 	# Projected onto the road as a Decal so it never shows edge-on as a line.
 	contact_shadow = Decal.new()
-	contact_shadow.texture_albedo = _soft_tex(1.4)
-	contact_shadow.size = Vector3(1.1, 3.0, 2.55) if car.front_rotor else Vector3(2.7, 3.0, 5.2)
-	contact_shadow.modulate = Color(0, 0, 0, 0.8)
+	contact_shadow.texture_albedo = _shade_tex(size)
+	contact_shadow.size = Vector3(size.x, 2.0, size.y)
+	contact_shadow.modulate = Color(0, 0, 0, SHADE)
 	contact_shadow.albedo_mix = 1.0
-	contact_shadow.upper_fade = 0.2
+	contact_shadow.upper_fade = 0.05
 	contact_shadow.lower_fade = 0.2
 	contact_shadow.cull_mask &= ~Cockpit.LAYER
 	add_child(contact_shadow)
@@ -1302,18 +1352,29 @@ func _exit_tree() -> void:
 func _save_km() -> void:
 	if car:
 		Car.Tuning.set_km(_km_of, km)
+	if weather and race == null: # with other players everybody's clock follows the real one
+		weather.keep_hour()
+
+# The light of the hour: sunrise at 6, sunset at 18, then the moon. weather.gd changes it for rain, fog and the rest.
+func daylight() -> void:
+	var a := ((0.5 if weather and weather.mode == "NIGHT" else hour) - 6.0) / 12.0 * PI
+	var up := 58.0 * sin(a) # degrees over the horizon
+	dusk = 1.0 - smoothstep(0.0, 25.0, up)
+	night = 1.0 - smoothstep(-10.0, 3.0, up)
+	var day := up > -4.0
+	var turn := Vector3(-up, 40.0 + 75.0 * cos(a), 0.0) if day else Vector3(-40.0, 20.0, 0.0) # both are dark when they change places
+	sun_at = Basis.from_euler(turn * PI / 180.0).z
+	_sun.rotation_degrees = Vector3(minf(turn.x, -7.0), turn.y, 0.0)
+	_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), dusk * dusk) if day else Color(0.55, 0.68, 1.0)
+	_sun.light_energy = lerpf(1.25, 0.9, dusk) * smoothstep(-4.0, 4.0, up) if day else 0.3 * smoothstep(-4.0, -10.0, up)
+	_env.fog_light_color = Color(0.67, 0.74, 0.81).lerp(Color(0.95, 0.68, 0.5), dusk * dusk).lerp(Color(0.14, 0.19, 0.29), night)
 
 func _process(delta: float) -> void:
 	_watch_fps(delta)
 	km += car.linear_velocity.length() * delta / 1000.0
-	if open_world and _sun:
-		# slow day arc (~6 min): sun drifts from high noon to a warm low sun and back
-		_day += delta / 360.0 * TAU
-		var k := 0.5 - 0.5 * cos(_day) # 0 = noon, 1 = sunset
-		_sun.rotation_degrees.x = -lerpf(55.0, 7.0, k)
-		_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), k * k)
-		_sun.light_energy = lerpf(1.25, 0.9, k)
-		_env.fog_light_color = Color(0.67, 0.74, 0.81).lerp(Color(0.95, 0.68, 0.5), k * k)
+	if _sun:
+		hour = fmod(hour + delta / 60.0 * 24.0 / DAY, 24.0)
+		daylight()
 		if _ring_mat:
 			_ring_mat.set_shader_parameter("haze", _env.fog_light_color)
 			_ring_mat.set_shader_parameter("sun_dir", _sun.global_transform.basis.z)
@@ -1365,26 +1426,28 @@ func _process(delta: float) -> void:
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
 	var seen := car.get_global_transform_interpolated() # where it is drawn
 	# keep the contact shadow projecting onto the road under the chassis
-	if contact_shadow is MeshInstance3D:
+	if contact_shadow:
 		var low := 0.0
 		var on_ground := 0
 		for w in car.get_children():
 			if w is VehicleWheel3D and w.is_in_contact():
 				low += car.to_local(w.get_contact_point()).y
 				on_ground += 1
-		contact_shadow.visible = on_ground > 1
 		if on_ground > 1:
-			contact_shadow.global_transform = Transform3D(seen.basis.orthonormalized(), seen * Vector3(0, low / on_ground + 0.04, 0))
-	elif contact_shadow:
-		contact_shadow.global_position = seen.origin + Vector3.UP * 0.4
-		contact_shadow.global_rotation = Vector3(0, seen.basis.get_euler().y, 0)
+			_road_under = low / on_ground
+		var flat: bool = contact_shadow is MeshInstance3D
+		contact_shadow.visible = on_ground > 1 or not flat
+		# The decal's box ends at the car's floor: any higher and it blackens the paint too.
+		contact_shadow.global_transform = Transform3D(seen.basis.orthonormalized(), seen * Vector3(0, _road_under + (0.04 if flat else 0.25 - contact_shadow.size.y * 0.5), 0))
 	_update_fx(delta)
 
 	var cb := seen.basis
 	var flat := Vector3(cb.z.x, 0.0, cb.z.z).normalized() # heading without the car's roll/pitch, so the view stays level
 	var spd := car.linear_velocity.length()
 	var sp := clampf(spd / 62.0, 0.0, 1.0) # 62 m/s = 223 km/h
-	cam.fov = lerp(cam.fov, 62.0 + 12.0 * sp * sp, 1.0 - exp(-4.0 * delta)) # speed kick 62 -> 74 deg
+	var close: bool = CAM_MODES[cam_mode] == "CHASE" and car.front_rotor == null # a bike keeps its own distance: it is small
+	var lens := CHASE_FOV if close else Vector2(62.0, 74.0)
+	cam.fov = lerp(cam.fov, lerpf(lens.x, lens.y, sp * sp), 1.0 - exp(-4.0 * delta)) # speed kick
 	# A view the player has turned stays so while the car stands, and swings back once it drives.
 	var back := 0.0 if _look_finger >= 0 or (spd < 1.0 and car.foot.x == 0.0) else 1.0 - exp(-4.0 * delta)
 	_turn = _turn.lerp(Vector2.ZERO, back)
@@ -1395,7 +1458,7 @@ func _process(delta: float) -> void:
 		return
 	if CAM_MODES[cam_mode] == "INSIDE":
 		cockpit.look = cockpit.look.lerp(Vector2.ZERO, back) # eyes back on the road
-		cockpit.weather(weather.wet(), weather.air, weather.mode == "NIGHT" or weather.covered())
+		cockpit.weather(weather.wet(), weather.air, weather.dark() or weather.covered())
 		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
 		if cockpit.wants_roads():
 			var near := _roads_near(Vector2(car.global_position.x, car.global_position.z), 400.0)
@@ -1408,12 +1471,10 @@ func _process(delta: float) -> void:
 	# Only the heading is smoothed. Lerping the position itself trailed the car by speed/7 m (~10 m at 240 km/h),
 	# which is what shrank it to a speck; now the distance is fixed with a <=12 % pullback at top speed.
 	_cam_dir = flat if not _cam_ready else _cam_dir.slerp(flat, 1.0 - exp(-10.0 * delta)).normalized()
-	var dist := (9.5 if high else 7.0) * (1.0 + 0.12 * sp)
-	var bike_view: bool = car.front_rotor != null and not high
-	if bike_view:
-		dist *= 0.59
+	var dist := (9.5 if high else 5.8 if close else 4.13) * (1.0 + 0.12 * sp)
+	var up := 4.4 if high else maxf(2.1, car.spec.cab.y + 0.75) if close else 1.95 # over the roof of the tall cars, or they hide the road
 	var ahead := _cam_dir.rotated(Vector3.UP, _turn.x)
-	var target := seen.origin + (Vector3.UP * (4.4 if high else (1.95 if bike_view else 2.6)) - ahead * dist).rotated(ahead.cross(Vector3.UP), -_turn.y)
+	var target := seen.origin + (Vector3.UP * up - ahead * dist).rotated(ahead.cross(Vector3.UP), -_turn.y)
 	var smooth := 1.0 - exp(-10.0 * delta)
 	if _turn.length() > 0.02: # beside the road stand walls and hills: the camera stays on this side of them (layer 1: not of passing cars)
 		var from := seen.origin + Vector3.UP * 0.9
@@ -1425,7 +1486,7 @@ func _process(delta: float) -> void:
 		cam.global_position = target
 		_cam_ready = true
 	cam.global_position = Vector3(target.x, lerpf(cam.global_position.y, target.y, smooth), target.z)
-	cam.look_at(seen.origin + ahead * (6.0 if high else 2.0) + Vector3.UP * 0.9)
+	cam.look_at(seen.origin + ahead * (6.0 if high else 2.0) + Vector3.UP * (up * 0.55 if close else 0.9)) # aimed over the car: it sits a little under the middle, the road over it
 
 # ---------------- Headless self-check (godot --headless -- --selftest) ----------------
 # (fractional sample index, signed lateral offset: + = left of travel) of the nearest point on the centreline.

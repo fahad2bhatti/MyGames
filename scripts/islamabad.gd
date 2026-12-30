@@ -426,7 +426,7 @@ func _blocks(bars: PackedFloat32Array) -> void: # where the map ends: a concrete
 	_main._mm(block, spots, false).visibility_range_end = 700.0
 
 func _asphalt() -> ShaderMaterial:
-	var m: ShaderMaterial = Gfx._surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
+	var m: ShaderMaterial = Gfx.asphalt()
 	m.shader = Gfx._shader("islamabad road", Gfx.SURFACE_SHADER.replace("	ALBEDO = col;", LINES))
 	return m
 

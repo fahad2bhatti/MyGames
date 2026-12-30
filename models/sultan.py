@@ -113,7 +113,7 @@ def build():
     for o in (cabin, body):  # engine bay
         pocket(o, dark, [(-.29, .98), (.29, .98), (.31, 1.50), (.22, 1.62), (-.22, 1.62), (-.31, 1.50)], (0, 0, 1), 1.5, .76, .97)
 
-    det = {k: bmesh.new() for k in ("paint", "carbon", "glass", "trim", "chrome", "lens", "drl", "tail", "amber", "metal", "titan", "second", "wing", "wingc", "window", "inside", "stitch", "screen", "plate", "red", "letters", "mirror", "mirrorglass")}
+    det = {k: bmesh.new() for k in ("paint", "carbon", "glass", "trim", "chrome", "lens", "drl", "tail", "amber", "metal", "titan", "second", "wing", "wingc", "window", "inside", "stitch", "screen", "plate", "green", "red", "letters", "mirror", "mirrorglass")}
     fy, fr, fw, ry, rr, rw = WHEELS
     WH = {"Wheel_FL": (-1, fy, fr, fw), "Wheel_FR": (1, fy, fr, fw), "Wheel_RL": (-1, ry, rr, rw), "Wheel_RR": (1, ry, rr, rw)}
     for s, y, r, w in WH.values():  # arches and their lips
@@ -232,7 +232,7 @@ def build():
         foot = skin.on((s * .50, 2.0, 2), TOP)
         bar(det["wingc"], (s * .50, 2.0, foot.z - .03), (s * .50, 2.04, 1.055), .035, .09)
 
-    H.extras(skin, det, handle=(.02, .70), cap=(.62, 1.20), plate_at=(0, 2.135, .50), word=("SULTAN", .815, .052), badge=((0, -3, .625), FRONT), plate_text="JR 016")
+    H.extras(skin, det, handle=(.02, .70), cap=(.62, 1.20), plate_at=(2.119, .50), word=("SULTAN", .815, .052), badge=((0, -3, .625), FRONT), plate_text="LEC 016")
     two_tone(body)
     two_tone(cabin)
 
@@ -251,7 +251,7 @@ def build():
     obj("Caliper", cal, M["caliper"], M["letters"], M["chrome"])
     names = dict(paint="Body_Details", carbon="Carbon", glass="Glass", trim="Trim", chrome="Chrome", lens="Headlight", drl="Headlight_DRL", tail="Taillight", amber="Indicator", metal="EngineMetal",
                  titan="Exhaust", second="SecondTone", wing="Body_Wing", wingc="RW_Carbon", window="Window", inside="Interior", stitch="Interior_Seams", screen="Interior_Screen",
-                 plate="Plate", red="Badge", letters="Lettering", mirror="Mirror_Body", mirrorglass="Mirror_Glass")  # their own nodes: the cockpit keeps them
+                 plate="Plate", green="Plate_Band", red="Badge", letters="Lettering", mirror="Mirror_Body", mirrorglass="Mirror_Glass")  # their own nodes: the cockpit keeps them
     mats = dict(wing="second", wingc="carbon", mirror="paint", mirrorglass="chrome")
     for k, bm in det.items():
         if bm.faces:
