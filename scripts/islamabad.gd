@@ -45,12 +45,13 @@ const COLOURS := """	col = mix(col, vec3(0.27, 0.235, 0.18) * mix(0.75, 1.2, mid
 	ALBEDO = col;"""
 const LINES := """	float x = abs(UV.x);
 	float aa = fwidth(UV.x) + 0.01;
-	float motor = step(12.5, UV2.x); // three lanes on either side of a barrier
+	float one = step(UV2.y, -0.5); // one way: lines at the edges only
+	float motor = step(12.5, UV2.x) * (1.0 - one); // three lanes on either side of a barrier
 	float dash = step(mod(UV.y, 9.0), 3.0);
 	float paint = (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - UV2.x + 0.3 + 1.7 * motor))) * step(4.0, UV2.x);
-	paint = max(paint, (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - 1.3 * motor))) * max(dash, motor) * step(3.5, UV2.x));
+	paint = max(paint, (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - 1.3 * motor))) * max(dash, motor) * step(3.5, UV2.x) * (1.0 - one));
 	float lane = motor > 0.5 ? min(abs(x - 5.0), abs(x - 8.7)) : abs(x - UV2.x * 0.5) + 9.0 * step(UV2.x, 7.5);
-	paint = max(paint, (1.0 - smoothstep(0.07, 0.07 + aa, lane)) * dash);
+	paint = max(paint, (1.0 - smoothstep(0.07, 0.07 + aa, lane)) * dash * (1.0 - one));
 	col = mix(col, vec3(0.62), paint * (1.0 - smoothstep(0.3, 0.7, UV2.y)) * mix(0.6, 0.95, d.g));
 	ALBEDO = col;"""
 
@@ -238,8 +239,8 @@ func _band(g: Kit.Geo, line: PackedVector3Array, half: float, more: PackedVector
 	for k in range(first, g.v.size() - 2, 2):
 		g.idx.append_array([k, k + 2, k + 3, k, k + 3, k + 1])
 
-# The same for a road that changes its width: each edge is [times half the width, plus m to the left, m up].
-func _ribbon(g: Kit.Geo, line: PackedVector3Array, half: PackedFloat32Array, a: int, b: int, o0: Vector3, o1: Vector3) -> void:
+# The same for a road that changes its width: each edge is [times half the width, plus m to the left, m up]. tags: the UV2.y of its points.
+func _ribbon(g: Kit.Geo, line: PackedVector3Array, half: PackedFloat32Array, a: int, b: int, o0: Vector3, o1: Vector3, tags := PackedFloat32Array()) -> void:
 	var last := line.size() - 1
 	var first := g.v.size()
 	for i in range(a, b + 1):
@@ -249,7 +250,7 @@ func _ribbon(g: Kit.Geo, line: PackedVector3Array, half: PackedFloat32Array, a: 
 			var off := o.x * half[i] + o.y
 			g.v.append(line[i] + l * off + Vector3.UP * o.z)
 			g.uv.append(Vector2(off, i * STEP))
-			g.uv2.append(Vector2(half[i], 0))
+			g.uv2.append(Vector2(half[i], tags[i] if tags else 0.0))
 			g.col.append(Color.WHITE)
 		var k := g.v.size()
 		var n := (g.v[k - 1] - g.v[k - 2]).cross(t).normalized()
@@ -258,11 +259,11 @@ func _ribbon(g: Kit.Geo, line: PackedVector3Array, half: PackedFloat32Array, a: 
 		g.idx.append_array([k, k + 2, k + 3, k, k + 3, k + 1])
 
 # A road of changing width with its verge, in pieces.
-func _wide_road(line: PackedVector3Array, half: PackedFloat32Array) -> void:
+func _wide_road(line: PackedVector3Array, half: PackedFloat32Array, tags := PackedFloat32Array()) -> void:
 	for a in range(0, line.size() - 1, RUN):
 		var b := mini(a + RUN, line.size() - 1)
 		var mid := line[(a + b) / 2]
-		_ribbon(_piece("Road", mid.x, mid.z), line, half, a, b, Vector3(1, 0, 0), Vector3(-1, 0, 0))
+		_ribbon(_piece("Road", mid.x, mid.z), line, half, a, b, Vector3(1, 0, 0), Vector3(-1, 0, 0), tags)
 		var g := _piece("Shoulder", mid.x, mid.z)
 		_ribbon(g, line, half, a, b, Vector3(1, 1.5, -0.42), Vector3(1, 0, -0.02))
 		_ribbon(g, line, half, a, b, Vector3(-1, 0, -0.02), Vector3(-1, -1.5, -0.42))
@@ -366,7 +367,7 @@ func _road(line: PackedVector3Array, half: float, more: PackedVector2Array, step
 		_band(g, line, half, more, a, b, step, Vector2(half + 1.5, -0.42), Vector2(half, -0.02))
 		_band(g, line, half, more, a, b, step, Vector2(-half, -0.02), Vector2(-half - 1.5, -0.42))
 
-func _roads() -> void:
+func _lay_streets() -> void:
 	var r := _part("ROADS")
 	var at := 0
 	while at < r.size():
@@ -391,6 +392,9 @@ func _roads() -> void:
 		_bounds.append(box)
 		if half > 2.7:
 			map_lines.append(flat)
+
+func _roads() -> void:
+	_lay_streets()
 	var hill := PackedVector3Array()
 	for i in _main._trk.size():
 		hill.append(point(i, 0.0))

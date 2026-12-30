@@ -586,7 +586,7 @@ func _build_pak() -> Control: # where on the way from Islamabad to the north to 
 	var col := _stack(true, 10)
 	s[1].add_child(col)
 	col.add_child(_label("ISLAMABAD TO HUNZA", 30))
-	col.add_child(_label("One road, 85 km. Start anywhere, drive on through the tunnels.", 14, SUB))
+	col.add_child(_label("One road, 113 km. Start anywhere, drive on through the tunnels.", 14, SUB))
 	col.add_child(_gap())
 	var grid := GridContainer.new()
 	grid.columns = 3

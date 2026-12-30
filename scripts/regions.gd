@@ -1,6 +1,6 @@
 extends Node
 # The world has regions: home (the valley, FALCON PASS and the city), the northern road and the desert; and, not joined to them,
-# Islamabad and the eight places north of it (pak.gd), each behind the next tunnel. A drive starts
+# Islamabad and the ten places north of it (pak.gd), each behind the next tunnel. A drive starts
 # with one of them; in free drive the neighbours are built while the car is on the road, so that it drives on into them without
 # a stop. The scripts of a region know nothing of this: they fill in a second main.gd that never enters the scene, on a thread
 # of its own, and then its nodes move over to the real one, a few in every frame. main.gd's _enter() does the crossing; here is

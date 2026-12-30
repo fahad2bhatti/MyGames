@@ -1,12 +1,15 @@
 extends "res://scripts/islamabad.gd"
-# The way north from Islamabad: the motorway, Murree, Nathia Gali, Abbottabad, Naran, Babusar Top, Hunza (Attabad Lake) and Passu.
+# The way north from Islamabad: the motorway in three pieces, Murree, Nathia Gali, Abbottabad, Naran, Babusar Top, Hunza (Attabad Lake)
+# and Passu.
 # Each is a region of its own (regions.gd builds and frees them on the way), made of the real road, hills, rivers and houses by
 # tools/make_pak.py; one tunnel leads from each into the next. main.gd's _trk is the whole road, from border to border, with
-# rails all along. What the boards say about distances is counted along these roads.
+# rails all along. What the boards say about distances is counted along these roads. Off the motorway lead ramps and service areas
+# (_spurs), and to each of its cities a road into real streets; what stands there is made by motorway.gd.
 
 const Places := preload("res://scripts/pak_data.gd")
-const ORDER := ["motorway", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # from south to north
-const NUMBER := {motorway = "M-1", murree = "S-5", nathia = "S-5", abbott = "N-35", naran = "N-15", babusar = "N-15", hunza = "N-35", passu = "N-35"} # of the road
+const Motorway := preload("res://scripts/motorway.gd")
+const ORDER := ["motorway", "hasan", "attock", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # from south to north
+const NUMBER := {motorway = "M-1", hasan = "M-1", attock = "M-1", murree = "S-5", nathia = "S-5", abbott = "N-35", naran = "N-15", babusar = "N-15", hunza = "N-35", passu = "N-35"} # of the road
 const REF := 4.8           # m: half the road that roadside.gd is made for
 const MEDIAN := 13.5       # half width from which on a barrier divides the road
 const YELLOW := Color(0.80, 0.52, 0.02)
@@ -15,6 +18,7 @@ const GOLDEN: Array[Color] = [Color(0.86, 0.62, 0.10), Color(0.72, 0.62, 0.12), 
 const TIN := [Color(0.42, 0.09, 0.07), Color(0.10, 0.30, 0.17), Color(0.13, 0.24, 0.42), Color(0.50, 0.50, 0.50), Color(0.36, 0.17, 0.10)]
 const STONES := [Color(0.62, 0.55, 0.46), Color(0.70, 0.64, 0.55), Color(0.55, 0.50, 0.44)]
 const WATER := {naran = [Color(0.03, 0.17, 0.17), Color(0.20, 0.42, 0.40)], babusar = [Color(0.04, 0.17, 0.22), Color(0.18, 0.38, 0.44)],
+	hasan = [Color(0.07, 0.17, 0.14), Color(0.27, 0.34, 0.25)], attock = [Color(0.04, 0.20, 0.23), Color(0.24, 0.38, 0.35)],
 	hunza = [Color(0.01, 0.27, 0.34), Color(0.10, 0.52, 0.56)], passu = [Color(0.17, 0.24, 0.26), Color(0.34, 0.41, 0.42)]} # Attabad is turquoise, the river carries silt
 const LOOK := """
 uniform sampler2D mask : filter_linear, repeat_disable; // r fields, g woods, b built up, a by the water
@@ -41,14 +45,20 @@ const GROWN := """	col = mix(col, vec3(0.27, 0.235, 0.18) * mix(0.75, 1.2, mid.g
 static var _spots := [] # [name, m along the way from Islamabad for who goes north, the same for who goes south, is it a place and not a part of one]
 
 var place := ""
+var motor := false # a piece of the motorway
 var half := PackedFloat32Array()  # of the road, per point
 var _rail := PackedFloat32Array() # m from the middle to the face of the rail, or the wall in a tunnel
+var _edge: Array[PackedFloat32Array] = [] # ...to the left and to the right: further away where a ramp runs along
+var _spurs := []                  # ramps, service areas and the roads to the cities: {line, half, bits (see make_pak.py), rail, box}
+var _more: Motorway               # what belongs to the motorway only
+var _busy := []                   # [from, to, side]: points beside which no board may stand; side 1 left, -1 right, 0 both
 var _open: Array[int] = []        # first and last point outside the tunnels
 var _shift := 0.0 # m along the way from Islamabad to this place's first point
 
 func build(main: Node) -> void:
 	_begin(main)
 	place = main.map_name
+	motor = place in ["motorway", "hasan", "attock"]
 	_d = Places.PLACES[place]
 	AIR = {fog_density = 0.00013}
 	_all = FileAccess.get_file_as_bytes("res://assets/pak_%s.bin" % place).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).to_float32_array()
@@ -70,6 +80,12 @@ func build(main: Node) -> void:
 	for i in line.size():
 		var out := mini(i - _open[0], _open[1] - i) if _open[1] < last else i - _open[0] # points from the nearer mouth
 		_rail.append(lerpf(TUBE - 0.6, half[i] + 1.4, clampf(out / 8.0, 0.0, 1.0)))
+	for side in 2:
+		var edge := _rail.duplicate()
+		var gaps := _part("GAPS")
+		for i in gaps.size() / 2:
+			edge[i] = maxf(edge[i], gaps[2 * i + side])
+		_edge.append(edge)
 	for nm in ORDER.slice(0, no):
 		_shift += (Places.PLACES[nm].points - 1) * STEP
 	_ground(_part("LAND"))
@@ -80,7 +96,16 @@ func build(main: Node) -> void:
 	_side.begin(self, 3 + no, _d.AT, _d.SIZE, _d.CELL)
 	_houses()
 	_water()
-	_boards()
+	if motor:
+		_more = Motorway.new()
+		_more.name = "Motorway"
+		add_child(_more)
+		_more.begin(self, _side)
+		_more.plan()
+		_boards()
+		_more.build(self)
+	else:
+		_boards()
 	_trees()
 	_all.clear()
 	add_to_group(&"headlights")
@@ -102,24 +127,30 @@ func on(i: int, off: float, up := 0.0) -> Vector3:
 	return super.point(clampi(i, 0, half.size() - 1), off, up)
 
 func _road_north(line: PackedVector3Array) -> void:
-	_wide_road(line.slice(_open[0], _open[1] + 1), half.slice(_open[0], _open[1] + 1))
+	_wide_road(line.slice(_open[0], _open[1] + 2), half.slice(_open[0], _open[1] + 2)) # one point into the tunnel: no gap where its road begins
 	var asphalt := _asphalt()
+	_lay_streets()
+	_branches()
 	_commit("Road", asphalt, 2600.0, &"")
 	_commit("Shoulder", _gravel(), 700.0, &"")
+	if _part("BARS"):
+		_blocks(_part("BARS"))
 	for e: Dictionary in ends:
 		_tunnel(e, asphalt)
 	# rails on both sides, and on the motorway a concrete barrier in the middle
 	var steel := _steel()
 	var posts: Array[Transform3D] = []
-	for a in range(_open[0], _open[1], RUN):
-		var b := mini(a + RUN, _open[1])
-		var mid := line[(a + b) / 2]
-		for s: float in [1.0, -1.0]:
-			_ribbon(_piece("Rail", mid.x, mid.z), line, _rail, a, b, Vector3(s, 0, 0.75), Vector3(s, 0, 0.40))
-			var up := [Vector3(s, s * 0.5, 3.0), Vector3(s, s * 0.5, -1.0)] # solid from the road's side only
-			_ribbon(_piece("Stop", mid.x, mid.z), line, _rail, a, b, up[int(s < 0.0)], up[int(s > 0.0)])
-			for i in range(a, b):
-				posts.append(Transform3D(Basis(Vector3.UP, -_left(i).angle()), on(i, s * (_rail[i] + 0.09), 0.05)))
+	for side in 2:
+		var held := PackedByteArray()
+		for i in line.size():
+			held.append(int(_edge[side][i] == _rail[i]))
+		_fence(line, _rail, 1.0 - 2.0 * side, held, _open[0], _open[1], posts)
+	for s: Dictionary in _spurs:
+		for bit: int in [1, 2]:
+			var held := PackedByteArray()
+			for b: int in s.bits:
+				held.append(b & bit)
+			_fence(s.line, s.rail, 3.0 - 2.0 * bit, held, 0, held.size() - 1, posts)
 	var from := _open[0]
 	while from < _open[1]:
 		if half[from] <= MEDIAN:
@@ -155,6 +186,84 @@ func _road_north(line: PackedVector3Array) -> void:
 		var way := _left(i).orthogonal()
 		_blocks(PackedFloat32Array([_main._trk[i].x, _main._trk_y[i], _main._trk[i].y, atan2(way.x, way.y), half[i]]))
 
+# A rail along points `from` to `to` of a line wherever it is held there, off[] m from the middle, on its left (s 1) or right (-1).
+func _fence(line: PackedVector3Array, off: PackedFloat32Array, s: float, held: PackedByteArray, from: int, to: int, posts: Array[Transform3D]) -> void:
+	var a := from
+	while a < to:
+		if not (held[a] and held[a + 1]):
+			a += 1
+			continue
+		var b := a + 1
+		while b < mini(a + RUN, to) and held[b + 1]:
+			b += 1
+		var mid := line[(a + b) / 2]
+		_ribbon(_piece("Rail", mid.x, mid.z), line, off, a, b, Vector3(s, 0, 0.75), Vector3(s, 0, 0.40))
+		var up := [Vector3(s, s * 0.5, 3.0), Vector3(s, s * 0.5, -1.0)] # solid from the road's side only
+		_ribbon(_piece("Stop", mid.x, mid.z), line, off, a, b, up[int(s < 0.0)], up[int(s > 0.0)])
+		for i in range(a, b):
+			var l := left_of(line, i)
+			posts.append(Transform3D(Basis(Vector3.UP, -Vector2(l.x, l.z).angle()), line[i] + l * s * (off[i] + 0.09) + Vector3.UP * 0.05))
+		a = b
+
+static func left_of(line: PackedVector3Array, i: int) -> Vector3:
+	var t := line[mini(i + 1, line.size() - 1)] - line[maxi(i - 1, 0)]
+	return Vector3(t.z, 0, -t.x).normalized()
+
+func _branches() -> void:
+	var r := _part("BRANCH")
+	var at := 0
+	while at < r.size():
+		var s := {line = PackedVector3Array(), half = PackedFloat32Array(), rail = PackedFloat32Array(), bits = PackedByteArray()}
+		var tags := PackedFloat32Array()
+		var flat := PackedVector2Array()
+		for k in int(r[at]):
+			var q := at + 1 + 5 * k
+			s.line.append(Vector3(r[q], r[q + 2], r[q + 1]))
+			s.half.append(r[q + 3])
+			s.rail.append(r[q + 3] + 1.4)
+			var b := int(r[q + 4])
+			s.bits.append(b)
+			tags.append(1.0 if b & 16 else -1.0 if b & 8 else 0.0)
+			flat.append(Vector2(r[q], r[q + 1]))
+		at += 1 + 5 * int(r[at])
+		var box := Rect2(flat[0], Vector2.ZERO)
+		for q in flat:
+			box = box.expand(q)
+		s.box = box.grow(26.0)
+		_wide_road(s.line, s.half, tags)
+		_spurs.append(s)
+		_streets.append(s.line)
+		_bounds.append(box)
+		_wide.append(Array(s.half).max())
+		map_lines.append(flat)
+
+# The nearest spur at p, between or just behind its rails: [which, point, m left of its middle] or [].
+func spur(p: Vector3) -> Array:
+	var best := []
+	var least := 3.0 + 1.4
+	var q := Vector2(p.x, p.z)
+	for s: Dictionary in _spurs:
+		if not s.box.has_point(q):
+			continue
+		var line: PackedVector3Array = s.line
+		var i := 0
+		var d := INF
+		for k in range(0, line.size(), 4):
+			var e := p.distance_squared_to(line[k])
+			if e < d:
+				d = e
+				i = k
+		for k in range(maxi(i - 3, 0), mini(i + 4, line.size())):
+			var e := p.distance_squared_to(line[k])
+			if e < d:
+				d = e
+				i = k
+		var off := (p - line[i]).dot(left_of(line, i))
+		if absf(p.y - line[i].y) < 3.5 and absf(off) - s.half[i] < least and d < off * off + 16.0:
+			least = absf(off) - s.half[i]
+			best = [s, i, off]
+	return best
+
 func guard(p: Vector3) -> Array:
 	var near: Vector2 = _main._nearest(p)
 	var last := half.size() - 1
@@ -162,8 +271,17 @@ func guard(p: Vector3) -> Array:
 	var j := mini(i + 1, last)
 	var f := fposmod(near.x, 1.0)
 	var l := _left(i).lerp(_left(j), f).normalized()
-	var wall := lerpf(_rail[i], _rail[j], f)
-	if i == last or absf(near.y) > wall + 3.0 or absf(p.y - _main._trk_y[i]) > 6.0 or next(p):
+	var edge := _edge[int(near.y < 0.0)]
+	var wall := lerpf(edge[i], edge[j], f)
+	var far := i == last or absf(near.y) > wall + 3.0 or absf(p.y - _main._trk_y[i]) > 6.0
+	if _spurs and (far or absf(near.y) > wall): # on a ramp, perhaps
+		var at := spur(p)
+		if at:
+			var how: int = at[0].bits[at[1]] & 3
+			var rail: float = at[0].rail[at[1]]
+			var s := 100.0 * (float(how & 1) - float(how == 2)) if how != 3 else 0.0 # one rail only: as if the other one were far away
+			return [left_of(at[0].line, at[1]), at[2] + s, rail + absf(s) if how else INF]
+	if far or next(p):
 		return [Vector3(l.x, 0, l.y), near.y, INF]
 	if minf(half[i], half[j]) > MEDIAN: # between the barrier and the rail
 		var mid := (wall + 0.3) * 0.5
@@ -171,15 +289,40 @@ func guard(p: Vector3) -> Array:
 	return [Vector3(l.x, 0, l.y), near.y, wall]
 
 func lost(p: Vector3) -> bool: # over the rail
-	return _off(p) > _rail[_main._hint] + 7.0 and not next(p)
+	return _off(p) > _rail[_main._hint] + 7.0 and not next(p) and not _beside(p)
+
+func _beside(p: Vector3) -> bool: # in a city, or on a road to it
+	var q := Vector2(p.x, p.z)
+	var first := _streets.size() - _spurs.size() # the streets come first
+	for k in _streets.size():
+		var more := _wide[k] + (45.0 if k < first else 8.0)
+		if _bounds[k].grow(more).has_point(q):
+			for i in range(0, _streets[k].size(), 2):
+				if q.distance_to(Vector2(_streets[k][i].x, _streets[k][i].z)) < more + 3.0:
+					return true
+	return false
 
 func title() -> String:
 	return _d.title
+
+func loading(p: Vector3) -> String:
+	var bar := super(p)
+	return _more.told if _more and not bar else bar
+
+func line_of() -> PackedVector3Array: # the road
+	var line := PackedVector3Array()
+	for i in half.size():
+		line.append(on(i, 0.0))
+	return line
 
 func start() -> Array:
 	return _lane(_open[0] + 26, 1.0)
 
 func rescue(p: Vector3, face: Vector2) -> Array:
+	if _streets and (_off(p) > _rail[_main._hint] or absf(p.y - _main._trk_y[_main._hint]) > 6.0):
+		var to := _street(p, face)
+		if Vector2(p.x - to[0].x, p.z - to[0].z).length() < _off(p):
+			return to
 	var i := clampi(int(_main._nearest(p).x), 2, half.size() - (8 if ends.size() == 1 else 3)) # this side of the block at its end
 	var l := _left(i)
 	return _lane(i, 1.0 if Vector2(-l.y, l.x).dot(face) >= 0.0 else -1.0)
@@ -189,11 +332,9 @@ func _lane(i: int, way: float) -> Array: # in the right-hand lane
 	return [on(i, -way * half[i] * 0.5), Vector2(-l.y, l.x) * way, (_main._trk_y[i + 1] - _main._trk_y[i - 1]) / (2.0 * STEP) * way]
 
 # ---------------- Houses and water ----------------
-func _houses() -> void: # behind the rails: nobody touches them
-	_front = ShaderMaterial.new()
-	_front.shader = Gfx._shader("islamabad front", Walls.FRONT)
-	_front.set_shader_parameter("detail", Gfx._detail)
-	_front.set_shader_parameter("fine", 1.0 if Gfx.high() else 0.0)
+func _houses() -> void:
+	super() # of the cities
+	# ...and those behind the rails: nobody touches them
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	var d := _part("HOUSES") # x, z, the way of its front, half its size, foot, floor, storeys, kind: 0 flat roof, 1 tin roof, 2 of stone, 3 shop
@@ -294,7 +435,7 @@ func _trees() -> void:
 	add_child(trees)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var broad: bool = place in ["motorway", "abbott"]
+	var broad: bool = motor or place == "abbott"
 	if broad:
 		trees.grove(_spread("WOODS", rng, Vector2(1.0, 1.6), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
 		trees.grove(_spread("DEEP", rng, Vector2(1.1, 1.7), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
@@ -317,7 +458,7 @@ static func spots() -> Array:
 			if nm == "hunza": # a whole valley: it begins at the tunnel
 				_spots.append([d.title, m + d.mouths[0] * STEP, m + d.mouths[1] * STEP, true])
 			for k: Array in d.marks:
-				_spots.append([k[1], m + k[0] * STEP, m + k[0] * STEP, k[1] in [d.title, "PASSU"]])
+				_spots.append([k[1], m + k[0] * STEP, m + k[0] * STEP, k[1] in [d.title, "PASSU", "TAXILA"]])
 			m += (d.points - 1) * STEP
 	return _spots
 
@@ -351,6 +492,8 @@ func _clear_view(i: int, way: int) -> int: # of the next 24 points the one that 
 	var least := INF
 	for k in range(0, 25, 4):
 		var j := clampi(i + k * way, _open[0] + 6, _open[1] - 6)
+		if j != room_at(j, way):
+			break
 		var a := on(j, 0.0) - on(j - 14 * way, 0.0)
 		var b := on(j - 14 * way, 0.0) - on(j - 28 * way, 0.0)
 		var side := on(j, -way * (_rail[j] + 6.0))
@@ -360,12 +503,24 @@ func _clear_view(i: int, way: int) -> int: # of the next 24 points the one that 
 			best = j
 	return best
 
+func room_at(i: int, way: int) -> int: # the last point up to i, for who drives `way`, where a board has room on the right
+	var k := 0
+	while k < _busy.size():
+		var b: Array = _busy[k]
+		k += 1
+		if i >= b[0] and i <= b[1] and b[2] in [0, -way]:
+			i = b[0] - 1 if way > 0 else b[1] + 1
+			k = 0
+	return i
+
 # A board right of the road for who drives `way`, where the bends hide it least; see islamabad.gd's sign_at().
 func board(i: int, way: int, rows: Array, back: Color, arrow := 0, ink := Color.WHITE) -> void:
 	if rows.is_empty():
 		return
-	i = _clear_view(i, way)
-	var big := 1.6 if place == "motorway" else 1.2
+	i = _clear_view(room_at(i, way), way)
+	if motor:
+		_busy.append([i - 14, i + 14, -way])
+	var big := 1.6 if motor else 1.2
 	var wide := sign_size(rows, arrow, big).x
 	var t := _facing(i, -way * (_rail[i] + 0.9 + wide * 0.5), 0.0, way)
 	var bank := -INF # the highest ground under it
@@ -378,7 +533,10 @@ func board(i: int, way: int, rows: Array, back: Color, arrow := 0, ink := Color.
 	sign_at(t, rows, back, arrow, ink, big)
 
 # A frame over the road (on the motorway over the lanes of one direction): `front` is read by who drives `way`, `behind` by who comes the other way.
-func arch(i: int, way: int, front: Array, behind: Array, back: Color) -> void:
+# turn: of the arrow, 0 straight on, below 0 to the right.
+func arch(i: int, way: int, front: Array, behind: Array, back: Color, turn := 0.0) -> void:
+	if motor:
+		_busy.append([i - 14, i + 14, -way])
 	var split := half[i] > MEDIAN
 	var a := 0.0 if split else -(_rail[i] + 0.9)
 	var b := _rail[i] + 0.9
@@ -401,7 +559,7 @@ func arch(i: int, way: int, front: Array, behind: Array, back: Color) -> void:
 		var room := size.x - 0.9
 		if split: # an arrow over every lane
 			room -= 1.6
-			_arrow(plate, Vector3(size.x * 0.5 - 1.1, 0.0, 0.05), 1.1, 0.0, Color.WHITE)
+			_arrow(plate, Vector3(size.x * 0.5 - 1.1, 0.0, 0.05), 1.1, turn, Color.WHITE)
 		_side._one(_side._baked(plate), f, 520.0).name = "Board"
 		var longest := 1
 		for r: Array in rows:
@@ -415,7 +573,7 @@ func arch(i: int, way: int, front: Array, behind: Array, back: Color) -> void:
 	_side._one(_side._baked(parts), t, 700.0)
 
 func _boards() -> void:
-	var green := place == "motorway"
+	var green := motor
 	var title: String = _d.title
 	for way: int in [1, -1]:
 		var a := _open[0] if way > 0 else _open[1]
@@ -431,14 +589,15 @@ func _boards() -> void:
 		var i := a + 90 * way
 		while (b - i) * way > 130 and ahead(i, way):
 			if green:
-				arch(i, way, ahead(i, way), [], GREEN)
+				var j := room_at(i, way)
+				arch(j, way, ahead(j, way), [], GREEN)
 				if (b - i) * way > 420:
 					board(i + 190 * way, way, [["SPEED LIMIT", "120"], ["KEEP RIGHT", ""]], BLUE)
 					board(i + 370 * way, way, ahead(i + 370 * way, way).slice(0, 2), GREEN, 1)
 			else:
 				board(i, way, ahead(i, way), GREEN, 1)
 			i += (560 if green else 330) * way
-		for k: Array in _d.marks:
+		for k: Array in [] if motor else _d.marks:
 			if (k[0] - a) * way > 170:
 				board(k[0] - 125 * way, way, [[k[1], far(375.0)]], GREEN, 1)
 			if (k[0] - a) * way > 40 and (b - k[0]) * way > 40:
@@ -451,9 +610,7 @@ func _boards() -> void:
 			board(b - 100 * way, way, [["KHUNJERAB PASS", ""], ["ROAD CLOSED", "300 m"]], Color(0.55, 0.03, 0.02))
 	_bends()
 	_side._arrows(_open[0] + 8, _open[1] - 8)
-	if green:
-		_motorway()
-	else:
+	if not motor:
 		for t in _side._places(_open[0] + 60, _open[1] - 60, 9.5, 16.0, 3.5, 3):
 			_side._tea_house(t, ["CHAI KHANA", "HIGHWAY HOTEL", "CHAI PARATHA"][randi() % 3]).visible = false
 
@@ -483,49 +640,3 @@ func _warn(i: int, way: int, turn: float) -> void: # a white triangle with a red
 	_side._one(_side._baked(parts), t, 220.0).name = "Board"
 	_rows(t * _side._at(0, 1.42, 0.03), [["SLOW", ""]], -0.52, 0.0, 0.46, black, 150.0)
 	_side._block(Vector2(t.origin.x, t.origin.z), 5.0)
-
-# The toll plaza, and roads that cross over the motorway.
-func _motorway() -> void:
-	var toll: int = _d.marks[0][0]
-	var pale := Color(0.62, 0.61, 0.58)
-	var t := _facing(toll, 0.0, 0.0, 1)
-	var wide := _rail[toll] + 9.0
-	var parts := [[_side._box(wide * 2.0, 1.3, 15.0), _side._at(0, 7.4, 0), Color(0.05, 0.22, 0.13)], [_side._box(wide * 2.0 + 0.6, 0.25, 15.6), _side._at(0, 8.1, 0), pale]]
-	for z: float in [-5.5, 5.5]:
-		parts.append([_side._box(0.5, 8.0, 0.7), _side._at(0, 3.0, z), pale])
-		for x: float in [-1.0, 1.0]:
-			parts.append([_side._box(0.7, 9.0, 0.7), _side._at(x * (_rail[toll] + 1.2), 2.6, z), pale])
-	for x: float in [-1.0, 1.0]: # the offices beside it
-		parts.append([_side._box(5.0, 4.4, 9.0), _side._at(x * (_rail[toll] + 5.6), 1.7, 0), Color(0.70, 0.66, 0.56)])
-		parts.append([_side._box(5.04, 1.1, 7.6), _side._at(x * (_rail[toll] + 5.6), 2.3, 0), Color(0.05, 0.09, 0.11)])
-	_side._one(_side._baked(parts), t, 1500.0).name = "Toll plaza"
-	for s: float in [1.0, -1.0]:
-		_side._words(t * _side._at(0, 7.4, 7.56 * s, Vector3(0, 0.0 if s > 0.0 else PI, 0)), "ISLAMABAD  TOLL PLAZA", Vector2(24.0, 1.2), Color(1.0, 0.95, 0.8), Color(0.05, 0.22, 0.13), 900.0)
-	_side._block(Vector2(t.origin.x, t.origin.z), 34.0)
-	for f: float in [0.34, 0.56, 0.80]:
-		var i := int(lerpf(_open[0], _open[1], f))
-		t = _facing(i, 0.0, 0.0, 1)
-		parts = [[_side._box(110.0, 1.1, 9.0), _side._at(0, 7.6, 0), pale]]
-		for z: float in [-4.4, 4.4]:
-			parts.append([_side._box(110.0, 1.0, 0.25), _side._at(0, 8.6, z), pale * 1.1])
-		for x: float in [-1.0, 0.0, 1.0]:
-			for z: float in [-3.0, 3.0]:
-				parts.append([_side._box(0.8, 9.0, 0.8), _side._at(x * (_rail[i] + 2.4), 2.6, z), pale * 0.9])
-		_side._one(_side._baked(parts), t, 1800.0).name = "Overpass"
-		var soil := SurfaceTool.new() # the banks that carry the crossing road down
-		soil.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for s: float in [1.0, -1.0]:
-			var out := func(x: float, z: float, y: float) -> Vector3:
-				var p := t * Vector3(x * s, 0, z)
-				return Vector3(p.x, t.origin.y + y if y > 0.0 else land.ground(Vector2(p.x, p.z)) - 1.0, p.z)
-			var rim: Array[Vector3] = [out.call(34.0, -5.0, 7.9), out.call(34.0, 5.0, 7.9), out.call(150.0, 5.0, 0.3), out.call(150.0, -5.0, 0.3)]
-			var foot: Array[Vector3] = [out.call(24.0, -20.0, -1.0), out.call(24.0, 20.0, -1.0), out.call(152.0, 8.0, -1.0), out.call(152.0, -8.0, -1.0)]
-			for q: Array in [[rim[0], rim[1], rim[2], rim[3]], [rim[0], foot[0], foot[1], rim[1]], [rim[1], foot[1], foot[2], rim[2]], [rim[3], foot[3], foot[0], rim[0]]]:
-				var n: Vector3 = (q[2] - q[0]).cross(q[1] - q[0]).normalized()
-				var turn := n.y < 0.0
-				soil.set_normal(n * (-1.0 if turn else 1.0))
-				for e: int in [0, 2, 1, 0, 3, 2] if turn else [0, 1, 2, 0, 2, 3]:
-					soil.add_vertex(q[e])
-			for x in range(34, 150, 8):
-				_side._block(Vector2(out.call(x, 0.0, 1.0).x, out.call(x, 0.0, 1.0).z), 20.0)
-		_side._one(soil.commit(), Transform3D.IDENTITY, 1800.0).material_override = _earth(true)
