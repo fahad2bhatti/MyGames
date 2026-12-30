@@ -34,7 +34,7 @@ func _run() -> void:
 	for i in 30:
 		await physics_frame
 	var from := Time.get_ticks_msec()
-	main._traffic(true)
+	main.set_traffic(3) # full roads: the hardest for them
 	traffic = main.get_node("WayTraffic")
 	traffic._rng.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 7
 	print("       made in %d ms, %d lanes" % [Time.get_ticks_msec() - from, traffic.lanes.size()])
@@ -51,13 +51,28 @@ func _run() -> void:
 				var i := int(land.half.size() * share)
 				await _flow("point %d of %s" % [i, place], land.on(i, land.half[i] + 3.0, 1.5))
 			await _stand()
-	main._traffic(false)
+		if place == "motorway":
+			await _levels()
+	main.set_traffic(0)
 	_check(not main.has_node("WayTraffic"), "TRAFFIC: OFF takes it away")
+	main.Gfx.set_traffic(2)
 	var cfg := ConfigFile.new() # the tests after this one expect the valley
 	cfg.set_value("map", "name", "open")
 	cfg.save("user://map.cfg")
 	print("PASS" if ok else "FAIL")
 	quit()
+
+func _levels() -> void:
+	var there := []
+	for level: int in [3, 2, 1]:
+		main.set_traffic(level)
+		traffic = main.get_node("WayTraffic")
+		var most := 0
+		for f in 600:
+			await physics_frame
+			most = maxi(most, traffic.vehicles.filter(func(v: RefCounted) -> bool: return v.lane != null).size())
+		there.append(most)
+	_check(there == [22, 11, 6], "TRAFFIC HIGH, MEDIUM, LOW: %s vehicles around the player" % [there])
 
 func _beside(p: Vector3) -> Vector3: # next to the nearest street
 	var at: Array = land._street(p, Vector2.UP)

@@ -32,7 +32,9 @@ func _run() -> void:
 	main.story = null
 	paused = false
 	car = main.car
+	main.Gfx.set_traffic(3) # this test was written for full roads
 	traffic = Traffic.new()
+	main.Gfx.set_traffic(2)
 	traffic._rng.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 7
 	main.add_child(traffic)
 	car.body_entered.connect(func(b: Node) -> void: hits += int(b.get_parent() == traffic))

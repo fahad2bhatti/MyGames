@@ -67,7 +67,7 @@ func _settings(menu: Node) -> Node:
 	await _frames(3)
 	var page: Node = menu.settings_menu
 	_check(menu.page == "settings" and page.page.is_visible_in_tree() and root.gui_get_focus_owner() == page.rows["STEERING"][1][false], "SETTINGS opens its page, steering focused")
-	for title: String in ["STEERING", "SENSITIVITY", "ENGINE VOLUME", "EFFECTS VOLUME", "SHOW FPS"]:
+	for title: String in ["STEERING", "SENSITIVITY", "ENGINE VOLUME", "EFFECTS VOLUME", "SHOW FPS", "TRAFFIC"]:
 		var row: Array = page.rows[title]
 		var right := true
 		for v: Variant in row[1].keys() + [row[1].keys()[1]]: # ends on the second choice
@@ -216,12 +216,19 @@ func _run() -> void:
 	_check(paused and main._pause_ui.visible and not main._hud.visible, "back while driving pauses")
 	var cars: Button
 	for b: Button in main._pause_ui.find_children("*", "Button", true, false):
-		if b.text == "TRAFFIC: ON":
+		if b.text == "TRAFFIC: MEDIUM":
 			cars = b
-	cars.pressed.emit()
-	_check(cars.text == "TRAFFIC: OFF" and not main.has_node("ValleyTraffic") and not main.city.has_node("Traffic") and not main.Gfx.traffic(), "TRAFFIC: OFF clears the roads at once and is kept")
-	cars.pressed.emit()
-	_check(cars.text == "TRAFFIC: ON" and main.has_node("ValleyTraffic") and main.city.has_node("Traffic") and main.Gfx.traffic(), "TRAFFIC: ON brings them back")
+	var there := []
+	for i in 4: # MEDIUM is what one starts with
+		cars.pressed.emit()
+		var off: bool = main.Gfx.traffic() == 0
+		there.append([cars.text, 0 if off else main.get_node("ValleyTraffic").vehicles.size(), 0 if off else main.city.get_node("Traffic").vehicles.size()])
+		_check(main.has_node("ValleyTraffic") != off and main.city.has_node("Traffic") != off, "%s works at once" % cars.text)
+	_check(there == [["TRAFFIC: HIGH", 10, 48], ["TRAFFIC: OFF", 0, 0], ["TRAFFIC: LOW", 3, 12], ["TRAFFIC: MEDIUM", 5, 24]], "HIGH, OFF, LOW, MEDIUM: vehicles on the valley road and in the city %s" % [there])
+	for old: Array in [[true, "MEDIUM"], [false, "OFF"]]: # saved by a version that knew ON and OFF
+		main.Gfx._write("traffic", old[0])
+		_check(main.Gfx.traffic_name() == old[1], "%s of an older version is %s" % old)
+	main.Gfx.set_traffic(2)
 	menu._back()
 	_check(not paused and main._hud.visible, "back again resumes")
 	menu.open("menu")

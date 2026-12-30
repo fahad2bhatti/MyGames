@@ -77,11 +77,20 @@ static func _loop_ms() -> float: # how long the processor takes for the same sma
 		_loop = best
 	return _loop
 
-static func traffic() -> bool:
-	return _read("traffic", true)
+const TRAFFIC := {"OFF": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3}
 
-static func set_traffic(on: bool) -> void:
-	_write("traffic", on)
+static func traffic() -> int:
+	var v: Variant = _read("traffic", 2)
+	return clampi(v, 0, 3) if v is int else 2 if v else 0 # it was ON or OFF until 2026-12-30
+
+static func set_traffic(level: int) -> void:
+	_write("traffic", level)
+
+static func traffic_name() -> String:
+	return TRAFFIC.find_key(traffic())
+
+static func crowd() -> float: # share of the vehicles on every road
+	return [0.0, 0.25, 0.5, 1.0][traffic()]
 
 # Lines of the 3D picture. 0 = AUTO: the most this phone keeps up with (found by slower()).
 static func resolution() -> int:

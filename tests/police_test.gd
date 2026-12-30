@@ -35,7 +35,9 @@ func _run() -> void:
 	car = main.car
 	main.roam = true
 	main._restart()
+	main.Gfx.set_traffic(3) # this test was written for full roads
 	traffic = main.city.traffic()
+	main.Gfx.set_traffic(2)
 	traffic._rng.seed = 7
 	pol = traffic.police
 	await _frames(3)
@@ -227,7 +229,9 @@ func _caught() -> void:
 	pol.report("light", "", 300, "")
 	main.city.get_node("Traffic").free()
 	_check("TRAFFIC OFF ends it", main._hud.visible and not paused)
+	main.Gfx.set_traffic(3) # this test was written for full roads
 	traffic = main.city.traffic()
+	main.Gfx.set_traffic(2)
 	pol = traffic.police
 	await _frames(3)
 

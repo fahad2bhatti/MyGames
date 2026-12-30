@@ -5,7 +5,7 @@ extends Node3D
 # The models come from city_cars.gd, only the rickshaw is built here from tapered boxes; one mesh each, so one draw call per vehicle.
 
 const Cars := preload("res://scripts/city_cars.gd")
-const COUNT := 10
+const COUNT := 10     # with TRAFFIC: HIGH
 const SPAN := 450.0    # m of road kept populated on each side of the player
 const GIVE_WAY := 1.0  # m a driver moves over while the player squeezes past in the middle
 const LANE := 3.0      # m from the centreline; the player's direction keeps right
@@ -55,6 +55,7 @@ var _car: RigidBody3D
 var _n: int
 var _step: float         # m between road samples
 var _prev_p := Vector3.INF
+var _share: float = Cars.Kit.Gfx.crowd() # another choice makes this node anew
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -74,7 +75,8 @@ func prepare() -> void: # the slow part; regions.gd has it done on its thread
 	var meshes := {}
 	var rest := REST.duplicate()
 	rest.shuffle()
-	for i in COUNT:
+	var many := ceili(COUNT * _share)
+	for i in many:
 		var v := Vehicle.new()
 		v.kind = ORDER[i] if ORDER[i] else rest.pop_back()
 		v.dir = 1.0 if i % 8 in [0, 2, 3, 5] else -1.0 # each lane gets all three kinds
@@ -94,7 +96,7 @@ func prepare() -> void: # the slow part; regions.gd has it done on its thread
 		v.glow.visible = false
 		v.body.add_child(v.glow)
 		vehicles.append(v)
-		_respawn(v, -SPAN + (i + 0.5) * 2.0 * SPAN / COUNT)
+		_respawn(v, -SPAN + (i + 0.5) * 2.0 * SPAN / many)
 
 func _make_body(k: Dictionary, mesh: Mesh) -> RigidBody3D:
 	var b := RigidBody3D.new()

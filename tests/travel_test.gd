@@ -258,16 +258,23 @@ func _desert() -> void:
 func _home() -> void: # from the north, where the city has to be built behind the car's back
 	await _begin("north")
 	var l: PackedVector3Array = main.borders._lines[0]
+	main.set_traffic(3) # chosen on the northern road, which has none
 	await _held("tunnel, the city is not built yet", l[l.size() - 25], Vector2(0, 1), main.borders.BORDER[0], "CITY")
 	if not await _built("open"):
 		return
-	_check(main.has_node("ValleyTraffic") == main.Gfx.traffic(), "with its traffic")
+	_check(main.has_node("ValleyTraffic") and main.get_node("ValleyTraffic").vehicles.size() == 10, "with its traffic")
 	await create_timer(4.0).timeout
 	await _drive("into the city at 100 km/h", _tunnel(true), 28.0)
 	_check(not main._gate.is_visible_in_tree(), "no checkpoint gate in free drive, though home was built from outside")
 	for i in 120:
 		await physics_frame
 	_check(main.city != null and main.city.get_node("Traffic").vehicles.any(func(v) -> bool: return v.body.linear_velocity.length() > 2.0), "the city lives: its traffic drives")
+	for level: int in [1, 0, 2]: # chosen on the northern road while home stands
+		main.regions.cross("north")
+		main.set_traffic(level)
+		main.regions.cross("open")
+		_check([main.get_node("ValleyTraffic").vehicles.size(), main.city.get_node("Traffic").vehicles.size()] == [[], [3, 12], [5, 24]][level] if level else not main.has_node("ValleyTraffic") and not main.city.has_node("Traffic"),
+				"TRAFFIC: %s, chosen on the northern road, is there at home" % main.Gfx.traffic_name())
 	var police: Node = main.city.get_node("Traffic").police
 	main.roam = true
 	police.report("light", "RED LIGHT", 300, "")

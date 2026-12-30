@@ -7,7 +7,7 @@ extends "res://scripts/city_traffic.gd"
 const TownData := preload("res://scripts/islamabad_data.gd")
 const Pak := preload("res://scripts/pak.gd")
 const Sound := preload("res://scripts/sound.gd")
-# many: vehicles around the player, on HIGH and LOW; far: m to where they come and go, and plain: from where on in plain view; without: kinds not seen there;
+# many: vehicles around the player with TRAFFIC: HIGH, for GRAPHICS HIGH and LOW; far: m to where they come and go, and plain: from where on in plain view; without: kinds not seen there;
 # apart: s of driving they keep between them, and patience: see city_traffic.gd
 const HERE := {
 	islamabad = {many = [40, 24], far = 340.0, plain = 280.0, without = ["truck"]},
@@ -87,7 +87,7 @@ func _ready() -> void:
 func prepare() -> void:
 	_take(_main.map_name, _lay.callv(_road_of(_main.map_name)))
 	var count := {}
-	for i: int in HERE.islamabad.many[0 if Kit.Gfx.high() else 1] * SOME.size() / (SOME.size() - 2): # the lorries, two in twelve, do not drive in the town
+	for i in _hired(HERE.islamabad): # the most there are
 		vehicles.append(_hire(SOME[i % SOME.size()], count))
 	_equip(count)
 	for i in VOICES:
@@ -342,9 +342,12 @@ func _dodge(v: Driver, b: RigidBody3D, left: float) -> float:
 func _here_now() -> Dictionary:
 	return HERE.get(_main.map_name, HERE.other)
 
+func _hired(here: Dictionary) -> int: # a kind that is not seen there is two in twelve of them
+	return ceili(here.many[0 if Kit.Gfx.high() else 1] * _share) * SOME.size() / (SOME.size() - 2 * here.without.size())
+
 func _enter(v: Driver, p: Vector2, near: float, looking: bool) -> void:
 	var here := _here_now()
-	if v.kind in here.without or vehicles.find(v) >= here.many[0 if Kit.Gfx.high() else 1] * SOME.size() / (SOME.size() - 2 * here.without.size()):
+	if v.kind in here.without or vehicles.find(v) >= _hired(here):
 		v.hit = false # it does not drive here
 		v.body.gravity_scale = 0.0
 		v.body.position = Vector3(0, -2, 0)

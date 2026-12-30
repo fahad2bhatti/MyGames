@@ -189,7 +189,7 @@ func prepare() -> void:
 	_signals = get_parent()._props.signals
 	_make_lanes()
 	var count := {}
-	for i in MANY if Kit.Gfx.high() else MANY_LOW:
+	for i in ceili((MANY if Kit.Gfx.high() else MANY_LOW) * _share):
 		vehicles.append(_hire(MIX[i % MIX.size()], count))
 	for e: Array in get_parent()._props.parked:
 		var v := _hire(e[2], count)

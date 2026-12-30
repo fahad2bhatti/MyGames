@@ -238,7 +238,7 @@ func _set_up() -> void:
 		add_child(menu)
 		menu.setup(self)
 		if (city or own is Islamabad) and race == null:
-			_traffic(Gfx.traffic())
+			_traffic(Gfx.traffic() > 0)
 	elif own == null:
 		story = Story.new()
 		add_child(story)
@@ -700,6 +700,10 @@ func _enter(to: String) -> void:
 	car.guard = own.guard if own else _guard_at
 	_dust_colours()
 	weather.enter(regions.built[to].nodes)
+	if city and menu and race == null:
+		var valley := get_node_or_null("ValleyTraffic")
+		if Gfx.crowd() != (valley._share if valley else 0.0): # chosen since home was built
+			_traffic(Gfx.traffic() > 0)
 	var cfg := ConfigFile.new() # the next start of the game is here
 	cfg.set_value("map", "name", to)
 	cfg.save(MAP_FILE)
@@ -1031,6 +1035,11 @@ func _draw_map() -> void:
 # Checkpoints are implicit: _lap_advance integrates forward progress around the ring, so a lap only counts after
 # the car has passed every angle in order (reversing or cutting back over the line never scores).
 # ---------------- Pause / restart / mute ----------------
+func set_traffic(level: int) -> void: # at once, or in _enter() when the player comes home from a place without traffic
+	Gfx.set_traffic(level)
+	if city or own is Islamabad:
+		_traffic(level > 0)
+
 func _traffic(on: bool) -> void: # on the valley road and in the city, or from Islamabad to the north; only in drives started from the menu
 	for old: Node in [get_node_or_null("ValleyTraffic"), get_node_or_null("WayTraffic"), city.get_node_or_null("Traffic") if city else null]:
 		if old:
@@ -1109,9 +1118,8 @@ func _build_pause_ui() -> void:
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	var carsb: Button = add.call(1, "TRAFFIC", func():
-		Gfx.set_traffic(not Gfx.traffic())
-		_traffic(Gfx.traffic()))
-	carsb.pressed.connect(func(): carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF"))
+		set_traffic((Gfx.traffic() + 1) % Gfx.TRAFFIC.size()))
+	carsb.pressed.connect(func(): carsb.text = "TRAFFIC: " + Gfx.traffic_name())
 	skyb.pressed.connect(func(): skyb.text = "WEATHER: " + weather.mode)
 	_pause_ui.visibility_changed.connect(func():
 		skyb.text = "WEATHER: " + weather.mode
@@ -1120,7 +1128,7 @@ func _build_pause_ui() -> void:
 		gfxb.text = "GRAPHICS: " + ("HIGH" if Gfx.high() else "LOW") # may have changed by itself
 		t.text = "PAUSED" if race == null else "THE DRIVE GOES ON" if roam else "THE RACE GOES ON"
 		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
-		carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF")
+		carsb.text = "TRAFFIC: " + Gfx.traffic_name()
 		carsb.visible = (city != null or own is Islamabad) and menu != null and race == null
 		for b in [restart, mapb, gfxb, skyb]: # they start over or reload the scene; the sky is the host's
 			b.visible = race == null

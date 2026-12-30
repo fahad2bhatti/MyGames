@@ -252,7 +252,7 @@ func _begin(nm: String) -> Build:
 	w.other.roam = true # only free drive builds neighbours: no checkpoint gate on their road
 	w.other.sfx = _main.Sound.new() # some regions make their own sounds with it
 	w.other.add_child(w.other.sfx)
-	w.thread.start(w.run.bind(nm == "open" and _main.menu != null and _main.race == null and Gfx.traffic()), Thread.PRIORITY_LOW)
+	w.thread.start(w.run.bind(nm == "open" and _main.menu != null and _main.race == null and Gfx.traffic() > 0), Thread.PRIORITY_LOW)
 	return w
 
 func ahead() -> void: # net_menu.gd, every frame on the page of a FREE ROAM room: the way north is the first one a drive needs

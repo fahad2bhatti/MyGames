@@ -37,7 +37,9 @@ func _run() -> void:
 	main.story = null
 	paused = false
 	car = main.car
+	main.Gfx.set_traffic(3) # this test was written for full roads
 	traffic = main.city.traffic()
+	main.Gfx.set_traffic(2)
 	traffic._rng.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 7
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty() or "flow" in parts:
