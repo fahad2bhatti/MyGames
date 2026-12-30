@@ -129,9 +129,9 @@ func _physics_process(_delta: float) -> void:
 		var far: ShaderMaterial = built[nm]._ring_mat
 		if far and not here and _shown[nm]: # weather.gd tends only the mountains of the region the car is in
 			var look: Dictionary = _main.weather._look
-			far.set_shader_parameter("dim", look.get("dim", 1.0))
+			far.set_shader_parameter("dim", _main.weather.dim())
 			far.set_shader_parameter("mist", look.get("mist", 0.0))
-			far.set_shader_parameter("haze", look.get("haze", _main._env.fog_light_color)) # a clear desert sets its own below
+			far.set_shader_parameter("haze", _main._env.fog_light_color) # a clear desert sets its own below
 	if _main.desert == null and _shown.get("desert", 0):
 		built.desert.desert.light(_delta)
 

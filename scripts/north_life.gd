@@ -617,7 +617,7 @@ func _process(delta: float) -> void:
 	_bird_t -= delta
 	if _bird_t < 0.0:
 		_bird_t = _rng.randf_range(2.5, 8.0)
-		if p.z > main._trk[Data.FEET[1]].y and not main.weather._rain.visible and main.weather.mode != "NIGHT":
+		if p.z > main._trk[Data.FEET[1]].y and not main.weather._rain.visible and not main.weather.dark():
 			_bird.pitch_scale = _rng.randf_range(0.75, 1.15)
 			_bird.volume_db = _rng.randf_range(-26.0, -17.0)
 			_bird.play()

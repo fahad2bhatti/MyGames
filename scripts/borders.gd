@@ -61,7 +61,7 @@ func build() -> void:
 		for p in l:
 			flat.append(Vector2(p.x, p.z))
 		map_lines.append(flat)
-	var asphalt := Gfx._surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
+	var asphalt := Gfx.asphalt()
 	_tunnel(asphalt)
 	_sand(asphalt)
 	for k in 2:
@@ -218,7 +218,7 @@ func light(p: Vector3) -> void: # every frame, by regions.gd
 	_lamp.visible = deep >= 0.0
 	if _lamp.visible:
 		_lamp.global_position = p + Vector3.UP * 5.0
-		_lamp.light_energy = 1.7 - 0.6 * cos(deep / Tunnel.LAMPS * TAU)
+		_lamp.light_energy = 1.2 - 0.8 * cos(deep / Tunnel.LAMPS * TAU)
 
 func _sand(asphalt: Material) -> void:
 	var b := _lines[1].size() - 1

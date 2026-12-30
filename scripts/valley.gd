@@ -80,7 +80,7 @@ func wild(q: Vector2) -> float: # ...without the road over FALCON PASS, if q is 
 func _road(world: Node, fields: Image) -> void:
 	for nm: String in ["Terrain", "Posts", "Trees", "Rocks", "Shore", "Lamps", "EdgeL", "EdgeR", "Center"]:
 		world.find_child(nm, true, false).free()
-	asphalt = Gfx._surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
+	asphalt = Gfx.asphalt()
 	gravel = Gfx._surface_mat(Color(0.20, 0.17, 0.14), 0.35, 0.35, 0.18, 0.45, 0.85, 1.0, 0.45, false)
 	var lined: ShaderMaterial = asphalt.duplicate()
 	lined.shader = Gfx._shader("valley road", Gfx.SURFACE_SHADER.replace("	ALBEDO = col;", Gfx.ROAD_LINES + "	ALBEDO = col;"))

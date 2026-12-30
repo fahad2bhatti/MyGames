@@ -103,13 +103,13 @@ func turn(on: bool) -> void:
 		_paint()
 		_dots()
 	if _afar:
-		_afar.visible = on and _main.weather.mode == "NIGHT"
+		_afar.visible = on and _main.weather.dark()
 	for v: MeshInstance3D in _main.car.find_children("*", "MeshInstance3D", true, false):
 		v.layers |= CAR
 		for s in v.mesh.get_surface_count() if v.mesh else 0:
 			var m := v.get_active_material(s) as BaseMaterial3D
 			if m and (m in _shiny or (m.metallic > 0.5 and m.metallic < 0.95)):
-				m.metallic = minf(_shiny.get_or_add(m, m.metallic), 0.35 if _main.weather.mode == "NIGHT" else 1.0)
+				m.metallic = minf(_shiny.get_or_add(m, m.metallic), 0.35 if _main.weather.dark() else 1.0)
 	for m in _users:
 		m.set_shader_parameter("lamps", _seen)
 		m.set_shader_parameter("lamps_on", 1.0 if on else 0.0)

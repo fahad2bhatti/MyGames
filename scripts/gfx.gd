@@ -5,8 +5,8 @@ extends RefCounted
 #  - a ring of distant mountains behind the map, hazed into the sky
 #  - lake fix: the water sheet floated above a hollow on its north side (dark strip); the bank is raised under it
 #  - a light colour grade
-# Every texture is generated at start-up, so nothing has to be downloaded. Optional CC0 photo textures are used
-# instead when present: res://assets/textures/grass.jpg, rock.jpg, asphalt.jpg (see the upgrade notes).
+# Every texture is generated at start-up, but for the asphalt: a CC0 photo (assets/textures/SOURCES.md), on HIGH only. Optional CC0
+# photo textures are used instead when present: res://assets/textures/grass.jpg, rock.jpg (see the upgrade notes).
 # GFX LOW (pause menu, or by itself on a slow phone) keeps the plain materials and no sun shadow, at 30 FPS.
 # RESOLUTION is a choice of its own: 480p, 720p, 1080p or AUTO.
 
@@ -305,7 +305,7 @@ const SURFACE_SHADER := """
 shader_type spatial;
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform sampler2D bump : filter_linear_mipmap, repeat_enable;
-uniform sampler2D photo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D photo : filter_linear_mipmap_anisotropic, repeat_enable; // of asphalt: r, g slope, b roughness, a brightness
 uniform float use_photo = 0.0;
 uniform float photo_scale = 0.25;
 uniform vec3 base : source_color = vec3(0.07);
@@ -319,6 +319,10 @@ uniform float bump_amt = 0.2;
 uniform float tri = 0.0;
 uniform float tint = 0.0; // 1: base times the vertex colour
 uniform float wet = 0.0; // rain: darker, with pools that mirror the sky
+uniform float drops = 1.0; // 0: the car is in a tunnel, no drops land around it
+uniform mat4 car_from; // into the box around the player's car, whose picture and shade lie on the soaked road
+uniform vec3 car_half = vec3(0.0); // half its size; 0: none (LOW has a flat shadow)
+uniform vec3 car_paint = vec3(0.1); // as lit as it is now
 varying vec3 wp;
 varying vec3 wn;
 
@@ -345,7 +349,10 @@ void fragment() {
 	vec3 col = base * mix(vec3(1.0), COLOR.rgb, tint) * mix(1.0 - vary, 1.0 + vary, d.r) * mix(1.0 - patch_amt, 1.0 + patch_amt, big.g);
 	col += vec3(0.16, 0.155, 0.15) * step(1.0 - speck * 0.3, d.g) * near;
 	if (use_photo > 0.5) {
-		col = mix(col, texture(photo, wp.xz * photo_scale).rgb * mix(0.85, 1.15, big.r), near * 0.9);
+		vec4 real = texture(photo, wp.xz * photo_scale);
+		col *= real.a * 2.0;
+		bb = real.rg;
+		d.b = real.b;
 	}
 	ALBEDO = col;
 	ROUGHNESS = mix(rough_lo, rough_hi, d.b);
@@ -363,7 +370,26 @@ void fragment() {
 			vec2 off = fract(wp.xz * 3.0) - 0.3 - 0.4 * rnd;
 			float age = fract(TIME * 1.6 + rnd.x);
 			float dist = length(off);
-			b += off / max(dist, 0.001) * smoothstep(0.07, 0.0, abs(dist - age * 0.3)) * (1.0 - age) * 0.35 * close * wet;
+			b += off / max(dist, 0.001) * smoothstep(0.07, 0.0, abs(dist - age * 0.3)) * (1.0 - age) * 0.35 * close * wet * drops;
+		}
+		vec3 q = (car_from * vec4(wp, 1.0)).xyz;
+		if (car_half.x > 0.0 && dot(q, q) < 200.0) { // the Mobile renderer has no screen reflections: follow the mirrored ray to the car
+			vec3 look = normalize(wp - CAMERA_POSITION_WORLD);
+			vec3 up = normalize(n + vec3(b.x, 0.0, b.y) * 0.5);
+			vec3 r = mat3(car_from) * reflect(look, up);
+			vec3 size = car_half * vec3(1.12, 1.35, 1.08); // an egg about the size of the car: no hard edges, as on rough asphalt
+			vec3 p = (q + vec3(0.0, car_half.y * 0.5, 0.0)) / size;
+			r /= size;
+			float mid = -dot(p, r) / dot(r, r);
+			float off = dot(p, p) - mid * mid * dot(r, r);
+			float seen = max(smoothstep(1.0, 0.4, off) * step(0.0, mid), smoothstep(1.0, 0.6, dot(p, p)));
+			vec3 hit = p + r * max(mid - sqrt(max(1.0 - off, 0.0) / dot(r, r)), 0.0);
+			vec3 c = mix(car_paint * 0.1, car_paint, smoothstep(-0.2, 0.1, hit.y) * (1.0 - 0.85 * smoothstep(0.45, 0.65, hit.y))); // sill, body, glass
+			c += vec3(2.2, 0.04, 0.02) * smoothstep(-0.4, -0.65, hit.z) * smoothstep(0.3, 0.05, abs(hit.y - 0.3)) * smoothstep(0.15, 0.5, abs(hit.x)); // tail lights
+			EMISSION = c * seen * (0.1 + 1.1 * pow(1.0 - max(dot(-look, up), 0.0), 5.0)) * mix(0.55, 1.0, pool);
+			float under = (1.0 - smoothstep(0.0, 0.7, length(max(abs(q.xz) - car_half.xz + 0.35, 0.0)))) * (1.0 - smoothstep(0.3, 2.0, -q.y - car_half.y));
+			ALBEDO *= 1.0 - 0.85 * under;
+			SPECULAR *= (1.0 - seen) * (1.0 - under); // the car hides the sky: a dark decal alone does not show on a road that shines
 		}
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n + vec3(b.x, b.y * tri, b.y)), 0.0)).xyz);
@@ -432,7 +458,7 @@ void fragment() {
 """
 
 # ---------------- Apply ----------------
-static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, speck: float, rlo: float, rhi: float, bump: float, tri: bool, photo: Texture2D = null, photo_scale := 0.25) -> ShaderMaterial:
+static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, speck: float, rlo: float, rhi: float, bump: float, tri: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader("surface", SURFACE_SHADER)
 	m.set_shader_parameter("detail", _detail)
@@ -446,10 +472,15 @@ static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, 
 	m.set_shader_parameter("rough_hi", rhi)
 	m.set_shader_parameter("bump_amt", bump)
 	m.set_shader_parameter("tri", 1.0 if tri else 0.0)
-	if photo:
-		m.set_shader_parameter("photo", photo)
-		m.set_shader_parameter("use_photo", 1.0)
-		m.set_shader_parameter("photo_scale", photo_scale)
+	return m
+
+static func asphalt() -> ShaderMaterial: # of every road but the desert's
+	if not high():
+		return _surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
+	var m := _surface_mat(Color(0.25, 0.25, 0.255), 0.22, 0.12, 0.10, 0.0, 0.72, 0.95, 0.3, false)
+	m.set_shader_parameter("photo", load(TEX_DIR + "asphalt.png"))
+	m.set_shader_parameter("use_photo", 1.0)
+	m.set_shader_parameter("photo_scale", 1.0 / 2.1) # a tile is 2.1 m
 	return m
 
 # The roadside gravel's material as earth, coloured by the vertices.
@@ -486,7 +517,6 @@ static func style(root: Node) -> void:
 	if not high():
 		return
 	_textures()
-	var asphalt := _photo("asphalt.jpg")
 	var mats := {}
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
@@ -495,17 +525,17 @@ static func style(root: Node) -> void:
 				continue
 			var key := src.resource_name
 			if not mats.has(key):
-				mats[key] = _material_for(key, src, asphalt)
+				mats[key] = _material_for(key, src)
 			if mats[key]:
 				mi.set_surface_override_material(s, mats[key])
 
-static func _material_for(key: String, src: BaseMaterial3D, asphalt: Texture2D) -> Material:
+static func _material_for(key: String, src: BaseMaterial3D) -> Material:
 	var c := src.albedo_color
 	match key:
 		"Grass":
 			return _terrain_mat()
 		"Asphalt":
-			return _surface_mat(c, 0.22, 0.28, 0.14, 0.55, 0.62, 0.92, 0.18, false, asphalt, 0.2)
+			return asphalt()
 		"Gravel":
 			return _surface_mat(c * Color(0.74, 0.72, 0.70), 0.35, 0.35, 0.18, 0.45, 0.85, 1.0, 0.45, false)
 		"Rock", "ShoreRock":
@@ -583,12 +613,19 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 	parent.add_child(mi)
 	return m
 
-# Gentle grade: a little more contrast and colour than the flat default; affordable on Mobile.
+# Gentle grade: a little more contrast and colour than the flat default, on HIGH also a film's: cool shadows, warm lights.
 static func grade(env: Environment) -> void:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.07
 	env.adjustment_saturation = 1.08
 	env.adjustment_brightness = 0.98
+	if high():
+		var film := Gradient.new() # what each of red, green and blue becomes
+		film.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+		film.colors = PackedColorArray([Color(0.0, 0.004, 0.016), Color(0.225, 0.245, 0.265), Color(0.5, 0.5, 0.495), Color(0.78, 0.76, 0.73), Color(1.0, 0.99, 0.955)])
+		var strip := GradientTexture1D.new()
+		strip.gradient = film
+		env.adjustment_color_correction = strip
 	env.fog_light_color = Color(0.67, 0.74, 0.81) # gentle blue-grey haze for atmospheric depth
 	env.fog_density = 0.00085
 	env.ambient_light_energy = 1.22 # slight boost so shaded leaf undersides read softly

@@ -12,6 +12,7 @@ mkdir -p "$UD"
 fails=0
 run() { # label, then godot arguments
 	local label="$1" out; shift
+	rm -f "$UD/weather.cfg" # each test starts in clear weather at 10 in the morning, not where the last one stopped the clock
 	out="$(timeout 300 "$GODOT" --headless --fixed-fps 60 --path . "$@" 2>&1)"
 	if grep -q '^PASS' <<<"$out" && ! grep -qE 'SCRIPT ERROR|^FAIL' <<<"$out"; then
 		echo "PASS  $label"

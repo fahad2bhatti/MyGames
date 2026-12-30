@@ -42,6 +42,7 @@ const Settings := preload("res://scripts/settings.gd")
 
 var car: VehicleBody3D
 var rain := 0.0             # set by weather.gd
+var tunnel := false         # set by weather.gd: the walls throw every sound back
 var cabin := 0.0            # set by main.gd: 0 heard from outside, 1 from a closed car
 var outdoors := false       # valley: breeze and birds
 var spec: Dictionary
@@ -63,6 +64,7 @@ var _prev_v := Vector3.ZERO
 var _prev_p := Vector3.ZERO
 var _bird := 3.0
 var _muffled := 0.0
+var _echo := 0.0
 var _cool := {}             # name -> s until the same one-shot may play again
 
 func setup(c: VehicleBody3D, open_world: bool) -> void:
@@ -77,7 +79,15 @@ func setup(c: VehicleBody3D, open_world: bool) -> void:
 	for b: StringName in MUFFLED:
 		if AudioServer.get_bus_effect_count(AudioServer.get_bus_index(b)) == 0:
 			AudioServer.add_bus_effect(AudioServer.get_bus_index(b), AudioEffectLowPassFilter.new())
+			var hall := AudioEffectReverb.new()
+			hall.room_size = 0.85
+			hall.damping = 0.35 # bare concrete
+			hall.predelay_msec = 70.0
+			hall.predelay_feedback = 0.45 # the slap from wall to wall
+			hall.hipass = 0.15
+			AudioServer.add_bus_effect(AudioServer.get_bus_index(b), hall)
 	_muffle(0.0)
+	_resound(0.0)
 	if spec.has("bands"):
 		for k in spec.bands.size():
 			for way in ["on", "off"]:
@@ -148,12 +158,21 @@ func _muffle(how: float) -> void:
 		(AudioServer.get_bus_effect(i, 0) as AudioEffectLowPassFilter).cutoff_hz = 20000.0 * pow(MUFFLED[b][0] / 20000.0, how)
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(&"WORLD"), MUFFLED[&"WORLD"][1] * how)
 
+func _resound(how: float) -> void:
+	_echo = how
+	for b: StringName in MUFFLED:
+		var i := AudioServer.get_bus_index(b)
+		AudioServer.set_bus_effect_enabled(i, 1, how > 0.0)
+		(AudioServer.get_bus_effect(i, 1) as AudioEffectReverb).wet = 0.45 * how
+
 # rpm 0..1 is main's needle (idle 0.26, 0 = engine off); squeal 0..1 how hard the tyres slide; dirt = a driven wheel is off the asphalt.
 func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> void:
 	for k in _cool:
 		_cool[k] -= delta
 	if _muffled != cabin:
 		_muffle(move_toward(_muffled, cabin, delta * 5.0))
+	if _echo != float(tunnel):
+		_resound(move_toward(_echo, float(tunnel), delta * 2.0))
 	var v := car.linear_velocity
 	var spd := v.length()
 	var kmh := spd * 3.6

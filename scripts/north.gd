@@ -169,7 +169,7 @@ func _road() -> void:
 	soak *= 1.0 - snow;
 	ALBEDO = col;""") + wetness.replace("wet", "soak"))
 	_zone(asphalt)
-	var like := Gfx._surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
+	var like := Gfx.asphalt()
 	for u: Dictionary in like.shader.get_shader_uniform_list():
 		asphalt.set_shader_parameter(u.name, like.get_shader_parameter(u.name))
 	var gravel: ShaderMaterial = asphalt.duplicate() # the same shader: snow and spray do not stop at the edge

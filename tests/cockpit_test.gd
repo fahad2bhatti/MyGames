@@ -264,7 +264,7 @@ func _outside(pit: Node3D) -> void: # what is left of the noise, the rain and th
 	var glass: Node3D = pit.find_child("Glass_Front", true, false)
 	_check(not glass.visible and not pit._night_light.visible, "a clear day: no drops, no lamp")
 	var parked: Basis = pit._wipers[0].basis
-	main._day = PI # the clear sky's sunset: its orange must not get into the drops
+	main.hour = 17.4 # the clear sky's sunset: its orange must not get into the drops
 	main.weather.apply("RAIN")
 	var swing := 0.0
 	for i in 20:

@@ -725,7 +725,7 @@ func _process(_delta: float) -> void:
 	_lamp.visible = in_tunnel(p)
 	if _lamp.visible:
 		_lamp.global_position = p + Vector3.UP * 5.0
-		_lamp.light_energy = 1.7 - 0.6 * cos((links[0].bore.x - p.z) / 20.0 * TAU)
+		_lamp.light_energy = 1.2 - 0.8 * cos((links[0].bore.x - p.z) / 20.0 * TAU)
 
 # Guardrail lines for main._build_guardrails: [points from the ring to the city, side]
 func rails() -> Array:
