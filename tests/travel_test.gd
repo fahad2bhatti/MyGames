@@ -139,7 +139,7 @@ func _lane(points: Array, off: float) -> PackedVector3Array: # off m to the righ
 func _held(what: String, from: Vector3, way: Vector2, z: float, says: String) -> void: # at a toll bar that is still down
 	main._set_car(from, way, 30.0)
 	car.throttle_override = 1.0
-	for i in 240:
+	for i in 300:
 		await physics_frame
 	car.throttle_override = 0.0
 	var left := (car.global_position.z - z) * signf(from.z - z)
