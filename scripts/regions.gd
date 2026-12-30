@@ -213,12 +213,13 @@ func _process(_delta: float) -> void:
 		_move()
 	elif _main.roam and _left.is_empty() and _waste.is_empty():
 		var p: Vector3 = _main.car.global_position
+		var past := TUNNEL if chained(want) and not built.has(want) else PAST # out of sight is enough when a place far away is due
 		for nm: String in built.keys(): # before the next one is built: never three of them in the memory
-			if nm != _main.map_name and chained(nm) and _far(nm, p) > PAST:
+			if nm != _main.map_name and nm != want and chained(nm) and _far(nm, p) > past:
 				_drop(nm)
 				return
 		for nm: String in [want] + beside(_main.map_name):
-			if nm != "" and not built.has(nm) and (not chained(nm) or _far(nm, p) < SOON):
+			if nm != "" and not built.has(nm) and (nm == want or not chained(nm) or _far(nm, p) < SOON):
 				_work = _begin(nm)
 				return
 	if _waste:
@@ -251,7 +252,7 @@ func _begin(nm: String) -> Build:
 	w.other.roam = true # only free drive builds neighbours: no checkpoint gate on their road
 	w.other.sfx = _main.Sound.new() # some regions make their own sounds with it
 	w.other.add_child(w.other.sfx)
-	w.thread.start(w.run.bind(nm == "open" and _main.menu != null and Gfx.traffic()), Thread.PRIORITY_LOW)
+	w.thread.start(w.run.bind(nm == "open" and _main.menu != null and _main.race == null and Gfx.traffic()), Thread.PRIORITY_LOW)
 	return w
 
 func ahead() -> void: # net_menu.gd, every frame on the page of a FREE ROAM room: the way north is the first one a drive needs

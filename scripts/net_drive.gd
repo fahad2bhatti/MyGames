@@ -17,8 +17,8 @@ var _crash_at := 0.0
 
 func _begin(m: Node) -> void:
 	_main = m
-	_main.hour = fmod(Time.get_unix_time_from_system() / 60.0, 24.0) # the same light on every phone (DAY: a minute is an hour)
 	_room = Room.current
+	_main.hour = hour()
 	_room.state.connect(func(s: int, data: PackedByteArray):
 		if ghosts.has(s) and ghosts[s].push(data, Time.get_ticks_msec(), _room.me):
 			ghosts[s].visible = true)
@@ -33,7 +33,15 @@ func _add(s: int) -> Node3D:
 	ghosts[s] = g
 	return g
 
+func hour() -> float: # the same on every phone, whatever its own clock says: a drive begins at 8 in the morning
+	if _room.sky == Room.Tracks.CLOCK:
+		return fmod(8.0 + (Time.get_ticks_msec() - _room.go_at) / 60000.0 * 24.0 / _main.DAY, 24.0)
+	return 0.5 if _room.sky == "NIGHT" else 10.0
+
 func _passed() -> int: # gates
+	return 0
+
+func _region() -> int:
 	return 0
 
 func _physics_process(delta: float) -> void:
@@ -49,7 +57,7 @@ func _physics_process(delta: float) -> void:
 		var hit := ghosts.keys().filter(func(s): return _now - ghosts[s].given_at < 1000.0)
 		if not hit.is_empty():
 			to = hit[_ticks / 3 % hit.size()]
-		_room.send_state(Ghost.pack(int(_t), _main.car, _passed(), to, ghosts[to].given if to else Vector3.ZERO))
+		_room.send_state(Ghost.pack(int(_t), _main.car, _passed(), to, ghosts[to].given if to else Vector3.ZERO, _region()))
 
 func _bump(state: PhysicsDirectBodyState3D) -> Array: # from car.gd
 	var dv := Vector3.ZERO

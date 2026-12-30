@@ -265,11 +265,34 @@ func _run() -> void:
 			cut += 1
 	_check(menu.page == "room" and cut == 0 and menu.net_menu._grid.get_child_count() == 8, "a full room fits the screen")
 	var maps := [menu.net_menu._map.text]
-	for i in 11:
+	for i in 10:
 		menu.net_menu._map_btns[1].pressed.emit()
 		await _frames(2)
 		maps.append(menu.net_menu._map.text)
-	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: FALCON PEAK", "MAP: HIGHWAY", "MAP: CIRCUIT", "MAP: FALCON PASS", "MAP: CHEENAR PASS", "MAP: SHEESHA PASS", "MAP: BARFANI TOP", "MAP: DESERT", "MAP: FREE ROAM", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
+	_check(maps == ["MAP: VALLEY", "MAP: CITY", "MAP: FALCON PEAK", "MAP: HIGHWAY", "MAP: CIRCUIT", "MAP: FALCON PASS", "MAP: CHEENAR PASS", "MAP: SHEESHA PASS", "MAP: BARFANI TOP", "MAP: DESERT", "MAP: VALLEY"], "the host picks the map %s" % str(maps))
+	var sky := func(times: int) -> Array:
+		var read := [menu.net_menu._sky.text]
+		for i in times:
+			menu.net_menu._sky_btns[1].pressed.emit()
+			await _frames(2)
+			read.append(menu.net_menu._sky.text)
+		return read
+	var skies: Array = await sky.call(4)
+	_check(skies == ["SKY: DAY", "SKY: NIGHT", "SKY: RAIN", "SKY: FOG", "SKY: DAY"], "...and the sky of a race, without a clock: %s" % str(skies))
+	menu.net_menu._kinds[true].pressed.emit()
+	await _frames(2)
+	_check(not menu.net_menu._laps.visible and room.roaming(), "FREE ROAM has no laps")
+	maps = [menu.net_menu._map.text]
+	for i in 12:
+		menu.net_menu._map_btns[1].pressed.emit()
+		await _frames(2)
+		maps.append(menu.net_menu._map.text)
+	_check(maps[0] == "MAP: LARKHAVEN" and maps[3] == "MAP: ISLAMABAD" and maps[10] == "MAP: HUNZA" and maps[12] == maps[0], "it can begin in twelve places %s" % str(maps))
+	skies = await sky.call(5)
+	_check(skies == ["SKY: 24 HOURS", "SKY: DAY", "SKY: NIGHT", "SKY: RAIN", "SKY: FOG", "SKY: 24 HOURS"], "...under a day that goes round, or another sky: %s" % str(skies))
+	menu.net_menu._kinds[false].pressed.emit()
+	await _frames(2)
+	_check(room.track == 0 and room.sky == "DAY", "back to a race: the clock is gone")
 	var laps := [menu.net_menu._laps.text]
 	for i in 4:
 		menu.net_menu._laps.pressed.emit()
@@ -285,7 +308,7 @@ func _run() -> void:
 	menu.net_menu.show_page("room") # as when a guest comes in
 	menu.net_menu._map_btns[0].pressed.emit()
 	await _frames(2)
-	_check(room.track == 0 and not menu.net_menu._map_btns[0].visible and menu.net_menu._laps.visible and menu.net_menu._laps.disabled, "a guest only sees it")
+	_check(room.track == 0 and not menu.net_menu._map_btns[0].visible and not menu.net_menu._sky_btns[0].visible and not menu.net_menu._kinds[true].visible and menu.net_menu._laps.visible and menu.net_menu._laps.disabled, "a guest only sees it")
 	room.hosting = true
 	menu._back()
 	_check(menu.page == "mp" and menu.Room.current == null, "back in the room leaves it")

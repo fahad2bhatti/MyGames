@@ -50,6 +50,9 @@ func _run() -> void:
 		menu.open("room")
 		await _frames(3)
 		bad.room = _out(menu.net_menu.pages.room)
+		room.set_track(menu.Room.Tracks.ROAM + 11) # the longest name of a place
+		await _frames(3)
+		bad["room, free roam"] = _out(menu.net_menu.pages.room)
 		for p in bad.keys():
 			if bad[p].is_empty():
 				bad.erase(p)

@@ -1122,7 +1122,7 @@ func _build_pause_ui() -> void:
 		t.add_theme_font_size_override("font_size", roundi((38 if race == null else 24) * k))
 		carsb.text = "TRAFFIC: " + ("ON" if Gfx.traffic() else "OFF")
 		carsb.visible = (city != null or own is Islamabad) and menu != null and race == null
-		for b in [restart, mapb, gfxb]: # they start over or reload the scene
+		for b in [restart, mapb, gfxb, skyb]: # they start over or reload the scene; the sky is the host's
 			b.visible = race == null
 		gotob.visible = race != null and roam
 		_hud.visible = not _pause_ui.visible and not (story and story._card)
@@ -1162,6 +1162,7 @@ func end_race() -> void:
 		race.queue_free()
 		race = null
 		car.frozen = false
+		hour = Weather.kept_hour() # our own clock again
 
 func _race_update(delta: float) -> void:
 	lap_label.visible = own == null or race != null
@@ -1373,7 +1374,7 @@ func _exit_tree() -> void:
 func _save_km() -> void:
 	if car:
 		Car.Tuning.set_km(_km_of, km)
-	if weather and race == null: # with other players everybody's clock follows the real one
+	if weather and race == null: # with other players the clock is that of the room
 		weather.keep_hour()
 
 # The light of the hour: sunrise at 6, sunset at 18, then the moon. weather.gd changes it for rain, fog and the rest.
@@ -1394,7 +1395,7 @@ func _process(delta: float) -> void:
 	_watch_fps(delta)
 	km += car.linear_velocity.length() * delta / 1000.0
 	if _sun:
-		hour = fmod(hour + delta / 60.0 * 24.0 / DAY, 24.0)
+		hour = race.hour() if race else fmod(hour + delta / 60.0 * 24.0 / DAY, 24.0)
 		daylight()
 		if _ring_mat:
 			_ring_mat.set_shader_parameter("haze", _env.fog_light_color)

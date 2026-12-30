@@ -37,6 +37,7 @@ func _run() -> void:
 	_say(11, 1)
 	_check(room.players[2].ready and not room.players[3].ready and room.can_start(), "one is READY, the other is not: the host can start")
 	room.start()
+	_check(room.sky == Tracks.CLOCK and absi(room.go_at - Time.get_ticks_msec()) < 1000, "its day begins with the START")
 	_check(room.phase == "race" and room.round_n == 1 and room.players[1].racing and not room.players[2].racing and not room.players[3].racing, "it starts at once, without a wait for loading")
 	_say(11, 1, 0, 6)
 	_say(12, 0, 0, 9)
@@ -90,7 +91,23 @@ func _run() -> void:
 	room.set_ready(true)
 	_check(room._ready_for == 1, "JOIN means the drive that is on")
 
+	for i in Tracks.NAMES.size():
+		_check(Tracks.step(Tracks.step(i, 1), -1) == i and Tracks.roams(Tracks.step(i, 1)) == Tracks.roams(i), "%s: the arrows stay among %s" % [Tracks.NAMES[i], "the places" if Tracks.roams(i) else "the races"])
+	_check(Tracks.NAMES.size() == Tracks.MAPS.size() and Tracks.MAPS.slice(Tracks.ROAM + 3) == load("res://scripts/net_roam.gd").CHAIN and Tracks.MAPS.slice(Tracks.ROAM + 4) == load("res://scripts/pak.gd").ORDER, "every place has its map")
+	room.hosting = false # what the host says about the sky
+	for say: Array in [["RAIN", 0, "RAIN"], [Tracks.CLOCK, 0, "RAIN"], [Tracks.CLOCK, Tracks.ROAM + 10, Tracks.CLOCK], [7, 0, Tracks.CLOCK], ["PINK", 0, Tracks.CLOCK]]:
+		list = [[1, "HOST", 9, 0, 0, 0, Room.NO_PIN], [2, "ME", 0, 0, 0, 0, Room.NO_PIN]]
+		room._got(1, var_to_bytes(["room", room._heard.get(1, 0) + 1, 1, 2, "ABCDE", "lobby", 1, say[1], 0, list, [], 1, say[0]]))
+		_check(room.sky == say[2], "the host says %s on %s: %s" % [say[0], Tracks.NAMES[say[1]], room.sky])
+	list[1][3] = 2
+	room._got(1, var_to_bytes(["room", 99, 1, 2, "ABCDE", "race", 2, Tracks.ROAM, -7200000, list, [], 1, Tracks.CLOCK]))
+	_check(absi(room.go_at - Time.get_ticks_msec() + 7200000) < 1000, "who comes in after two hours gets the same clock")
+
 	_host(0) # a race on VALLEY
+	room.set_sky(Tracks.CLOCK)
+	_check(room.sky == "DAY", "race: no clock")
+	room.set_sky("FOG")
+	_check(room.sky == "FOG", "race: the host chooses the sky")
 	_check(not room.can_start(), "race: not alone")
 	_call(11, 111)
 	_check(not room.can_start(), "race: not before all are READY")

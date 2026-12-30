@@ -14,6 +14,7 @@ const PART := 2.5         # m/s at which two cars that overlap move apart
 const STEER_MAX := 0.45
 
 var gate := 0             # gates passed
+var region := 0          # where that phone says it is
 var delay := DELAY
 var live := false         # near us: drawn where it is now, not DELAY ago, so that what is seen is what is hit
 var _buf: Array = []      # [t, position, rotation, velocity, steer, flags, yaw rate], oldest first
@@ -62,7 +63,7 @@ func label(text: String) -> void:
 	_tag.outline_size = 16
 	add_child(_tag)
 
-static func pack(t: int, car: Node3D, passed: int, to := 0, push_sum := Vector3.ZERO) -> PackedByteArray: # to: slot of the car push_sum is for
+static func pack(t: int, car: Node3D, passed: int, to := 0, push_sum := Vector3.ZERO, region := 0) -> PackedByteArray: # to: slot of the car push_sum is for; region: see net_roam.gd
 	var b := PackedByteArray()
 	b.resize(SIZE)
 	b.encode_u32(0, t)
@@ -75,7 +76,7 @@ static func pack(t: int, car: Node3D, passed: int, to := 0, push_sum := Vector3.
 	for i in 4:
 		b.encode_s16(16 + 2 * i, roundi(q[i] * 32767.0))
 	b.encode_s8(30, roundi(clampf(car.steering / STEER_MAX, -1.0, 1.0) * 127.0))
-	b.encode_u8(31, int(car.is_braking()) | int(car.gear == -1) << 1)
+	b.encode_u8(31, int(car.is_braking()) | int(car.gear == -1) << 1 | region << 2)
 	b.encode_u8(32, passed)
 	b.encode_u8(33, to)
 	for i in 3:
@@ -110,6 +111,7 @@ func push(b: PackedByteArray, now: int, me := 0) -> bool:
 		b.decode_s8(30) / 127.0 * STEER_MAX, b.decode_u8(31), spin])
 	if _buf.size() > 40:
 		_buf.pop_front()
+	region = b.decode_u8(31) >> 2 & 15
 	gate = b.decode_u8(32)
 	var sum := Vector3(b.decode_float(34), b.decode_float(38), b.decode_float(42))
 	if me and b.decode_u8(33) == me and sum.is_finite():

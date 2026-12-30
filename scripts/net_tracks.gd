@@ -3,9 +3,13 @@ extends RefCounted
 # net_race.gd puts the grid, gates and map on it. "+" = to the left of travel.
 
 const Plan := preload("res://scripts/city_plan.gd")
-const NAMES := ["VALLEY", "CITY", "FALCON PEAK", "HIGHWAY", "CIRCUIT", "FALCON PASS", "CHEENAR PASS", "SHEESHA PASS", "BARFANI TOP", "DESERT", "FREE ROAM"] # the order goes over the network: a change needs a new Room.VERSION
-const MAPS := ["open", "open", "open", "north", "circuit", "open", "north", "north", "north", "desert", "open"] # main.map_name of each
-const ROAM := 10         # no race: net_roam.gd
+const NAMES := ["VALLEY", "CITY", "FALCON PEAK", "HIGHWAY", "CIRCUIT", "FALCON PASS", "CHEENAR PASS", "SHEESHA PASS", "BARFANI TOP", "DESERT",
+	"LARKHAVEN", "NORTHERN ROAD", "DESERT", "ISLAMABAD", "MOTORWAY", "MURREE", "NATHIA GALI", "ABBOTTABAD", "NARAN", "BABUSAR TOP", "HUNZA", "PASSU CONES"] # the order goes over the network: a change needs a new Room.VERSION
+const MAPS := ["open", "open", "open", "north", "circuit", "open", "north", "north", "north", "desert",
+	"open", "north", "desert", "islamabad", "motorway", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # main.map_name of each
+const ROAM := 10         # from here on no races but FREE ROAM, and where it begins: net_roam.gd
+const CLOCK := "24 HOURS" # the day goes round; with every other sky the hour stands still
+const SKIES := [CLOCK, "DAY", "NIGHT", "RAIN", "FOG"]
 const LOOPS := [0, 4, 9] # tracks that come back to their start: they have laps
 const STEP := 6.0
 const START := 8         # point of the start line; the rows stand on 6, 4, 2 and 0
@@ -18,6 +22,16 @@ const PASS_CLIMB := 3600.0 # m of asphalt up to the top of FALCON PASS
 
 static func loops(track: int) -> bool:
 	return track in LOOPS
+
+static func roams(track: int) -> bool:
+	return track >= ROAM
+
+static func skies(track: int) -> Array: # what the host can choose from; the first one is there when nobody does
+	return SKIES if roams(track) else SKIES.slice(1)
+
+static func step(track: int, by: int) -> int: # the next one of the same kind
+	var from := ROAM if roams(track) else 0
+	return from + posmod(track - from + by, NAMES.size() - ROAM if roams(track) else ROAM)
 
 static func map_of(track: int) -> String: # main.map_name that the track is on
 	return MAPS[track]

@@ -130,9 +130,12 @@ func _ready() -> void:
 	_lamp.spot_attenuation = 0.75
 	_main.car.add_child(_lamp)
 	_build_halos()
-	apply.call_deferred(_saved()) # after the traffic is on the road
+	(func() -> void: apply(_saved())).call_deferred() # after the traffic is on the road, and when main.gd knows whether others play
 
 func _saved() -> String:
+	if _main.race: # with other players the host has chosen
+		var sky: String = _main.race._room.sky
+		return sky if sky in LOOK else names()[0]
 	var cfg := ConfigFile.new()
 	cfg.load(FILE)
 	var saved: String = cfg.get_value("weather", _key(), names()[0])

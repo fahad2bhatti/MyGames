@@ -1,19 +1,24 @@
 extends "res://scripts/net_drive.gd"
-# FREE ROAM: the players of a room drive the whole world together, driven by main.gd. No route, no clock, no end. Who comes into
+# FREE ROAM: the players of a room drive the whole world together, driven by main.gd: the one round Larkhaven, or the road from
+# Islamabad to the north; the host chooses where it begins. No route, no time limit, no end. Who comes into
 # the room later joins on the road; names, distances and pins are drawn by world_map.gd.
 
 const Regions := preload("res://scripts/regions.gd")
-const APART := 10.0  # m between two cars at the start
+const APART := 14.0  # m between two cars at the start: more than twice the 6 m between the points of the desert's road
 const BEHIND := 14.0 # m behind a friend that GO TO puts the car
+const CHAIN := ["islamabad", "motorway", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # these lie over each other: a car says where it is, 1 = the first
 
 var goal := 0        # slot of the friend whose region is still being built
 var _who := {}       # slot -> what his car was built from
 
 func setup(m: Node) -> void:
 	_begin(m)
-	var at: Array = _main.city.start()
-	var f := Vector3(at[1].x, 0, at[1].y)
-	_main._set_car(at[0] + f * APART * (_room.me - 1), at[1], 0.0) # the street is free ahead: nobody lands on another
+	if _room.me > 1: # the road is free ahead: nobody lands on another
+		var f: Vector3 = _main.car.global_basis.z
+		var d := Vector2(f.x, f.z).normalized()
+		_main._set_car(_main.car.global_position + Vector3(d.x, 0, d.y) * APART * (_room.me - 1) - Vector3.UP * 0.75, d, 0.0)
+		if _main.city == null: # that road may bend and climb
+			_main._respawn(d)
 	_main._cam_ready = false
 	_room.loaded()
 
@@ -32,11 +37,17 @@ func tick() -> void: # from main._race_update
 	if goal:
 		if not here(goal):
 			goal = 0
-		elif _main.regions.built.has(Regions.of(ghosts[goal].global_position)):
+		elif _main.regions.built.has(_where(ghosts[goal])):
 			_hop(ghosts[goal])
 			goal = 0
-	_main.regions.want = Regions.of(ghosts[goal].global_position) if goal else ""
+	_main.regions.want = _where(ghosts[goal]) if goal else ""
 	_main.lap_label.text = "RECONNECTING..." if _room.away() else "LOADING THE ROAD TO %s..." % _room.players[goal].name if goal else ""
+
+func _region() -> int:
+	return CHAIN.find(_main.map_name) + 1
+
+func _where(g: Node3D) -> String:
+	return CHAIN[mini(g.region, CHAIN.size()) - 1] if g.region else Regions.of(g.global_position)
 
 func here(s: int) -> bool: # do we know where that friend is?
 	return ghosts.has(s) and ghosts[s].visible
@@ -50,8 +61,8 @@ func set_pin(q: Vector2) -> void:
 func _hop(g: Node3D) -> void:
 	var f := Vector3(g.global_basis.z.x, 0, g.global_basis.z.z).normalized()
 	var at := g.global_position - f * BEHIND
-	var to := Regions.of(at)
-	_main.regions.cross(to if _main.regions.built.has(to) else Regions.of(g.global_position)) # 14 m can be on the other side of a border
+	var to := _where(g) if g.region else Regions.of(at)
+	_main.regions.cross(to if _main.regions.built.has(to) else _where(g)) # 14 m can be on the other side of a border
 	var best := INF
 	for i: int in _main._trk.size(): # with the height: on a mountain one bend lies over the other
 		var d := at.distance_squared_to(Vector3(_main._trk[i].x, _main._trk_y[i], _main._trk[i].y))

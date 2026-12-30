@@ -78,8 +78,14 @@ func _run() -> void:
 	await _on_road()
 	var main := current_scene
 	_check(main.roam and main.map_name == "open" and not main.city.has_node("Traffic") and not paused, "on the road in the city")
+	var midnight: float = Time.get_unix_time_from_system() - main.hour * 60.0 # s, by the one clock that the three of them share here
 	if role == "host":
-		FileAccess.open("user://../../../../go", FileAccess.WRITE).store_string("x")
+		FileAccess.open("user://../../../../go", FileAccess.WRITE).store_string(str(midnight))
+		_check(main.hour >= 8.0 and main.hour < 9.0, "the day begins at 8 (%.2f)" % main.hour)
+	else:
+		await _wait("the host's clock", func(): return FileAccess.get_file_as_string("user://../../../../go") != "")
+		var off := midnight - float(FileAccess.get_file_as_string("user://../../../../go"))
+		_check(absf(off) < 1.0 and main.weather.mode == "CLEAR", "the same hour as at the host's: %.2f, %.0f s of the game off" % [main.hour, off * 60.0])
 	for nm in ["HOST", "FAR", "LATE"]:
 		if nm != role.to_upper():
 			await _wait("%s's car" % nm, func(): return _friend(nm) != null, 60.0)
