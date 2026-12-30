@@ -491,7 +491,7 @@ func _build_rain() -> void:
 		drops.append(Transform3D(Basis.IDENTITY, Vector3(rng.randf(), rng.randf(), rng.randf()) * RAIN_BOX))
 	_rain = _main._mm(q, drops, false)
 	_rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_rain.custom_aabb = AABB(Vector3.ONE * -5000.0, Vector3.ONE * 10000.0) # the shader moves it to the camera
+	_rain.custom_aabb = AABB(Vector3.ONE * -50000.0, Vector3.ONE * 100000.0) # the shader moves it to the camera, as far out as PASSU and the desert
 	_rain.visible = false
 
 func _damp(dry: Variant, soaked: float, wet: float) -> Variant: # dry is null where a road's material leaves it to its shader
@@ -512,5 +512,5 @@ func _build_snow() -> void:
 		at.append(Transform3D(Basis.IDENTITY, Vector3(rng.randf(), rng.randf(), rng.randf()) * SNOW_BOX))
 	_snow = _main._mm(q, at, false)
 	_snow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_snow.custom_aabb = AABB(Vector3.ONE * -9000.0, Vector3.ONE * 18000.0) # the shader moves it to the camera
+	_snow.custom_aabb = _rain.custom_aabb
 	_snow.visible = false
