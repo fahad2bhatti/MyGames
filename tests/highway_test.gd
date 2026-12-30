@@ -44,7 +44,7 @@ func _drive(main: Node, way: float, level: int) -> void:
 	var d: Vector2 = city.dir_at(l, s) * way
 	var dir := Vector3(d.x, 0, d.y)
 	car.global_transform = Transform3D(Basis.looking_at(-dir), city.point(l, s, side) + Vector3.UP * 0.6)
-	car.linear_velocity = dir * 45.0
+	car.linear_velocity = dir * maxf(45.0, 0.91 * car.spec.top_kmh / 3.6) # the highway is too short to get there from 160 km/h
 	car.angular_velocity = Vector3.ZERO
 	car._prev_h = car.linear_velocity
 	car._prev_p = car.global_position

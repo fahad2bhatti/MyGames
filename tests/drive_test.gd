@@ -93,12 +93,15 @@ func _target_test() -> void:
 	await _frames(90)
 	car.throttle_override = 1.0
 	var t100 := -1.0
-	for f in 40 * 60:
+	var t200 := -1.0
+	for f in 60 * 60:
 		main._off_t = 0.0 # far from the road on purpose
 		main._cp_t = 60.0
 		await physics_frame
 		if t100 < 0.0 and car.linear_velocity.length() * 3.6 >= 100.0:
 			t100 = (f + 1) / 60.0
+		if t200 < 0.0 and car.linear_velocity.length() * 3.6 >= 200.0:
+			t200 = (f + 1) / 60.0
 	var top := car.linear_velocity.length() * 3.6
 	car.throttle_override = 0.0
 	if car.spec.drift > 0.0:
@@ -109,6 +112,8 @@ func _target_test() -> void:
 	car.guard = guard
 	var want: Array = TARGETS[car.spec.name]
 	_check("0-100 on the flat vs target %.1f s" % want[0], absf(t100 / want[0] - 1.0) < 0.1, "%.2f s" % t100)
+	if t200 > 0.0: # with the full pull all the way up it was 2.2 to 2.9 times
+		_check("the pull fades with speed: 0-200 takes over 3.2 times 0-100", t200 > 3.2 * t100, "%.2f s" % t200)
 	_check("top speed vs target %.0f km/h" % want[1], absf(top / want[1] - 1.0) < 0.1, "%.0f km/h" % top)
 
 # From exactly 100 km/h on the flat pad: on the maps' straights the car has slowed down before the test brakes, or runs downhill.
@@ -224,6 +229,7 @@ func _straight_line_tests() -> void:
 	_check("0-200 km/h", t200 < 0.0 or t200 < 12.0, "%.2f s" % t200 if t200 > 0.0 else "straight too short")
 	_check("no sudden speed loss while accelerating", max_drop < 3.0, "worst drop in one tick %.2f km/h" % max_drop)
 	# braking on the road: straight, no spin (_brake_test() measures the distance)
+	await _reset((s + 20) % main._trk.size(), 0.0) # straight from beside the road at speed the car lands metres off its line: stand still first, not at s, or the kick guard refuses the 100 km/h
 	await _reset(s, 100.0 / 3.6)
 	car.brake_override = 1.0
 	var p0 := car.global_position

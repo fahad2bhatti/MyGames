@@ -5,6 +5,8 @@ signal rail_hit(pos: Vector3, power: float) # guardrail impact: world position, 
 const TAIL_ON := 0.8     # running-light emission (kept moderate so ACES keeps it red, not pink)
 const TAIL_BRAKE := 5.5  # brake-light emission
 const TAIL_RED := Color(0.78, 0.0, 0.02) # deep crimson: any blue/green in the emission tonemaps to pink
+const PULL_FULL := 80.0 / 3.6 # m/s: up to here the engine gives its full pull, beyond it less and less
+const DRAG := 0.1         # 1/s: Godot's default linear damping, the only air drag a car has
 const REV_FRAC := 0.3    # reverse gets this share of the forward drive force...
 const REV_MAX := 11.0    # ...and fades out by 11 m/s (~40 km/h)
 const REV_BRAKE := 0.6   # REV while rolling forward brakes with this share of the full brake
@@ -500,7 +502,12 @@ func _physics_process(delta: float) -> void:
 		_grip += _wheel_grip[w] / _hub_y.size()
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
 	var pull: float = spec.force * (0.5 if spec.awd else 1.0)
-	engine_force = t * pull * clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0) if t >= 0.0 else t * pull * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
+	if t >= 0.0:
+		pull *= clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0)
+		# Only what is left over the air drag shrinks with speed, as in a real car: the top speed stays, the way there takes longer.
+		var hold := mass * DRAG * fv / (4.0 if spec.awd else 2.0)
+		pull = minf(pull, lerpf(hold, pull, minf(1.0, PULL_FULL / maxf(fv, 1.0))))
+	engine_force = t * pull if t >= 0.0 else t * pull * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
 	brake = spec.brake if is_braking() else (maxf(25.0, spec.brake * REV_BRAKE) if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
 	if cruise > 0.0 and foot.x == 0.0: # downhill
