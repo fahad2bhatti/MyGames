@@ -1190,11 +1190,11 @@ func end_race() -> void:
 		hour = Weather.kept_hour() # our own clock again
 
 func _race_update(delta: float) -> void:
+	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
 	lap_label.visible = own == null or race != null
 	if own and race == null:
 		return
 	lap_label.add_theme_color_override("font_color", Color(1, 1, 1))
-	_close_label.modulate.a = move_toward(_close_label.modulate.a, 0.0, delta)
 	if race:
 		race.tick()
 		return
