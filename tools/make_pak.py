@@ -668,6 +668,7 @@ def build(job): # (name, how far the tunnels at both ends turn), or a piece of m
             field &= (big > np.quantile(big, 1 - c["field"])) & (np.abs(lie - H) < 40) & (away < 400)
     # ---------------- Houses ----------------
     taken = grown(wet, 2) | (edge < 7.5)
+    taken_wet = grown(wet, 1)
     full = np.zeros(H.shape, bool) # built up, down to the last corner
     for city, *_ in cities:
         q = city.back(X, Z)
@@ -713,6 +714,7 @@ def build(job): # (name, how far the tunnels at both ends turn), or a piece of m
         hx, hz = np.clip((b - a) / 2, 2.4, 16)
         put(*mid, *u, hx, hz, kind0, 2 if hx * hz > 45 and name != "babusar" else 1)
     mapped = len(houses)
+    bazaar = bazaars(c, name, town_of, road, half, hy, m0, m1, H, at_, at, taken_wet, taken, built) if not motor else []
     tan = np.gradient(road, axis=0)
     tan /= np.hypot(*tan.T)[:, None]
     for i in range(m0 + 30, m1 - 30):
@@ -784,8 +786,53 @@ def build(job): # (name, how far the tunnels at both ends turn), or a piece of m
     far[inside] = at_(H, GX[inside], GZ[inside]) - 0.4
     spans = [v for a in range(0, size[1] - 1, TILE) for b in range(0, size[0] - 1, TILE) for q in [H[a:a + TILE + 1, b:b + TILE + 1]] for v in (q.min(), q.max())]
     return dict(spurs=spurs, roads=roads, bars=bars, town=homes, sights=sights, gaps=gaps, noses=[(*beside(road, i, u), hy[i], math.atan2(*(e * (road[i + 1] - road[i - 1])))) for i, u, e in noses],
-        decks=np.flatnonzero(np.diff(np.r_[False, over, False].astype(int))).reshape(-1, 2), toll=point(c["toll"]) if "toll" in c else -1, rests=[(point(m), side) for m, side in c.get("rests", [])], name=pl.name, pl=pl, road=road, hy=hy, half=half, at=at, size=size, H=H, spans=spans, houses=houses, mapped=mapped, trees=trees, deep=deep, lone=x[lone], rocks=rocks, water=water,
+        decks=np.flatnonzero(np.diff(np.r_[False, over, False].astype(int))).reshape(-1, 2), toll=point(c["toll"]) if "toll" in c else -1, rests=[(point(m), side) for m, side in c.get("rests", [])], name=pl.name, pl=pl, road=road, hy=hy, half=half, at=at, size=size, H=H, spans=spans, houses=houses, bazaar=bazaar, mapped=mapped, trees=trees, deep=deep, lone=x[lone], rocks=rocks, water=water,
         far=far, far_at=f0, far_size=fs, pic=pic, snow=c["snow"])
+
+# Shops shoulder to shoulder along the road through the middle of each town: records as those of the houses, the front towards the road.
+def bazaars(c, name, town_of, road, half, hy, m0, m1, H, at_, at, wet, taken, built):
+    rng = np.random.default_rng(77) # its own, so that nothing else moves
+    tan = np.gradient(road, axis=0)
+    tan /= np.hypot(*tan.T)[:, None]
+    cell = lambda x, z: (int(round((z - at[1]) / CELL)), int(round((x - at[0]) / CELL)))
+    out = []
+    for side in (-1, 1):
+        i, last = m0 + 45, None
+        while i < m1 - 45:
+            town = next((t for mid, t in town_of if np.hypot(*(road[i] - mid)) < t[2] * (0.62 if name != "babusar" else 0.4)), None)
+            f = rng.uniform(7.5, 12.5)
+            j = i + int(round(f / 2 / STEP))
+            i += 1
+            if town is None or j >= m1 - 40 or (last is None and rng.random() < 0.3):
+                continue
+            t, hz = tan[j], rng.uniform(4.0, 5.2)
+            l = np.array((t[1], -t[0])) * side
+            mid = road[j] + l * (half[j] + 1.4 + 2.3 + hz)
+            if last is not None and np.hypot(*(mid - last[0])) < (f + last[1]) / 2 * 1.01:
+                continue
+            u = -t * side # with the first side towards the road, see pak.gd
+            v = np.array((-u[1], u[0]))
+            if v @ l < 0:
+                u, v = -u, -v
+            k = [mid + a * u * f / 2 + b * v * hz for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (0, 0))]
+            y = [float(at_(H, *q)) for q in k]
+            ij = [cell(*q) for q in k]
+            others = [road[n] for n in range(m0, m1, 2) if abs(n - j) > 12 and np.hypot(*(road[n] - mid)) < half[n] + 12] # a bend comes back
+            if max(y) - hy[j] > 2.4 or hy[j] - min(y) > 7.0 or others or any(not (3 < a < H.shape[0] - 4 and 3 < b < H.shape[1] - 4) or wet[a, b] or built[a, b] for a, b in ij):
+                last = None
+                continue
+            floors = int(rng.choice((2, 3, 3, 4) if town[4] == 0 else (1, 2, 2, 3) if town[4] == 1 else (1, 1, 2)))
+            foot = max(max(y) + 0.2, hy[j] + 0.1)
+            out.append([*mid, *u, f / 2, hz, min(y) - 0.6, foot, float(floors), float(town[4] + 3)])
+            last = (mid, f)
+            if rng.random() < 0.10: # an alley
+                last = (mid, f + 8.0)
+            i = j
+    for x, z, *_ in out:
+        a, b = cell(x, z)
+        built[a, b] = True
+        taken[a - 2:a + 3, b - 2:b + 3] = True
+    return out
 
 def picture(d): # to look at
     H, at = d["H"], d["at"]
@@ -813,7 +860,7 @@ def picture(d): # to look at
     for _, _, _, t, _ in d["sights"]:
         x, y = P(t[0], t[1])
         g.rectangle((x - 5, y - 5, x + 5, y + 5), outline=(255, 255, 0))
-    for h in d["houses"]:
+    for h in d["houses"] + d["bazaar"]:
         x, y = P(h[0], h[1])
         g.rectangle((x - 1, y - 1, x + 1, y + 1), fill=(220, 60, 40))
     for m in d["pl"].mouths:
@@ -855,14 +902,15 @@ def write(all_, to="pak"):
             road, hy = d["road"] + go, d["hy"] + up
         at, far_at = d["at"] + go, d["far_at"] + go
         flat = lambda p: (np.asarray(p, float).reshape(-1, 2) + go).ravel()
-        h = np.array(d["houses"], float).reshape(-1, 10)
-        h[:, :2] += go
-        h[:, 6:8] += up
+        h, shops = (np.array(d[k], float).reshape(-1, 10) for k in ("houses", "bazaar"))
+        for v in (h, shops):
+            v[:, :2] += go
+            v[:, 6:8] += up
         w = np.array(d["water"], float).reshape(-1, 6)
         w[:, 2:] += up
         parts = {
             "LAND": (d["H"] + up).ravel(),
-            "HILL": np.c_[road, hy, d["half"]].ravel(), "HOUSES": h.ravel(), "WOODS": flat(d["trees"][~d["deep"]]), "DEEP": flat(d["trees"][d["deep"]]), "LONE": flat(d["lone"]), "ROCKS": flat(d["rocks"]),
+            "HILL": np.c_[road, hy, d["half"]].ravel(), "HOUSES": h.ravel(), "BAZAAR": shops.ravel(), "WOODS": flat(d["trees"][~d["deep"]]), "DEEP": flat(d["trees"][d["deep"]]), "LONE": flat(d["lone"]), "ROCKS": flat(d["rocks"]),
             "BRANCH": np.concatenate([np.r_[len(sp["p"]), np.c_[sp["p"] + go, sp["y"] + up, sp["half"], sp["bits"]].ravel()] for sp in d["spurs"]] or [[]]), # roads beside the main one: points, each x, z, y, half, bits
             "GAPS": d["gaps"].ravel() if len(d["spurs"]) else np.zeros(0), # per point, left and right: m to the far rail where a ramp runs along
             "ROADS": np.concatenate([np.r_[h, big, len(p), np.c_[p + go, y + up, lean, plain].ravel()] for h, big, p, y, lean, plain in d["roads"]] or [[]]), # as in islamabad_map.bin

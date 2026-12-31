@@ -75,6 +75,46 @@ def single(roads): # the map has some streets twice, or as part of a longer one
             out.append(r)
     return out
 
+def signals(into, no, pieces):
+    """Crossings with traffic lights: where a wide street meets another one that is not tiny. One record per arm:
+    crossing, its turn (0 along the widest street, 1 across it), x, y, z of the right and of the left end of its stop line, heading, lanes"""
+    found = []
+    for c, some in into.items():
+        arms = defaultdict(list)
+        for arm, l, k in some:
+            if id(l) in no and l["next"]:
+                arms[arm].append(l)
+        if len(arms) < 3:
+            continue
+        rows = []
+        for arm, ls in arms.items():
+            q = ls[-1]["q"]
+            d = q[-1, [0, 2]] - q[-2, [0, 2]]
+            rows.append((pieces[arm][0], d / np.hypot(*d), ls))
+        main = max(rows, key=lambda r: r[0].rank)
+        turn = [int(abs(d.dot(main[1])) < 0.7) for _, d, _ in rows]
+        across = [r.rank for (r, _, _), t in zip(rows, turn) if t]
+        if len(rows) > 4 or main[0].rank < (3.2 if len(rows) == 4 else 4.0) or not across or max(across) < 3.2 or 0 not in turn: # more arms: slip roads of an interchange
+            continue
+        found.append((main[0].rank, rows, turn, np.mean([ls[-1]["q"][-1, [0, 2]] for _, _, ls in rows], 0)))
+    data, count, spots = [], 0, []
+    for rank, rows, turn, mid in sorted(found, key=lambda f: -f[0]):
+        if rank < 4.0 and any(math.dist(mid, s) < 170.0 for s in spots): # not at every corner of the small streets
+            continue
+        spots.append(mid)
+        for (r, d, ls), t in zip(rows, turn):
+            x, z = ls[-1]["q"][-1, [0, 2]]
+            s = r.find((x, z))
+            i = int(np.abs(r.s - s).argmin())
+            side = np.array((-d[1], d[0])) # its right
+            along = 1.0 if side.dot(r.right[i]) > 0 else -1.0
+            both = len({way for way, _ in r.lanes}) == 2
+            ends = [(*(r.p[i] + side * o), r.y[i] - r.tilt[i] * o * along) for o in (r.rank, 0.0 if both else -r.rank)]
+            data += [float(count), float(t), *(v for a, b, h in ends for v in (a, h, b)), d[0], d[1], float(len(ls))] + [float(no[id(l)]) for l in ls]
+        count += 1
+    print("traffic lights: %d crossings of %d" % (count, len(into)))
+    return [float(v) for v in data]
+
 def lay(roads):
     roads = single(roads)
     at = defaultdict(list) # name of a node -> [road, m along it]
@@ -266,6 +306,7 @@ def lay(roads):
                 l[k] = [o for o in l[k] if id(o) not in gone]
     assert sum(l["tail"] for l in lanes) == sum(l["head"] for l in lanes) == 3, "a road out of the town has lost a lane"
     no = {id(l): i for i, l in enumerate(lanes)}
+    lights = signals(into, no, pieces)
     data = [float(len(lanes))]
     for l in lanes: # fast, joint, narrow, turn, where a way begins, tail, head, ends, then the lists
         data += [l["fast"], float(l["joint"]), float(l["narrow"]), float(l["turn"]), float(no.get(id(l["came"]), -1)), float(l["tail"]), float(l["head"]), float("ends" in l)]
@@ -274,4 +315,4 @@ def lay(roads):
         data += [float(len(l["q"]))] + [float(v) for q in l["q"] for v in q]
     print("lanes: %d, %d of them ways over %d crossings, %.1f km, %d points, %d numbers" % (len(lanes), sum(l["came"] is not None for l in lanes), len(into),
         sum(l["q"][-1, 3] for l in lanes) / 1e3, sum(len(l["q"]) for l in lanes), len(data)))
-    return data, lanes
+    return data, lights

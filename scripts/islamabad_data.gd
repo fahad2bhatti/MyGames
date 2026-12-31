@@ -25,4 +25,5 @@ const PARTS := { # in assets/islamabad_map.bin: first number, how many
 	FAR_LAND = [183051, 13736],
 	LANES = [196787, 95841],
 	SPANS = [292628, 832],
+	LIGHTS = [293460, 967],
 }

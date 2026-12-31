@@ -169,6 +169,8 @@ func _place() -> void:
 			if land is Long and n != land._ways:
 				for b: Node in n.find_children("*", "StaticBody3D", true, false):
 					b.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE if joined(nm, _main.map_name) else CollisionObject3D.DISABLE_MODE_REMOVE
+		if land._look.light:
+			land._look.light.moved(to)
 		if land is Long:
 			land.moved(to, _main.own.origin)
 

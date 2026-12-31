@@ -419,20 +419,22 @@ func _rest(r: Array, s: Dictionary) -> void:
 	# a row of places to eat
 	var row := _there(-56.0, 31.0, s)
 	var parts := [[life._box(62.0, 0.3, 6.0), life._at(0, 0.12, 8.0), GREY * 1.3]]
+	var flat := func(x: float, z: float) -> Vector2: return Vector2((row * Vector3(x, 0, z)).x, (row * Vector3(x, 0, z)).z)
 	for j in SHOPS.size():
 		var x := -24.0 + 12.0 * j
 		var paint: Color = SHOPS[(j + k) % SHOPS.size()][1]
-		var high := 5.0 + 1.2 * ((j + k) % 3)
-		parts += [[life._box(12.0, high, 10.0), life._at(x, high * 0.5, 0), WHITE * (0.9 + 0.1 * (j % 2))], [life._box(12.0, 1.3, 0.5), life._at(x, 3.9, 5.2), paint], [life._box(10.6, 2.7, 0.1), life._at(x, 1.65, 5.03), Color(0.03, 0.05, 0.06)], [life._box(11.4, 0.12, 2.6), life._at(x, 3.15, 6.2, Vector3(0.12, 0, 0)), paint * 1.3]]
-		for d: float in [-3.4, 0.0, 3.4]:
-			parts.append([life._box(0.12, 2.7, 0.14), life._at(x + d, 1.65, 5.06), GREY])
+		var hue := Color(sqrt(paint.r), sqrt(paint.g), sqrt(paint.b)) # those of the houses are not linear
+		var outline: PackedVector2Array = [flat.call(x + 6.0, 5.0), flat.call(x - 6.0, 5.0), flat.call(x - 6.0, -5.0), flat.call(x + 6.0, -5.0)]
+		land._house(land._piece("Eats", row.origin.x, row.origin.z), outline, true, [2, 3, 2, 1][(j + k) % 4], row.origin.y - 0.62, _rng, SHOPS[(j + k) % SHOPS.size()][0], [hue, 0])
 		for d: float in [-2.8, 2.8]: # tables before it
 			parts += [[life._pole(0.55, 0.55, 0.05, 10), life._at(x + d, 1.0, 9.2), life.WOOD * 1.5], [life._pole(0.05, 0.05, 0.75, 6), life._at(x + d, 0.62, 9.2), IRON], [life._pole(1.5, 0.1, 0.6, 8), life._at(x + d, 2.7, 9.2), paint * 1.4], [life._pole(0.04, 0.04, 2.4, 5), life._at(x + d, 1.4, 9.2), GREY]]
 			for f: float in [-0.95, 0.95]:
 				parts.append([life._box(0.45, 0.5, 0.45), life._at(x + d + f, 0.5, 9.2), paint])
-		life._words(row * life._at(x, 3.9, 5.5), SHOPS[(j + k) % SHOPS.size()][0], Vector2(8.6, 0.95), Color(0.95, 0.92, 0.82), paint, 300.0)
 		_lamp(row * life._at(x, 3.0, 6.0), 8.0, 0.3, 500.0)
+	for x: float in [-29.0, -18.0, -6.0, 6.0, 18.0, 29.0]: # green between the tables
+		parts += [[life._box(1.5, 0.5, 0.7), life._at(x, 0.45, 10.2), Color(0.40, 0.20, 0.13)], [life._main_ball(0.55), life._at(x, 1.0, 10.2), Color(0.07, 0.17, 0.04)]]
 	life._one(life._baked(parts), row, 1000.0).name = "Food%d" % k
+	land._commit("Eats", land._front, 1200.0, null, true)
 	_hard(row * life._at(0, 0, 2.6), Vector3(61.0, 4.0, 15.6))
 	for x: float in [-17.0, 17.0]:
 		_glow(row * Vector3(x, 4.6, 11.0), 24.0, 5.0)

@@ -125,7 +125,9 @@ func _walls() -> void:
 	var tried := 0
 	var through := 0
 	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
-	for p: Vector3 in [Vector3(-520, 0, 6700), Vector3(-230, 0, 6330), Vector3(320, 0, 6880), Vector3(620, 0, 6700), Vector3(980, 0, 6500), Vector3(-60, 0, 7000)]:
+	for p: Vector3 in [Vector3(-520, 0, 6700), Vector3(-205, 0, 6372), Vector3(320, 0, 6880), Vector3(620, 0, 6700), Vector3(980, 0, 6500), Vector3(-60, 0, 7000)]:
+		if _in_house(Vector2(p.x, p.z)):
+			continue
 		for a in 8:
 			var d := Vector3(sin(a * TAU / 8.0), 0, cos(a * TAU / 8.0))
 			p.y = land.ground(p) + 1.4
@@ -136,8 +138,21 @@ func _walls() -> void:
 			main._set_car(p - Vector3.UP * 1.3, Vector2(d.x, d.z), 25.0)
 			for k in 150:
 				await physics_frame
-			through += int((car.global_position - hit.position).dot(-hit.normal) > 1.0)
+			through += int(_in_house(Vector2(car.global_position.x, car.global_position.z))) # not behind the wall: it may have slid along it and past the corner
 	_check(tried >= 5 and through == 0, "houses hold the car at 90 km/h: %d tries, %d went in" % [tried, through])
+
+func _in_house(q: Vector2) -> bool:
+	var part: Array = land.Data.PARTS.TOWN
+	var d := FileAccess.get_file_as_bytes("res://assets/islamabad_map.bin").to_float32_array().slice(part[0], part[0] + part[1])
+	var at := 0
+	while at < d.size():
+		var p := PackedVector2Array()
+		for k in int(d[at + 3]):
+			p.append(Vector2(d[at + 4 + 2 * k], d[at + 5 + 2 * k]))
+		if Geometry2D.is_point_in_polygon(q, p):
+			return true
+		at += 4 + p.size() * 2
+	return false
 
 func _lost() -> void:
 	for spot: Array in [["past the last street", Vector3(1450, 0, 6000)], ["down the mountain", land.point(1200, 40.0)], ["on the map's edge", Vector3(-1580, 0, 7380)]]:

@@ -12,6 +12,7 @@ const Walls := preload("res://scripts/city_walls.gd")
 const Roadside := preload("res://scripts/roadside.gd")
 const Tunnel := preload("res://scripts/tunnel.gd")
 const Borders := preload("res://scripts/borders.gd")
+const Look := preload("res://scripts/town_look.gd")
 const CREDIT := "Map data © OpenStreetMap contributors" # the licence of the data asks for it: world_map.gd shows it
 const HALF := Data.HALF
 const RAIL := HALF + 1.4  # m from the middle of the mountain road to the face of its rail
@@ -36,10 +37,10 @@ const ZONES := """
 	float rocky = 0.0;
 	float snowy = 0.0;
 	float tilled = 0.0;
-	float steppe = 0.6 * (1.0 - use.r) * (1.0 - use.g);
+	float steppe = 0.2 * (1.0 - use.r) * (1.0 - use.g);
 	float sand = 0.0;
 """
-const COLOURS := """	col = mix(col, vec3(0.27, 0.235, 0.18) * mix(0.75, 1.2, mid.g), use.b * 0.75 * (1.0 - use.r));
+const COLOURS := """	col = mix(col, vec3(0.27, 0.235, 0.18) * mix(0.75, 1.2, mid.g), use.b * 0.35 * (1.0 - use.r));
 	col = mix(col, vec3(0.095, 0.175, 0.04) * mix(0.8, 1.15, mid.g), use.r * 0.7);
 	col = mix(col, vec3(0.040, 0.072, 0.022) * mix(0.45, 1.6, mix(big.g, mid.g, 0.6)), use.g * (1.0 - 0.8 * steep) * 0.92); // crowns of trees too far to be drawn
 	ALBEDO = col;"""
@@ -82,6 +83,9 @@ var _wide: Array[float] = []   # ...half its width
 var _side: Roadside            # the boards and what else stands beside the roads
 var _geo := {} # [name, piece] -> Geo
 var _front: ShaderMaterial
+var self_mapped := true # houses from the map, not made up by make_pak.py
+var _look: Look # what is small on houses and beside streets
+var _slopes: Array[PackedVector2Array] = [] # of each street: how it leans to the side, and is another road there
 
 func build(main: Node) -> void:
 	_begin(main)
@@ -105,7 +109,10 @@ func build(main: Node) -> void:
 	_houses()
 	_mosque()
 	_signs()
+	_beside_streets(_streets.size() - 1, true)
+	_look.crossings(_part("LIGHTS"))
 	_trees() # after the boards: none in front of them
+	_look.finish()
 	_all.clear()
 	add_to_group(&"headlights")
 
@@ -115,12 +122,19 @@ func _begin(main: Node) -> void:
 	_ways = Node3D.new()
 	_ways.name = "Ways"
 	main.add_child(_ways)
+	_look = Look.new()
+	_look.name = "Look"
+	add_child(_look)
+	_look.begin(self, 31)
 
 func _part(nm: String) -> PackedFloat32Array:
 	return _all.slice(_d.PARTS[nm][0], _d.PARTS[nm][0] + _d.PARTS[nm][1])
 
 func set_headlights(on: bool) -> void: # called by weather.gd
 	_front.set_shader_parameter("night", 1.0 if on else 0.0)
+	_look.set_headlights(on)
+	if _look.light:
+		_look.light.turn(on)
 
 # ---------------- Pieces ----------------
 func _piece(nm: String, x: float, z: float) -> Kit.Geo:
@@ -318,6 +332,7 @@ func _tunnel(e: Dictionary, asphalt: Material) -> void:
 func _exit(line: PackedVector3Array, half: PackedFloat32Array) -> void:
 	var asphalt := _asphalt()
 	_wide_road(line.slice(0, Data.EXIT_MOUTH + 1), half)
+	_look.road(line, half)
 	_commit("Road", asphalt, 0.0, &"")
 	_commit("Shoulder", _gravel(), 700.0, &"")
 	_tunnel(ends[0], asphalt)
@@ -398,7 +413,9 @@ func _lay_streets() -> void:
 				flat.append(Vector2(r[k], r[k + 1]))
 		at += 3 + 5 * n
 		_road(line, half, more, 5.0)
+		_look.road(line, half)
 		_streets.append(line)
+		_slopes.append(more)
 		_wide.append(half)
 		var box := Rect2(flat[0], Vector2.ZERO)
 		for q in flat:
@@ -407,12 +424,35 @@ func _lay_streets() -> void:
 		if half > 2.7:
 			map_lines.append(flat)
 
+func _round_ends() -> void:
+	var bars := _part("BARS")
+	for k in _slopes.size(): # a street that just stops gets a round end
+		var line := _streets[k]
+		for e in 2:
+			var p := line[-1] if e else line[0]
+			if ends and p.distance_to(ends[0].line[0]) < 24.0:
+				continue
+			var d := p - (line[-2] if e else line[1])
+			var way := Vector2(d.x, d.z).normalized()
+			if _look._crossed(Vector2(p.x, p.z), k, line.size() if e else 0, 2.0) or range(0, bars.size(), 5).any(func(i: int) -> bool: return Vector2(bars[i] - p.x, bars[i + 2] - p.z).length() < 16.0):
+				continue
+			_look.cap(_piece("Road", p.x, p.z), p, way, _wide[k], _slopes[k][-1 if e else 0].x * (1.0 if e else -1.0))
+
+func _beside_streets(count: int, gardens: bool) -> void: # of the first `count` streets
+	for k in count:
+		var big := _wide[k] >= 4.0
+		_look.street(k, _streets[k], _wide[k], _slopes[k], 1.9 if gardens else 2.2 if big else 1.0, big, gardens and not big)
+	_commit("Curb", _look.paving(), 300.0, &"")
+	_commit("TOWNWALL", _front, 420.0, &"rail")
+
 func _roads() -> void:
 	_lay_streets()
 	var hill := PackedVector3Array()
 	for i in _main._trk.size():
 		hill.append(point(i, 0.0))
 	_road(hill, HALF, PackedVector2Array(), 3.0)
+	_look.road(hill, HALF)
+	_round_ends()
 	_commit("Road", _asphalt(), 2600.0, &"")
 	_commit("Shoulder", _gravel(), 700.0, &"")
 	var bars := _part("BARS")
@@ -510,18 +550,24 @@ func _houses() -> void:
 			var p := PackedVector2Array()
 			for k in n:
 				p.append(Vector2(d[at + 4 + 2 * k], d[at + 5 + 2 * k]))
-			_house(_piece(nm, p[0].x, p[0].y), p, d[at] > 0.0, int(d[at + 1]), d[at + 2], rng)
+			var shop := d[at] > 0.0
+			if self_mapped and nm == "TOWN" and not shop and p[0].distance_to(p[n / 2]) > 26.0: # the map seldom tells what is in a large house
+				shop = rng.randf() < 0.45
+			_house(_piece(nm, p[0].x, p[0].y), p, shop, int(d[at + 1]) + int(shop and d[at + 1] < 3.0), d[at + 2], rng)
 			at += 4 + 2 * n
 	_commit("TOWN", _front, 0.0, &"rail", true)
 	_commit("AROUND", _front, 2200.0, null) # behind the last street: nobody gets there
 
-func _house(g: Kit.Geo, p: PackedVector2Array, shop: bool, floors: int, y: float, rng: RandomNumberGenerator) -> void:
-	var paint: Color = PAINTS[rng.randi() % PAINTS.size()]
-	var no := rng.randi() % 89 + (0.25 if paint.r - paint.b > 0.3 else 0.0) # red ones are of brick
+func _house(g: Kit.Geo, p: PackedVector2Array, shop: bool, floors: int, y: float, rng: RandomNumberGenerator, title := "", look := []) -> void: # title: of the shop, look: colours of its board
+	var glass := shop and floors > 3 and rng.randf() < 0.45
+	var paint: Color = Walls.TINTS[rng.randi() % Walls.TINTS.size()] if glass else PAINTS[rng.randi() % PAINTS.size()] if rng.randf() < 0.75 else Walls.WALLS[rng.randi() % Walls.WALLS.size()]
+	if look:
+		paint = Color(0.86, 0.84, 0.78)
+	var no := rng.randi() % 89 + (0.25 if paint.r - paint.g > 0.2 else 0.0) # red ones are of brick
 	paint *= rng.randf_range(0.92, 1.05)
 	var foot := y + 0.9
 	var top := foot + floors * STOREY + 0.7
-	var bay := rng.randf_range(2.8, 4.2)
+	var bay := 1.8 if glass else rng.randf_range(2.8, 4.2)
 	var open := rng.randf_range(0.42, 0.66)
 	for k in p.size():
 		var a := p[k]
@@ -530,22 +576,39 @@ func _house(g: Kit.Geo, p: PackedVector2Array, shop: bool, floors: int, y: float
 		if l > 0.05:
 			_wall(g, a, b, y, foot, foot + STOREY if shop else top, Walls.SHOP if shop else Walls.ROOMS, l, 3.4 if shop else bay, open, paint, no)
 			if shop:
-				_wall(g, a, b, foot + STOREY, foot + STOREY, top, Walls.ROOMS, l, bay, open, paint, no)
-	g.paint(Color(0.50, 0.48, 0.44) * rng.randf_range(0.85, 1.1))
+				_wall(g, a, b, foot + STOREY, foot + STOREY, top, Walls.GLASS if glass else Walls.ROOMS, l, bay, open, paint, no)
+	_flat_roof(g, p, top, paint, no, rng)
+	if g != _geo.get(["AROUND", Vector2i(floori(p[0].x / LOT), floori(p[0].y / LOT))]): # nobody comes near those
+		_look.dress(p, foot, top, floors, shop, paint, no, bay, 0, INF, title, look)
+
+func _flat_roof(g: Kit.Geo, p: PackedVector2Array, top: float, paint: Color, no: float, rng: RandomNumberGenerator, stone := false) -> void: # behind a parapet
+	g.paint(paint * 0.8)
 	g.tag = Vector2(0, no)
+	for k in p.size():
+		var a := p[k]
+		var b := p[(k + 1) % p.size()]
+		if a.distance_to(b) > 0.05:
+			g.quad(Vector3(b.x, top - 0.7, b.y), Vector3(a.x, top - 0.7, a.y), Vector3(a.x, top, a.y), Vector3(b.x, top, b.y), Vector3(a.y - b.y, 0, b.x - a.x))
+	g.paint(Color(0.47, 0.40, 0.31) if stone else Color(0.50, 0.48, 0.44) * rng.randf_range(0.85, 1.1))
+	g.tag = Vector2(0, floorf(no))
 	var tris := Geometry2D.triangulate_polygon(p)
 	for k in range(0, tris.size(), 3):
-		_tri(g, p[tris[k]], p[tris[k + 1]], p[tris[k + 2]], top)
+		_tri(g, p[tris[k]], p[tris[k + 1]], p[tris[k + 2]], top - 0.7)
 	var mid := Vector2.ZERO
 	for q in p:
 		mid += q / p.size()
-	if tris.size() and p[0].distance_to(mid) > 6.0 and Geometry2D.is_point_in_polygon(mid, p): # the head of the stairs on the flat roof
+	if not stone and tris.size() and p[0].distance_to(mid) > 4.5 and Geometry2D.is_point_in_polygon(mid, p): # the head of the stairs
 		var u := (p[1] - p[0]).normalized() * 1.7
 		var v := u.orthogonal() * 0.8
 		g.paint(paint)
-		g.prism(PackedVector2Array([mid - u - v, mid + u - v, mid + u + v, mid - u + v]), top, top + 2.5)
+		g.prism(PackedVector2Array([mid - u - v, mid + u - v, mid + u + v, mid - u + v]), top - 0.7, top + 1.8)
 
 func _wall(g: Kit.Geo, a: Vector2, b: Vector2, y0: float, foot: float, y1: float, kind: int, l: float, bay: float, open: float, paint: Color, no: float) -> void:
+	if foot > y0 + 0.01: # what it stands on
+		g.paint(paint * 0.62)
+		g.tag = Vector2(0, floorf(no) + 0.25) # laid stones
+		g.quad(Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, foot, b.y), Vector3(a.x, foot, a.y), Vector3(b.y - a.y, 0, a.x - b.x), Vector2(0, y0 - foot), Vector2(l, y0 - foot), Vector2(l, 0), Vector2.ZERO)
+		y0 = foot
 	g.paint(Color(paint, open))
 	g.ink.a = open
 	g.tag = Vector2(kind + minf(l / maxf(roundf(l / bay), 1.0), 15.9) / 16.0, no)

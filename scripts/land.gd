@@ -100,6 +100,7 @@ void vertex() { // a mesh of its own, in the colours of the land
 var at: Vector2   # north-west corner
 var size: Vector2i # heights in a row, and rows
 var cell: float   # m between them
+var look: ShaderMaterial # what it is drawn with
 var h: PackedFloat32Array # row by row
 
 func _init(at_: Vector2, size_: Vector2i, cell_: float, heights: PackedFloat32Array) -> void:
@@ -126,6 +127,7 @@ static func material(key: String, uniforms: String, zones: String, plain := fals
 # no skirt, because it would hang into a tunnel.
 func draw(parent: Node3D, m: ShaderMaterial, spans: PackedFloat32Array, hole := Callable()) -> void:
 	m.set_shader_parameter("heights", ImageTexture.create_from_image(Image.create_from_data(size.x, size.y, false, Image.FORMAT_RF, h.to_byte_array())))
+	look = m
 	m.set_shader_parameter("at", at)
 	m.set_shader_parameter("size", size)
 	m.set_shader_parameter("cell", cell)

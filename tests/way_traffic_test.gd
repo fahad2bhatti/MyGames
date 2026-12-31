@@ -50,6 +50,7 @@ func _run() -> void:
 			await _flow("Faisal Avenue", _beside(land.START[0]))
 			await _flow("the streets of F-7", _beside(Vector3(150, 0, 6300)))
 			await _flow("the mountain road", land.point(700, 7.0, 0.5))
+			await _lights()
 		else:
 			for share: float in [0.3, 0.7]:
 				var i := int(land.half.size() * share)
@@ -198,6 +199,25 @@ func _flow(where: String, at: Vector3) -> void: # 45 s beside the road
 	var mid := speeds[speeds.size() / 2] * 3.6
 	_check(mid > (75.0 if motor else 18.0) and mid < (125.0 if motor else 65.0), "%s: half of them faster than %.0f km/h, the fastest %.0f; longest wait %d s" % [where, mid, speeds[-1] * 3.6, slowest])
 	_check(heard > 200 and pitch.y > pitch.x * 1.2 and traffic._voices[0].engine.bus == &"WORLD", "%s: heard, on average %.1f of them, pitch %.2f to %.2f" % [where, heard / 450.0, pitch.x, pitch.y])
+
+func _lights() -> void: # 80 s beside a crossing of the avenue: two rounds of its lights
+	_park(_beside(Vector3(-150, 0, 6810)))
+	var on := {}  # vehicle -> lane with a light at its end
+	var went := 0
+	var ran := 0
+	var stood := {}
+	for f in 4800:
+		await physics_frame
+		for v in traffic.vehicles:
+			var before: RefCounted = on.get(v)
+			if before and v.lane and v.lane.from == before:
+				went += 1
+				ran += int(traffic._to_red(before) < -1.0)
+			on[v] = v.lane if v.lane and v.lane.lit else null
+			if on[v] and v.speed < 0.1 and traffic._to_red(v.lane) < 0.0:
+				stood[v] = true
+	_check(went >= 8 and ran == 0, "traffic lights: %d drove over the crossings, %d of them at red" % [went, ran])
+	_check(stood.size() >= 3, "%d of them stood at a red light" % stood.size())
 
 func _along(at: Vector3) -> Vector3:
 	var t: Vector2 = main._tangent(int(main._nearest(at).x))

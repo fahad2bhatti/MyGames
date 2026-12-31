@@ -48,6 +48,7 @@ func _cross() -> void:
 		await physics_frame
 	_check(main.regions.built.has(to), "%s built in %.1f s, longest slice %.1f ms" % [to, (Time.get_ticks_msec() - from) / 1000.0, main.regions.slowest])
 	if to == "islamabad":
+		_lamps()
 		return
 	car.freeze = false
 	# the ground of both places at the border: the same, and both solid
@@ -98,7 +99,15 @@ func _cross() -> void:
 	_check(main.map_name == to and worst.count == 1, "over the border from %s into %s, once" % [here, main.map_name])
 	_check(worst.steps > 5 and worst.step < 0.25 and worst.jolt < 30.0 and worst.cam < 0.15, "nothing to feel there: step %.2f m, %.1f m/s2, camera %.2f m, in %d steps" % [worst.step, worst.jolt, worst.cam, worst.steps])
 	_check(main.regions._shown[here] == 3, "the last place is still there to look back at")
+	_lamps()
 	_check(absf(car.global_position.length()) < 16000.0, "the car is %.1f km from 0" % (car.global_position.length() / 1000.0))
+
+func _lamps() -> void:
+	for nm: String in main.regions.built:
+		var light: Node3D = main.regions.built[nm].own._look.light
+		if light:
+			var off: Vector3 = light._users[0].get_shader_parameter("lamps_from") - light.global_position - Vector3(light.area.position.x, 0, light.area.position.y)
+			_check(off.length() < 0.1, "the light of the street lamps of %s lies under them, off by %.1f m" % [nm, off.length()])
 
 func _menu() -> void:
 	var keep := FileAccess.get_file_as_bytes(Long.FILE)
