@@ -639,7 +639,7 @@ func _update_fx(delta: float) -> void:
 		var cp := w.get_contact_point()
 		var on_dirt := w.is_in_contact() and _on_dirt(w)
 		dirt_n += int(on_dirt)
-		var sand: bool = on_dirt and desert != null # soft: every tyre leaves its track
+		var sand: bool = on_dirt and desert != null and desert.tracks == null # soft: every tyre leaves its track
 		var marking := w.is_in_contact() and (sand or not on_dirt and (drift or hard_brake))
 		# Smoke only for a real slide (or a locked wheel at speed) -- not for launches or ordinary braking.
 		var slide: bool = lat > 4.5 and spd > 10.0
@@ -714,6 +714,7 @@ func _enter(to: String) -> void:
 	cfg.save(MAP_FILE)
 
 func _dust_colours() -> void:
+	dust.visible = desert == null or desert.tracks == null # the desert has dust of its own on GFX HIGH
 	dust.color = Desert.DUST[0] if desert else Color(0.58, 0.47, 0.33)
 	impact_dust.color = Desert.DUST[1] if desert else Color(0.72, 0.68, 0.6)
 

@@ -56,7 +56,7 @@ printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # highway_test l
 run "city traffic" --script res://tests/city_traffic_test.gd
 for p in rules caught gate escape crowd fast many screens; do run "police $p" --script res://tests/police_test.gd -- "$p"; done
 for p in rest walls north south trail; do run "mountain $p" --script res://tests/mountain_test.gd -- "$p"; done
-for p in land walls lost weather town streets folk things "body 11" "body 12" lap "lap 7" "lap 11" "lap 12"; do run "desert $p" --script res://tests/desert_test.gd -- $p; done
+for p in land walls lost weather storm tracks town streets folk things "body 11" "body 12" lap "lap 7" "lap 11" "lap 12"; do run "desert $p" --script res://tests/desert_test.gd -- $p; done
 for p in south "0 up" "0 down" "1 up" "1 down" "2 up" "2 down" dry far stops life; do run "north $p" --fixed-fps 60 --script res://tests/north_test.gd -- $p; done
 for p in land walls lost map up down exit; do run "islamabad $p" --script res://tests/islamabad_test.gd -- $p; done
 for p in motorway hasan attock murree nathia abbott naran babusar hunza passu; do run "northern places: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- road $p; done

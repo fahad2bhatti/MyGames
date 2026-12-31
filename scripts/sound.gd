@@ -42,6 +42,7 @@ const Settings := preload("res://scripts/settings.gd")
 
 var car: VehicleBody3D
 var rain := 0.0             # set by weather.gd
+var storm := 0.0            # so is this: a desert wind, however slow the car is
 var tunnel := false         # set by weather.gd: the walls throw every sound back
 var cabin := 0.0            # set by main.gd: 0 heard from outside, 1 from a closed car
 var outdoors := false       # valley: breeze and birds
@@ -220,7 +221,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 	_mix("road", 0.0 if dirt else roll, -13.0, 0.7 + 0.8 * roll, delta)
 	_mix("gravel", clampf(kmh / 90.0, 0.0, 1.0) if dirt and grounded else 0.0, -9.0, 0.75 + 0.5 * roll, delta)
 	_mix("rain", rain, -24.0, 1.0, delta)
-	_mix("wind", maxf(pow(clampf(kmh / 260.0, 0.0, 1.0), 2.0), 0.05 if outdoors else 0.0), -13.0 if spec.soft > 0.0 else -9.0, 0.7 + 0.6 * clampf(kmh / 260.0, 0.0, 1.0), delta)
+	_mix("wind", maxf(pow(clampf(kmh / 260.0, 0.0, 1.0), 2.0), maxf(0.9 * storm, 0.05 if outdoors else 0.0)), -13.0 if spec.soft > 0.0 else -9.0, 0.7 + 0.6 * clampf(kmh / 260.0, 0.0, 1.0), delta)
 	_mix("squeal", squeal, -15.0, 0.9 + 0.25 * squeal, delta)
 	_mix("brake", clampf(kmh / 120.0, 0.0, 1.0) if car.is_braking() and grounded and spd > 1.0 else 0.0, -22.0, 0.8 + 0.3 * roll, delta)
 	_mix("scrape", clampf(spd / 25.0, 0.3, 1.0) if car.rail_contact and spd > 4.0 else 0.0, -11.0, 0.8 + spd / 150.0, delta)
@@ -235,7 +236,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 	_air = 0.0 if grounded else _air + delta
 	_prev_v = v
 	_prev_p = car.global_position
-	if outdoors and kmh < 70.0 and rain == 0.0:
+	if outdoors and kmh < 70.0 and rain == 0.0 and storm == 0.0:
 		_bird -= delta
 		if _bird <= 0.0:
 			_bird = _rng.randf_range(3.0, 9.0)
