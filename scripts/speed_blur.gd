@@ -16,8 +16,10 @@ uniform float side;   // which way the smear is read, never over the car: 1 away
 uniform mat4 car;     // from the world into the car's box
 uniform vec3 half_box;
 const int STEPS = 8;
+varying flat mat4 to_box; // from the screen into the car's box
 void vertex() {
 	POSITION = distance(CAMERA_POSITION_WORLD, eye) < 0.5 ? vec4(VERTEX.xy * 2.0, 1.0, 1.0) : vec4(0.0, 0.0, -1.0, 1.0);
+	to_box = car * INV_VIEW_MATRIX * INV_PROJECTION_MATRIX;
 }
 void fragment() {
 	float d = texture(depth, SCREEN_UV).r;
@@ -34,11 +36,15 @@ void fragment() {
 	vec2 smear = q.xy / q.w * 0.5 + 0.5 - SCREEN_UV;
 	smear *= min(1.0, 0.09 / max(length(smear), 0.0001)) * smoothstep(0.0, 1.2, off); // no edge on the road around the car
 	float grain = fract(52.98 * fract(dot(FRAGCOORD.xy, vec2(0.0671, 0.00584))));
-	vec3 sum = vec3(0.0);
+	vec4 sum = vec4(textureLod(seen, SCREEN_UV, 0.0).rgb, 1.0) * 0.001;
 	for (int i = 0; i < STEPS; i++) {
-		sum += textureLod(seen, SCREEN_UV + smear * (float(i) + grain) / float(STEPS), 0.0).rgb;
+		vec2 uv = SCREEN_UV + smear * (float(i) + grain) / float(STEPS);
+		vec4 b = to_box * vec4(uv * 2.0 - 1.0, max(textureLod(depth, uv, 0.0).r, 0.00001), 1.0);
+		if (any(greaterThan(abs(b.xyz / b.w), half_box))) { // the car leaves no ghost of itself on the road
+			sum += vec4(textureLod(seen, uv, 0.0).rgb, 1.0);
+		}
 	}
-	ALBEDO = sum / float(STEPS);
+	ALBEDO = sum.rgb / sum.a;
 }
 """
 
