@@ -62,6 +62,10 @@ const LINES := """	float x = abs(UV.x);
 	col = mix(col, vec3(0.62), paint * (1.0 - smoothstep(0.3, 0.7, UV2.y)) * mix(0.6, 0.95, d.g));
 	ALBEDO = col;"""
 
+static var long := false # LONG DRIVE: the tunnel leads to the whole real road (long.gd), not to the short one (pak.gd)
+
+var origin := Vector3.ZERO # where this place's 0 lies in the world; only those of long.gd have one of their own
+var seams := [] # borders in the open: {to, title, line (two points of the road, the last one is the border), bar}
 var SKY := {} # what weather.gd asks every region for
 var AIR := {fog_density = 0.00035}
 var map_lines: Array[PackedVector2Array] = [] # for the minimap and the map of the world
@@ -93,7 +97,7 @@ func build(main: Node) -> void:
 	for i in range(0, out.size(), 4):
 		line.append(Vector3(out[i], out[i + 2], out[i + 1]))
 		half.append(out[i + 3])
-	ends.append({to = "motorway", title = "MOTORWAY", line = line, mouth = Data.EXIT_MOUTH})
+	ends.append({to = "l01" if long else "motorway", title = "MOTORWAY", line = line, mouth = Data.EXIT_MOUTH})
 	_ground(FileAccess.get_file_as_bytes("res://assets/islamabad_land.bin").to_float32_array())
 	_roads()
 	_exit(line, half)
@@ -156,7 +160,7 @@ func _ground(heights: PackedFloat32Array) -> void:
 	for j in s.y - 1:
 		for i in s.x - 1:
 			var q: Vector2 = _d.FAR_AT + Vector2(i, j) * cell
-			if near.has_point(q + Vector2.ONE):
+			if near.has_point(q + Vector2.ONE) and _drawn(q + Vector2.ONE):
 				continue
 			var g := _far_piece(i / 20, j / 20)
 			var k := j * s.x + i
@@ -172,6 +176,9 @@ func _ground(heights: PackedFloat32Array) -> void:
 				g.col.append(Color.WHITE)
 			g.idx.append_array([n, n + 1, n + 2, n, n + 2, n + 3])
 	_commit("Mountains", _earth(true), 0.0, null)
+
+func _drawn(_q: Vector2) -> bool: # is the land itself drawn there?
+	return true
 
 func _far_piece(i: int, j: int) -> Kit.Geo:
 	return _piece("Mountains", i * LOT + 1.0, j * LOT + 1.0)
@@ -338,7 +345,7 @@ func deep(p: Vector3) -> float: # m from the mouth of the tunnel that p is in; -
 	return -1.0
 
 func next(p: Vector3, by := 0.0) -> String: # the place p is in when it is more than `by` m past a border; else ""
-	for e: Dictionary in ends:
+	for e: Dictionary in ends + seams:
 		var way: Vector3 = (e.line[-1] - e.line[-2]).normalized()
 		var past: Vector3 = p - e.line[-1]
 		if past.length() < 60.0 and past.dot(way) > by:
@@ -346,7 +353,7 @@ func next(p: Vector3, by := 0.0) -> String: # the place p is in when it is more 
 	return ""
 
 func to_border(p: Vector3, to: String) -> float: # m, as the crow flies
-	for e: Dictionary in ends:
+	for e: Dictionary in ends + seams:
 		if e.to == to:
 			return p.distance_to(e.line[-1])
 	return INF
@@ -357,7 +364,7 @@ func gate(to: String, on: bool) -> void: # regions.gd: the place behind that bar
 			Borders.lift(e.bar, on)
 
 func loading(p: Vector3) -> String: # what to tell who comes to a bar that is still down
-	for e: Dictionary in ends:
+	for e: Dictionary in ends + seams:
 		if not Borders.shut(e.bar).disabled and p.distance_to(e.line[-1]) < 250.0:
 			return e.title + " IS LOADING..."
 	return ""
@@ -623,7 +630,10 @@ func _signs() -> void:
 			[Vector2(-520, 7130), south, [["MOTORWAY M-1", ""], ["ALL NORTHERN AREAS", ""]], BLUE, 1],
 			[Vector2(-560, 7075), -south, [["WELCOME TO", ""], ["ISLAMABAD", ""]], BLUE, 0],
 			[Vector2(-200, 6330), Vector2(-1, 0), [["FAISAL MASJID", far_from(Vector2(-200, 6330), MOSQUE_AT)]], BLUE, 1]]:
-		_street_sign(b[0], b[1], b[2], b[3], b[4])
+		var rows: Array = b[2]
+		if long and rows[-1][0] == "HUNZA":
+			rows = [rows[0], ["HASAN ABDAL", "45 km"], ["ABBOTTABAD", "130 km"]]
+		_street_sign(b[0], b[1], rows, b[3], b[4])
 	for k: float in [16.0, 34.0]: # on the way to the tunnel
 		var line: PackedVector3Array = ends[0].line
 		var way := (line[int(k) + 1] - line[int(k)]).normalized()
@@ -760,7 +770,7 @@ func _on_exit(p: Vector3) -> bool: # between the town and the border
 	return not next(p).is_empty()
 
 func start() -> Array:
-	return _street(START[0], START[1])
+	return _street(START[0], -START[1] if long else START[1]) # LONG DRIVE: towards the motorway
 
 func rescue(p: Vector3, face: Vector2) -> Array: # [place, direction, slope] on the nearest road, facing the way the car was
 	var near: Vector2 = _main._nearest(p)

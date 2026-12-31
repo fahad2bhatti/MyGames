@@ -11,6 +11,7 @@ const Desert := preload("res://scripts/desert.gd")
 const North := preload("res://scripts/north.gd")
 const Islamabad := preload("res://scripts/islamabad.gd")
 const Pak := preload("res://scripts/pak.gd") # an Islamabad too
+const Long := preload("res://scripts/long.gd") # and this a Pak
 const Look := preload("res://scripts/look.gd")
 const Car := preload("res://scripts/car.gd")
 const Menu := preload("res://scripts/menu.gd")
@@ -113,6 +114,7 @@ var borders: Node3D  # the ways from one into the next
 var roam := false          # free drive: starts in the city, no gates and no clock (set by menu.gd)
 var score := 0            # close passes of the traffic this run
 var _close_label: Label
+var _push := 1.0 # LONG DRIVE: what the gearbox makes of the gas pedal, 0 = the driver just rolls along
 var _rpm := 0.25
 var _cam_dir := Vector3.FORWARD # smoothed chase heading: smoothing the angle (not the distance) keeps the car framed at speed
 var _cam_ready := false
@@ -174,7 +176,7 @@ func _build_map() -> void: # also called by regions.gd, for a region that the ca
 		own = north
 		north.build(self)
 	elif Regions.chained(map_name):
-		own = Islamabad.new() if map_name == "islamabad" else Pak.new()
+		own = Islamabad.new() if map_name == "islamabad" else Long.new() if map_name in Long.Real.PLACES else Pak.new()
 		own.name = map_name.capitalize()
 		add_child(own)
 		own.build(self)
@@ -207,6 +209,8 @@ func _set_up() -> void:
 	Gfx.ask_rate()
 
 	car = load("res://scripts/car.gd").new()
+	if Islamabad.long:
+		car.spec = Car.real(car.spec)
 	car.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON
 	add_child(car)
 	_km_of = Car.pick()
@@ -1131,6 +1135,7 @@ func _build_pause_ui() -> void:
 	var mapb: Button = add.call(1, map_text.call(), func():
 		var cfg := ConfigFile.new()
 		cfg.set_value("map", "name", "circuit" if map_name == "open" else "open")
+		Islamabad.long = false
 		cfg.save(MAP_FILE)
 		get_tree().paused = false
 		get_tree().reload_current_scene())
@@ -1162,6 +1167,8 @@ func _set_paused(on: bool) -> void:
 	if on: # pedals held into the pause are off until pressed again; the app may not come back
 		_look_finger = -1
 		_save_km()
+		if own is Long and menu and Menu.page == "":
+			own.keep()
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
 
 func _target() -> int: # road sample of the next gate, or of the delivery
@@ -1342,7 +1349,7 @@ func _gear(kmh: float) -> String:
 	return "N" if kmh < 1.0 and car.gear == 0 else str(_gear_n(kmh))
 
 func _shift(k: int) -> float:
-	return SPEED_SHIFTS[k] * minf(car.spec.top_kmh / SPEED_SHIFTS[-1], 1.0)
+	return SPEED_SHIFTS[k] * minf(car.spec.top_kmh / SPEED_SHIFTS[-1], 1.0) * lerpf(0.45, 1.0, _push)
 
 func _gear_n(kmh: float) -> int:
 	var g := 1
@@ -1356,6 +1363,8 @@ func _rpm_target(kmh: float) -> float:
 	if not car.engine_on:
 		return 0.0
 	var g := _gear_n(kmh)
+	if Islamabad.long: # as fast as the wheels turn it in that gear
+		return maxf(0.98 * kmh / _shift(g) * lerpf(0.45, 1.0, _push), 0.26 + (0.4 * absf(car.throttle) if g == 1 else 0.0))
 	var frac: float = (kmh - _shift(g - 1)) / (_shift(g) - _shift(g - 1))
 	var r := lerpf(0.26 if g == 1 else 0.55, 0.98, clampf(frac, 0.0, 1.0))
 	return maxf(r, 0.26 + (0.55 if g == 1 and car.spec.style == "BIKE" else 0.4) * absf(car.throttle))
@@ -1434,6 +1443,8 @@ func _process(delta: float) -> void:
 		var kmh := absf(fwd_v) * 3.6
 		speed_label.text = "%d km/h" % roundi(kmh)
 		_show_switches()
+		if Islamabad.long:
+			_push = lerpf(_push, car.foot.x, 1.0 - exp(-1.2 * delta))
 		gear_label.text = _gear(kmh)
 		var revs := _rpm_target(kmh)
 		var pace := 9.0 if car.engine_on else 4.0
@@ -1453,6 +1464,8 @@ func _process(delta: float) -> void:
 		var on := _place(car.global_position)
 		var way: bool = open_world and borders.on(car.global_position) >= 0 # between two regions
 		var bar: String = borders.loading(car.global_position) if way else own.loading(car.global_position) if own is Islamabad else ""
+		if bar == "" and Islamabad.long and map_name == "islamabad":
+			bar = Long.told(-own.to_border(car.global_position, "l01"))
 		if bar:
 			lap_label.visible = true # _race_update() sets it anew every frame
 			lap_label.text = bar

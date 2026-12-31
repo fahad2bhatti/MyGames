@@ -12,10 +12,11 @@ const WAIT := 0.7           # s the man in the booth needs
 const TOLL := 20            # of the score
 const FINE := 200
 const LIFT := 1.4           # rad
-const RESTS := {hasan = "BHERA REST AREA", attock = "INDUS REST AREA"}
-const PUMPS := {hasan = ["SITARA PETROL", Color(0.04, 0.24, 0.13), "SITARA MART", "", "SULTAN CHAI"], attock = ["DARYA FUEL", Color(0.03, 0.09, 0.30), "DARYA STORE", "", "ATTOCK TIKKA"]}
+const RESTS := {hasan = "BHERA REST AREA", attock = "INDUS REST AREA", l05 = "MARGALLA REST AREA", l10 = "HAZARA REST AREA"}
+const PUMPS := {hasan = ["SITARA PETROL", Color(0.04, 0.24, 0.13), "SITARA MART", "", "SULTAN CHAI"], attock = ["DARYA FUEL", Color(0.03, 0.09, 0.30), "DARYA STORE", "", "ATTOCK TIKKA"],
+	l05 = ["SITARA PETROL", Color(0.04, 0.24, 0.13), "SITARA MART", "", "SULTAN CHAI"], l10 = ["DARYA FUEL", Color(0.03, 0.09, 0.30), "DARYA STORE", "", "HAZARA TIKKA"]}
 const SHOPS := [["BURGER ADDA", Color(0.55, 0.05, 0.03)], ["KARAHI HOUSE", Color(0.50, 0.24, 0.02)], ["CHAI JUNCTION", Color(0.04, 0.22, 0.20)], ["MITHAI & BAKERS", Color(0.36, 0.05, 0.20)], ["PIZZA TANDOOR", Color(0.07, 0.22, 0.07)]]
-const SIGHTS := {"TAXILA": "DHARMARAJIKA STUPA", "HASAN ABDAL": "GURDWARA PANJA SAHIB", "ATTOCK": "ATTOCK FORT"}
+const SIGHTS := {"TAXILA": "DHARMARAJIKA STUPA", "HASAN ABDAL": "GURDWARA PANJA SAHIB", "ATTOCK": "ATTOCK FORT", "HARIPUR": "HARKISHAN GARH FORT"}
 const BLUE := Color(0.02, 0.10, 0.36)
 const BROWN := Color(0.24, 0.10, 0.03) # boards to old places
 const PALE := Color(0.62, 0.61, 0.58)
@@ -304,8 +305,8 @@ func _exit(e: Dictionary, first: int) -> void:
 	var spurs: Array = land._spurs
 	var road: Dictionary = spurs[first] # from beyond the motorway to the city
 	var name_: String = e.name
-	var ends: Array = land.ends
-	var to := {-1: ends[0].title, 1: ends[1].title}
+	var to := {-1: land.toward(-1), 1: land.toward(1)}
+	var here: String = land.road_name()
 	for way: int in [1, -1]:
 		for k in range(first + 1, first + 5): # left of the motorway behind and before the crossroad, then right; their lines begin at the motorway
 			var v: int = [1, 1, -1, -1][k - first - 1]
@@ -314,16 +315,16 @@ func _exit(e: Dictionary, first: int) -> void:
 			var s: Dictionary = spurs[k]
 			var after := (k - first - 1) % 2 == 0 # behind the crossroad for who drives north
 			if after == (way > 0): # one drives up here: against its points
-				_sign(s.line, s.line.size() - 30, -1.0, s.half[-30], [[to[way], ""], ["MOTORWAY M-1", ""]], BLUE, 1)
+				_sign(s.line, s.line.size() - 30, -1.0, s.half[-30], [[to[way], ""], [here, ""]], BLUE, 1)
 			else:
 				_sign(s.line, 78, 1.0, s.half[78], [["SPEED LIMIT", "60"]], BLUE)
 				_sign(s.line, s.line.size() - 14, 1.0, s.half[-14], [[name_, ""], [SIGHTS[name_], ""]], land.GREEN, 3 if v == e.side else 2) # to the other side it goes over the bridge
 	var line: PackedVector3Array = road.line
 	var over := 34 # its point over the middle of the motorway: 104 m from its beginning
 	var near := over + 32
-	_sign(line, near + 14, -1.0, 5.0, [[to[-e.side], ""], ["MOTORWAY M-1", ""]], BLUE, 3)
-	_sign(line, near + 24, -1.0, 5.0, [[to[e.side], ""], ["MOTORWAY M-1", ""]], BLUE, 1)
-	_sign(line, over - 18, -1.0, 5.0, [[to[e.side], ""], ["MOTORWAY M-1", ""]], BLUE, 2)
+	_sign(line, near + 14, -1.0, 5.0, [[to[-e.side], ""], [here, ""]], BLUE, 3)
+	_sign(line, near + 24, -1.0, 5.0, [[to[e.side], ""], [here, ""]], BLUE, 1)
+	_sign(line, over - 18, -1.0, 5.0, [[to[e.side], ""], [here, ""]], BLUE, 2)
 	_sign(line, near + 20, 1.0, 5.0, [["WELCOME TO", ""], [name_, ""]], land.GREEN)
 	_sight(name_, Transform3D(Basis(Vector3.UP, e.face), e.sight), e.size)
 
@@ -374,7 +375,7 @@ func _sight(name_: String, t: Transform3D, r: float) -> void:
 			parts += [[life._box(9.0, 8.5, 5.0), life._at(0, 4.2, 18.4), white], [life._box(4.0, 5.0, 5.1), life._at(0, 2.5, 18.4), Color(0.06, 0.05, 0.04)], [_dome(2.4, 2.6), life._at(0, 8.4, 18.4), gold]]
 			parts.append([life._pole(0.16, 0.1, 17.0, 8), life._at(9.0, 8.5, 20.0), Color(0.80, 0.42, 0.03)])
 			parts.append([life._box(3.4, 2.0, 0.05), life._at(10.8, 15.6, 20.0), Color(0.85, 0.42, 0.02)])
-		"ATTOCK": # the fort on the river: walls with round towers, battlements, a gate
+		"ATTOCK", "HARIPUR": # the fort on the river: walls with round towers, battlements, a gate
 			var wall := Color(0.46, 0.35, 0.24)
 			var w := r - 7.0
 			for side in 4:

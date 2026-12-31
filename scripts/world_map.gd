@@ -26,6 +26,7 @@ const PLACES := [["DESERT", Vector2(100, -25900)], ["SEHRABAD", Vector2(-880, -2
 
 const ISB := preload("res://scripts/islamabad.gd") # Islamabad and the places north of it are a world of their own
 const Pak := preload("res://scripts/pak.gd")
+const Long := preload("res://scripts/long.gd") # LONG DRIVE: another one instead
 const ISB_LAND := [[2600, Color(0.13, 0.23, 0.10)], [7400, Color(0.13, 0.23, 0.10)]]
 const ISB_PLACES := [["FAISAL MASJID", Vector2(-1208, 6192)], ["FAISAL AVENUE", Vector2(-640, 6950)], ["DAMAN-E-KOH", Vector2(450, 5050)], ["PIR SOHAWA", Vector2(760, 2950)], ["F-7", Vector2(300, 6600)], ["E-7", Vector2(-250, 6280)]]
 
@@ -54,11 +55,14 @@ func setup(m: Node) -> void:
 	if m.own is ISB:
 		_world = Rect2(ISB.Data.AT, Vector2(ISB.Data.SIZE) * ISB.Data.CELL)
 		_bands = ISB_LAND
-		_places = ISB_PLACES.duplicate()
-		for nm: String in Pak.ORDER:
-			var r: Array = Pak.Places.ROADS[nm]
+		_places = Long.TOWNS.map(func(t: Array) -> Array: return [t[0], Long.spot(t[1])]) if ISB.long else ISB_PLACES.duplicate()
+		var roads: Dictionary = Long.Real.ROADS if ISB.long else Pak.Places.ROADS
+		for nm: String in roads:
+			var r: Array = roads[nm]
 			for i in range(0, r.size(), 2):
 				_world = _world.expand(Vector2(r[i], r[i + 1]))
+			if ISB.long:
+				continue
 			var k := r.size() / 4 * 2
 			var exits: Array = Pak.Places.PLACES[nm].get("exits", [])
 			for e: Dictionary in exits:
@@ -66,6 +70,8 @@ func setup(m: Node) -> void:
 			if not exits.any(func(e: Dictionary) -> bool: return e.name == Pak.Places.PLACES[nm].title): # HASAN ABDAL and ATTOCK are cities
 				_places.append([Pak.Places.PLACES[nm].title, Vector2(r[k], r[k + 1])])
 		_world = _world.grow(600.0)
+		if ISB.long: # Abbottabad below the title
+			_world = _world.grow_side(SIDE_RIGHT, 9000.0)
 	_u = m._ui_size.y / 390.0
 	layer = 9 # under the pause menu
 	visible = false
@@ -197,14 +203,17 @@ func pins() -> Array: # [text, x and z, colour]
 	return all
 
 func dots() -> Array: # [x and z, colour] for the minimap
-	return pins().map(func(p): return [p[1], p[2]]) + friends().map(func(f): return [_flat(f[1]), f[2]])
+	return pins().map(func(p): return [p[1] - _origin(), p[2]]) + friends().map(func(f): return [_flat(f[1]), f[2]])
 
 func how_far(q: Vector2) -> String:
 	var d := _flat(_main.car.global_position).distance_to(q)
 	return "%d m" % (roundi(d / 10.0) * 10) if d < 995.0 else "%.1f km" % (d / 1000.0)
 
-static func _flat(p: Vector3) -> Vector2:
-	return Vector2(p.x, p.z)
+func _origin() -> Vector2: # where the car's place counts from, see long.gd
+	return Vector2(_main.own.origin.x, _main.own.origin.z) if _main.own is ISB else Vector2.ZERO
+
+func _flat(p: Vector3) -> Vector2: # on the map
+	return Vector2(p.x, p.z) + _origin()
 
 # ---------------- The view ----------------
 func to_map(q: Vector2) -> Vector2:
@@ -287,12 +296,10 @@ func _roads() -> void:
 		var town := ISB.streets()
 		for l in town:
 			_line(l, 1 if l != town[-1] else 3, STREET if l != town[-1] else ROAD, 8.0)
-		for nm: String in Pak.ORDER:
-			var pts := PackedVector2Array()
-			for i in range(0, Pak.Places.ROADS[nm].size(), 2):
-				pts.append(Vector2(Pak.Places.ROADS[nm][i], Pak.Places.ROADS[nm][i + 1]))
-			_line(pts, 1, ROAD, 12.0)
-		for l: Array in Pak.Places.STREETS: # exits of the motorway, and the cities they lead to
+		var roads: Dictionary = Long.Real.ROADS if ISB.long else Pak.Places.ROADS
+		for nm: String in roads:
+			_line(_points(PackedFloat32Array(roads[nm]), 2), 1, ROAD, 12.0)
+		for l: Array in Long.Real.STREETS if ISB.long else Pak.Places.STREETS: # exits of the motorway, and the cities they lead to
 			_line(_points(PackedFloat32Array(l), 2), 1, STREET, 8.0)
 		return
 	var ring := _points(preload("res://scripts/world_data.gd").pts(), 3)
@@ -396,7 +403,7 @@ func _draw_marks() -> void: # over the road: who and how far
 			var near: bool = _main.car.global_position.distance_to(f[1]) < 60.0
 			_mark(cam.unproject_position(at), f[0] if near else "%s  %s" % [f[0], how_far(_flat(f[1]))], f[2])
 	for p: Array in pins():
-		var at := Vector3(p[1].x, _main.car.global_position.y + 1.0, p[1].y) # shortcut: as high as the car; ask the ground there if it looks wrong on a slope
+		var at := Vector3(p[1].x - _origin().x, _main.car.global_position.y + 1.0, p[1].y - _origin().y) # shortcut: as high as the car; ask the ground there if it looks wrong on a slope
 		if not cam.is_position_behind(at):
 			var to := cam.unproject_position(at)
 			_diamond(marks, to, p[2], 7.0 * _u)

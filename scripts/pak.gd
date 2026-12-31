@@ -52,16 +52,16 @@ var _edge: Array[PackedFloat32Array] = [] # ...to the left and to the right: fur
 var _spurs := []                  # ramps, service areas and the roads to the cities: {line, half, bits (see make_pak.py), rail, box}
 var _more: Motorway               # what belongs to the motorway only
 var _busy := []                   # [from, to, side]: points beside which no board may stand; side 1 left, -1 right, 0 both
+var _closed := false              # its far end is where the road ends
 var _open: Array[int] = []        # first and last point outside the tunnels
 var _shift := 0.0 # m along the way from Islamabad to this place's first point
 
 func build(main: Node) -> void:
 	_begin(main)
 	place = main.map_name
-	motor = place in ["motorway", "hasan", "attock"]
-	_d = Places.PLACES[place]
+	_d = _data()
 	AIR = {fog_density = 0.0017, fog_sky_affect = 0.3, haze = Color(0.80, 0.77, 0.71)} if motor else {fog_density = 0.00013} # dust over the plains, clear mountains
-	_all = FileAccess.get_file_as_bytes("res://assets/pak_%s.bin" % place).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).to_float32_array()
+	_all = FileAccess.get_file_as_bytes(_file("bin")).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).to_float32_array()
 	var h := _part("HILL")
 	var line := PackedVector3Array()
 	for i in range(0, h.size(), 4):
@@ -70,15 +70,10 @@ func build(main: Node) -> void:
 		line.append(Vector3(h[i], h[i + 2], h[i + 1]))
 		half.append(h[i + 3])
 	var last := line.size() - 1
-	var no := ORDER.find(place)
 	_open = [_d.mouths[0], _d.mouths[1] if _d.mouths[1] > 0 else last]
-	var back := line.slice(0, _open[0] + 1)
-	back.reverse()
-	ends.append({to = ORDER[no - 1] if no else "islamabad", title = Places.PLACES[ORDER[no - 1]].title if no else "ISLAMABAD", line = back, mouth = 0})
-	if _open[1] < last:
-		ends.append({to = ORDER[no + 1], title = Places.PLACES[ORDER[no + 1]].title, line = line.slice(_open[1]), mouth = 0})
+	var no := _way_out(line)
 	for i in line.size():
-		var out := mini(i - _open[0], _open[1] - i) if _open[1] < last else i - _open[0] # points from the nearer mouth
+		var out := mini(i - _open[0] if _open[0] else 99, _open[1] - i if _open[1] < last else 99) # points from the nearer mouth
 		_rail.append(lerpf(TUBE - 0.6, half[i] + 1.4, clampf(out / 8.0, 0.0, 1.0)))
 	for side in 2:
 		var edge := _rail.duplicate()
@@ -86,8 +81,6 @@ func build(main: Node) -> void:
 		for i in gaps.size() / 2:
 			edge[i] = maxf(edge[i], gaps[2 * i + side])
 		_edge.append(edge)
-	for nm in ORDER.slice(0, no):
-		_shift += (Places.PLACES[nm].points - 1) * STEP
 	_ground(_part("LAND"))
 	_road_north(line)
 	_side = Roadside.new()
@@ -110,10 +103,29 @@ func build(main: Node) -> void:
 	_all.clear()
 	add_to_group(&"headlights")
 
+func _data() -> Dictionary: # what the tool says of this place
+	motor = place in ["motorway", "hasan", "attock"]
+	return Places.PLACES[place]
+
+func _file(kind: String) -> String:
+	return "res://assets/pak_%s.%s" % [place, kind]
+
+func _way_out(line: PackedVector3Array) -> int: # to the places on both sides; the number of this one
+	var no := ORDER.find(place)
+	var back := line.slice(0, _open[0] + 1)
+	back.reverse()
+	ends.append({to = ORDER[no - 1] if no else "islamabad", title = Places.PLACES[ORDER[no - 1]].title if no else "ISLAMABAD", line = back, mouth = 0})
+	_closed = _open[1] == line.size() - 1
+	if not _closed:
+		ends.append({to = ORDER[no + 1], title = Places.PLACES[ORDER[no + 1]].title, line = line.slice(_open[1]), mouth = 0})
+	for nm in ORDER.slice(0, no):
+		_shift += (Places.PLACES[nm].points - 1) * STEP
+	return no
+
 func _earth(plain: bool) -> ShaderMaterial:
 	var m := Land.material("pak", LOOK, WHERE, plain)
 	m.shader = Gfx._shader("pak earth%d%d" % [int(plain), int(Gfx.high())], m.shader.code.replace("	ALBEDO = col;", GROWN))
-	m.set_shader_parameter("mask", load("res://assets/pak_%s.png" % place))
+	m.set_shader_parameter("mask", load(_file("png")))
 	m.set_shader_parameter("box", _mask_box())
 	m.set_shader_parameter("look", _d.look)
 	m.set_shader_parameter("snow", _d.snow)
@@ -143,7 +155,7 @@ func _road_north(line: PackedVector3Array) -> void:
 	for side in 2:
 		var held := PackedByteArray()
 		for i in line.size():
-			held.append(int(_edge[side][i] == _rail[i]))
+			held.append(int(_edge[side][i] < _rail[i] + 0.36)) # up to the first point of a ramp's own rail
 		_fence(line, _rail, 1.0 - 2.0 * side, held, _open[0], _open[1], posts)
 	for s: Dictionary in _spurs:
 		for bit: int in [1, 2]:
@@ -181,7 +193,7 @@ func _road_north(line: PackedVector3Array) -> void:
 		var mm: MultiMeshInstance3D = _main._mm(post, posts.slice(k, k + 240), false)
 		mm.visibility_range_end = 260.0
 		mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if ends.size() == 1: # the way over the border is closed
+	if _closed: # the way over the border is closed
 		var i := _open[1] - 3
 		var way := _left(i).orthogonal()
 		_blocks(PackedFloat32Array([_main._trk[i].x, _main._trk_y[i], _main._trk[i].y, atan2(way.x, way.y), half[i]]))
@@ -302,6 +314,12 @@ func _beside(p: Vector3) -> bool: # in a city, or on a road to it
 					return true
 	return false
 
+func road_name() -> String: # for the boards of motorway.gd
+	return "MOTORWAY M-1"
+
+func toward(way: int) -> String: # where the road leads to, 1 north, -1 south
+	return ends[int(way > 0)].title
+
 func title() -> String:
 	return _d.title
 
@@ -323,7 +341,7 @@ func rescue(p: Vector3, face: Vector2) -> Array:
 		var to := _street(p, face)
 		if Vector2(p.x - to[0].x, p.z - to[0].z).length() < _off(p):
 			return to
-	var i := clampi(int(_main._nearest(p).x), 2, half.size() - (8 if ends.size() == 1 else 3)) # this side of the block at its end
+	var i := clampi(int(_main._nearest(p).x), 2, half.size() - (8 if _closed else 3)) # this side of the block at its end
 	var l := _left(i)
 	return _lane(i, 1.0 if Vector2(-l.y, l.x).dot(face) >= 0.0 else -1.0)
 
@@ -411,8 +429,9 @@ func _water() -> void:
 			g.col.append(Color.WHITE)
 		g.idx.append_array([n, n + 1, n + 2, n, n + 2, n + 3])
 	var m: ShaderMaterial = Gfx._water_mat().duplicate()
-	m.set_shader_parameter("deep", WATER[place][0])
-	m.set_shader_parameter("shallow", WATER[place][1])
+	var tint: Array = WATER.get(place, WATER.hasan)
+	m.set_shader_parameter("deep", tint[0])
+	m.set_shader_parameter("shallow", tint[1])
 	_commit("Water", m, 0.0, null)
 
 # ---------------- Trees and rocks ----------------
@@ -454,7 +473,7 @@ func _trees() -> void:
 	add_child(trees)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var broad: bool = motor or place == "abbott"
+	var broad: bool = motor or place == "abbott" or long
 	if broad:
 		trees.grove(_spread("WOODS", rng, Vector2(1.0, 1.6), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
 		trees.grove(_spread("DEEP", rng, Vector2(1.1, 1.7), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
@@ -483,6 +502,9 @@ static func spots() -> Array:
 			m += (d.points - 1) * STEP
 	return _spots
 
+func _names() -> Array:
+	return spots()
+
 static func far(m: float) -> String:
 	return "%d km" % roundi(m / 1000.0) if m > 950.0 else "%d m" % (roundi(m / 50.0) * 50)
 
@@ -490,14 +512,14 @@ static func far(m: float) -> String:
 func ahead(i: int, way: int) -> Array:
 	var here := _shift + i * STEP
 	var all := []
-	for s: Array in spots():
+	for s: Array in _names():
 		var m: float = (s[1] - here if way > 0 else here - s[2])
 		if m > 180.0:
 			all.append([s[0], m, s[3]])
 	all.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1])
 	var out := all.slice(0, 1)
 	for s: Array in all.slice(1):
-		if s[2] and (out.size() < 2 or s[0] in ["HUNZA", "ISLAMABAD"]):
+		if s[2] and (out.size() < 2 or s[0] in ["HUNZA", "ISLAMABAD"] or long and s[0] == "ABBOTTABAD"):
 			out.append(s)
 	return out.map(func(s: Array) -> Array: return [s[0], far(s[1])])
 
@@ -547,6 +569,9 @@ func board(i: int, way: int, rows: Array, back: Color, arrow := 0, ink := Color.
 	var bank := -INF # the highest ground under it
 	for x: float in [-0.5, 0.0, 0.5]:
 		bank = maxf(bank, ground(t * Vector3(x * wide, 0, 0.5)))
+	if motor and arrow == 1 and ink == Color.WHITE and bank > t.origin.y + 4.9: # a cutting that would swallow it
+		arch(i, way, rows, [], back)
+		return
 	t.origin.y = clampf(bank - 1.45, t.origin.y - 2.5, t.origin.y + 3.0)
 	for k in range(2, 26, 2):
 		var q := on(i - k * way, -way * (_rail[i] + 3.5))
@@ -599,10 +624,10 @@ func _boards() -> void:
 	for way: int in [1, -1]:
 		var a := _open[0] if way > 0 else _open[1]
 		var b := _open[1] if way > 0 else _open[0]
-		if way < 0 and ends.size() == 1:
+		if way < 0 and _closed:
 			a -= 12
 		# out of the tunnel: where this is; the back of it says where that tunnel leads to
-		var behind := ahead(a, -way).slice(0, 2) if ends.size() == 2 or way > 0 else []
+		var behind := ahead(a, -way).slice(0, 2) if not _closed or way > 0 else []
 		if half[a + 26 * way] > MEDIAN:
 			behind = []
 		arch(a + 22 * way, way, [["MOTORWAY  M-1" if green else "WELCOME TO " + title, ""], ["%s   %d m ABOVE THE SEA" % [NUMBER[place], height(a + 22 * way)], ""]], behind, BLUE)
@@ -623,7 +648,7 @@ func _boards() -> void:
 				board(k[0] - 125 * way, way, [[k[1], far(375.0)]], GREEN, 1)
 			if (k[0] - a) * way > 40 and (b - k[0]) * way > 40:
 				board(k[0] - 8 * way, way, [[k[1], ""], ["%d m" % (4173 if k[1] == "BABUSAR TOP" else height(k[0])), ""]], BLUE)
-		if ends.size() == 2 or way < 0:
+		if not _closed or way < 0:
 			var to: Dictionary = ends[1 if way > 0 else 0]
 			board(b - 105 * way, way, [["TUNNEL", "300 m"], ["TO " + to.title, ""]], YELLOW, 1, Color(0.03, 0.03, 0.03))
 			board(b - 48 * way, way, [["HEADLIGHTS ON", ""]], BLUE)

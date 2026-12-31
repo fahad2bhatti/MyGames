@@ -53,7 +53,7 @@ func _road() -> void:
 	_check(not land.lost(car.global_position) and absf(land.guard(car.global_position)[1]) < land.guard(car.global_position)[2], "a drive starts on the road")
 	var bad := []
 	var open := []
-	for i in range(1, n - (1 if land.ends.size() == 2 else 8), 2): # Passu ends at a block
+	for i in range(1, n - (8 if land._closed else 1), 2): # Passu ends at a block
 		for off: float in [-0.92, -0.5, 0.06, 0.5, 0.92]:
 			var p: Vector3 = land.on(i, off * land.half[i])
 			var hit := _ray(p + Vector3(0.013, 3.0, 0.017), p + Vector3(0.013, -2.0, 0.017))
@@ -61,7 +61,8 @@ func _road() -> void:
 				bad.append([i, off, hit.position.y - p.y if hit else INF, hit.collider.get_parent().name if hit else ""])
 		if i % 6 == 1:
 			for s: float in [1.0, -1.0]: # a car must not get out anywhere
-				var hit := _ray(land.on(i, s * land.half[i] * 0.8, 1.2), land.on(i, s * (land._edge[int(s < 0.0)][i] + 5.0), 1.2)) # that of the ramp where one runs along
+				var beside: Vector3 = (land.on(i + 1, 0.0) - land.on(i, 0.0)) * 0.1 # not right through the joint of two pieces
+				var hit := _ray(land.on(i, s * land.half[i] * 0.8, 1.2) + beside, land.on(i, s * (maxf(land._edge[int(s < 0.0)][i], land._edge[int(s < 0.0)][i + 1]) + 5.0), 1.2) + beside) # that of the ramp where one runs along
 				if hit.is_empty():
 					open.append([i, s])
 	_check(bad.is_empty(), "asphalt under all %d points of the road %s" % [n, bad.slice(0, 5)])
@@ -96,7 +97,11 @@ func _road() -> void:
 		var row: Array = land.ahead(land._open[0] + 40 if way > 0 else land._open[1] - 40, way)
 		print("       to the %s: %s" % ["north" if way > 0 else "south", row])
 		_check(row.size() >= 1, "boards know what lies ahead")
-	main.car.global_position = land.on(n / 2, land.half[n / 2] + 30.0, 4.0)
+	var mid := n / 2
+	while land._beside(land.on(mid, land.half[mid] + 30.0)): # not in a service area
+		mid += 10
+	main.car.global_position = land.on(mid, land.half[mid] + 30.0, 4.0)
+	main._nearest(car.global_position)
 	_check(land.lost(car.global_position), "over the rail is off the track")
 
 func _drive() -> void:
@@ -129,7 +134,7 @@ func _go(way: int, on: bool) -> void:
 		for k in range(2, 40): # a bend within braking distance decides
 			var a := clampi(i + k * way, 2, m - 3)
 			var bend: float = absf((main._trk[a] - main._trk[a - 2]).angle_to(main._trk[a + 2] - main._trk[a])) / 6.0
-			limit = minf(limit, sqrt(8.5 / maxf(bend, 0.0004) + 2.0 * 5.0 * maxf(k * 3.0 - 8.0, 0.0)))
+			limit = minf(limit, sqrt((8.5 if car.spec.calm == 1.0 else 5.0) / maxf(bend, 0.0004) + 2.0 * 5.0 * maxf(k * 3.0 - 8.0, 0.0)))
 		var j := i + (3 + int(speed * 0.16)) * way
 		var aim: Vector3 = here.on(clampi(j, 0, m - 1), -way * here.half[clampi(j, 0, m - 1)] * 0.45)
 		if here.motor and here._d.toll > 0: # keep to a lane of the plaza, and pay
@@ -137,7 +142,7 @@ func _go(way: int, on: bool) -> void:
 				aim = here.on(j, -way * 13.0)
 			limit = minf(limit, _pay(here._more, way, 13.0))
 		if j < 0 or j >= m: # into the next place
-			var e: Dictionary = here.ends[1 if way > 0 else 0]
+			var e: Dictionary = (here.ends + here.seams)[-1 if way > 0 else 0]
 			aim = e.line[-1] + (e.line[-1] - e.line[-2]).normalized() * 14.0
 		var to: Vector3 = car.global_transform.affine_inverse() * aim
 		car.steer_override = clampf(atan2(to.x, to.z) * 2.2, -1.0, 1.0)

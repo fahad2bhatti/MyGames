@@ -67,6 +67,7 @@ TOWNS = {
     "taxila": dict(title="TAXILA", mid=(33.7440, 72.8230), box=(-880, -560, 20, 330), gate=(-430, 330), sight=(-250, -330, 34)),
     "hasan": dict(title="HASAN ABDAL", mid=(33.8200, 72.6890), box=(-620, -430, 330, 470), gate=(-620, 20), sight=(-110, 78, 38)),
     "attock": dict(title="ATTOCK", mid=(33.7680, 72.3610), box=(-1000, -490, 60, 290), gate=(-1000, 85), sight=(-150, -330, 36)),
+    "haripur": dict(title="HARIPUR", mid=(33.9965, 72.9345), box=(-640, -600, 330, 300), gate=(-640, 172), sight=(-200, -430, 36)), # make_long.py
 }
 STREETS = ["trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street"]
 
@@ -267,7 +268,7 @@ def ramp(road, half, gaps, noses, c, v, e): # on side v (1 left) of the motorway
     return {k: np.array(v_) for k, v_ in out.items()}
 
 def crossroad(road, c, side, far): # over the motorway, from the ramps on its other side to the city `far` m away
-    w = np.arange(-(MEET + 9.0), far + 0.1, STEP)
+    w = np.arange(-(MEET + 9.0), far + STEP - 0.1, STEP) # right up to the street
     p = np.array([beside(road, c, side * v) for v in w])
     a = np.abs(w)
     bits = np.where((np.abs(a - MEET) > 9.0) & (w < 170.0), 3, 0) | np.where(a < SPAN, 4, 0)
@@ -314,6 +315,8 @@ class City:
         # the gate: a large street's end on the edge of the box; whatever cannot be reached from it goes
         big = ("trunk", "primary", "secondary", "tertiary")
         g, k = min(((i, k) for i, (q, kind, ends) in enumerate(parts) if kind in big for k in (0, -1) if ends[k]), key=lambda t: math.dist(parts[t[0]][0][t[1]], c["gate"]))
+        # the other half of a dual road comes in beside it: the gate is in the middle of the two
+        twin = [(i, e) for i, (q, kind, ends) in enumerate(parts) if kind in big for e in (0, -1) if ends[e] and i != g and math.dist(q[e], parts[g][0][k]) < 16.0]
         at = defaultdict(list)
         for i, (q, _, _) in enumerate(parts):
             for v in q:
@@ -326,7 +329,7 @@ class City:
                         seen.add(j)
                         todo.append(j)
         nodes = {v: len(set(at[v]) & seen) for v in at}
-        self.lines, self.bars = [], []
+        self.lines, self.bars, mouths = [], [], []
         for i in sorted(seen):
             q, kind, ends = parts[i]
             p = resample(q, 1.0)
@@ -337,7 +340,10 @@ class City:
                 if nodes[q[e]] > 1 and not ends[e]:
                     d = unit(p[e] - p[inner])
                     p = np.r_[[p[0] + d * 1.8], p] if e == 0 else np.r_[p, [p[-1] + d * 1.8]]
-                if ends[e] and len(p) > 8 and (i, e) != (g, k):
+                if (i, e) in twin or twin and (i, e) == (g, k): # up to the road from the motorway
+                    mouths.append(p[e])
+                    p = np.r_[[p[0] + unit(p[0] - p[4]) * 4.0], p] if e == 0 else np.r_[p, [p[-1] + unit(p[-1] - p[-5]) * 4.0]]
+                elif ends[e] and len(p) > 8 and (i, e) != (g, k):
                     d = unit(p[e] - p[4 if e == 0 else -5])
                     self.bars.append((p[e] - d * 6.0, d, HALF[kind]))
             if i == g:
@@ -346,6 +352,8 @@ class City:
             p = resample(p, 5.0)
             if p is not None:
                 self.lines.append((p, HALF[kind], kind in big))
+        if twin:
+            self.gate = np.mean(mouths, 0)
         x0, z0, x1, z1 = c["box"]
         self.im = Image.new("L", (int((x1 - x0 + 40) / PX), int((z1 - z0 + 40) / PX)))
         d = ImageDraw.Draw(self.im)
@@ -439,19 +447,21 @@ def gap_to(lines, x, z): # m from points to the nearest edge of roads [points, h
         best[i] = np.minimum(best[i], np.hypot(*np.moveaxis(r - d * u[..., None], -1, 0)).min(1) - h)
     return best
 
-def build(job):
-    name, turn_in, turn_out = job
-    pl = Place(name)
+def build(job): # (name, how far the tunnels at both ends turn), or a piece of make_long.py's road, which knows its line, width and heights
+    own = not isinstance(job, tuple)
+    name, turn_in, turn_out = (job.c.get("like", job.name), 0, 0) if own else job
+    pl = job if own else Place(name)
     c = pl.c
-    rng = np.random.default_rng([nm for nm in ORDER if nm not in M1].index(name) + 3 if name not in M1 else 20 + ORDER.index(name)) # the mountains stay as they were before the motorway grew
-    pl.line(turn_in, turn_out)
+    rng = np.random.default_rng(pl.seed) if own else np.random.default_rng([nm for nm in ORDER if nm not in M1].index(name) + 3 if name not in M1 else 20 + ORDER.index(name)) # the mountains stay as they were before the motorway grew
+    if not own:
+        pl.line(turn_in, turn_out)
     road, (m0, m1) = pl.road, pl.mouths
     n = len(road)
     motor = c["half"] > 9
-    half = np.full(n, c["half"])
+    half = pl.half.copy() if own else np.full(n, c["half"])
     s = np.arange(n) * STEP
     for m, way in ((m0, 1), (m1, -1)): # as wide as the tunnel at its mouth
-        if m == m1 and pl.last:
+        if own or m == m1 and pl.last:
             continue
         t = np.clip(((s - s[m]) * way - 15) / (260 if motor else 100), 0, 1)
         half = half * (t * t * (3 - 2 * t)) + TUBE * (1 - t * t * (3 - 2 * t))
@@ -480,6 +490,8 @@ def build(job):
     for city, *_ in cities:
         lo, hi = np.minimum(lo, city.corners().min(0) - 90), np.maximum(hi, city.corners().max(0) + 90)
     at = road[m0] - np.ceil((road[m0] - lo) / 200) * 200
+    if own: # all pieces on one grid
+        at = pl.grid + np.floor((lo - pl.grid) / 200) * 200
     size = (np.ceil((hi - at) / 200) * TILE + 1).astype(int) # points: x, z
     X, Z = np.meshgrid(at[0] + np.arange(size[0]) * CELL, at[1] + np.arange(size[1]) * CELL)
     real = pl.height(X, Z)
@@ -549,6 +561,8 @@ def build(job):
         y[:m0 + 8], y[m1 - 8:] = y[m0 + 8], y[m1 - 8]
         hy = np.convolve(np.pad(y, len(kern) // 2, mode="edge"), kern, "valid")
     hy[:m0 + 1], hy[m1:] = hy[m0], hy[m1]
+    if own:
+        hy, over = pl.hy, pl.over
     for city, i, side, cross in cities: # over the motorway, down to the ground, and level into the city
         a = np.abs(cross["w"])
         y = hy[i] + DECK - 0.05 * np.maximum(a - SPAN, 0)
@@ -567,7 +581,10 @@ def build(job):
     away, edge, bank_, num, den = np.full(H.shape, 1e9), np.full(H.shape, 1e9), np.full(H.shape, 1e9), np.zeros(H.shape), np.zeros(H.shape)
     lid = np.full(H.shape, 1e9) # where a ramp climbs away beside the motorway, its bank must not lie on the lower one
     r = 34
+    here, top = np.full(H.shape, 1e9), np.full(H.shape, 1e9) # the point of the road next to each corner: how far it is, how high
     all_ = [(road[i], half[i], hy[i], bool(over[i]), True) for i in range(m0, m1 + 1)] + [(p, h, y, bool(b & 4), False) for sp in spurs for p, h, y, b in zip(sp["p"], sp["half"], sp["y"], sp["bits"])]
+    if own: # the road goes on beyond its ends
+        all_ += pl.beyond
     for (x, z), h, y, high, main in all_:
         a, b = int(round((z - at[1]) / CELL)), int(round((x - at[0]) / CELL))
         w = (slice(max(a - r, 0), a + r + 1), slice(max(b - r, 0), b + r + 1))
@@ -575,8 +592,12 @@ def build(job):
         d = np.sqrt(d2)
         if main:
             away[w] = np.minimum(away[w], d)
+            top[w] = np.where(d - h < 4.0, np.where(d < here[w], y, top[w]), top[w])
+            here[w] = np.minimum(here[w], d)
         edge[w] = np.minimum(edge[w], d - h)
         if high:
+            if own and main: # no hill under a bridge, whatever the heights from space say
+                H[w] = np.minimum(H[w], y - 4.0 + 0.6 * np.maximum(d - h - 5.0, 0))
             continue
         bank_[w] = np.minimum(bank_[w], d - h)
         if spurs:
@@ -594,7 +615,7 @@ def build(job):
     t = np.clip((bank_ - 4.5) / np.clip(1.35 * np.abs(lie - H), 14, 75), 0, 1)
     H = np.where(den > 0, lie * (1 - t * t * (3 - 2 * t)) + H * t * t * (3 - 2 * t), H)
     H = np.minimum(H, lid)
-    ends = [(m0, -1, range(m0, -1, -1))] + ([] if pl.last else [(m1, 1, range(m1, n))])
+    ends = [(m0, -1, range(m0, -1, -1))] * (m0 > 0) + ([] if own or pl.last else [(m1, 1, range(m1, n))])
     for m, _, tube in ends:
         way = -pl.inn if m == m0 else pl.out
         H = tunnel_land(H, X, Z, road[list(tube)], hy[m], way)
@@ -624,7 +645,10 @@ def build(job):
         sights.append((city, i, side, (*city.to(city.sight), city.level, math.atan2(*face)), float(at_(H, *city.at))))
     bed = 0.35 * np.clip((7.0 - np.minimum(edge, town_edge)) / 5.0, 0, 1)
     q8 = lambda a: np.round(a * 64) / 64 # finer than anybody sees, and packs into a third
-    H = q8(H - bed)
+    H = H - bed
+    if own: # at the end of a bridge the ground went on level where the road came down onto it, and lay on the asphalt
+        H = np.minimum(H, top - 0.3)
+    H = q8(H)
 
     # ---------------- What grows ----------------
     gy, gx = np.gradient(gauss(H, 1.5), CELL)
@@ -760,7 +784,7 @@ def build(job):
     far[inside] = at_(H, GX[inside], GZ[inside]) - 0.4
     spans = [v for a in range(0, size[1] - 1, TILE) for b in range(0, size[0] - 1, TILE) for q in [H[a:a + TILE + 1, b:b + TILE + 1]] for v in (q.min(), q.max())]
     return dict(spurs=spurs, roads=roads, bars=bars, town=homes, sights=sights, gaps=gaps, noses=[(*beside(road, i, u), hy[i], math.atan2(*(e * (road[i + 1] - road[i - 1])))) for i, u, e in noses],
-        decks=np.flatnonzero(np.diff(np.r_[False, over, False].astype(int))).reshape(-1, 2), toll=point(c["toll"]) if "toll" in c else -1, rests=[(point(m), side) for m, side in c.get("rests", [])], name=name, pl=pl, road=road, hy=hy, half=half, at=at, size=size, H=H, spans=spans, houses=houses, mapped=mapped, trees=trees, deep=deep, lone=x[lone], rocks=rocks, water=water,
+        decks=np.flatnonzero(np.diff(np.r_[False, over, False].astype(int))).reshape(-1, 2), toll=point(c["toll"]) if "toll" in c else -1, rests=[(point(m), side) for m, side in c.get("rests", [])], name=pl.name, pl=pl, road=road, hy=hy, half=half, at=at, size=size, H=H, spans=spans, houses=houses, mapped=mapped, trees=trees, deep=deep, lone=x[lone], rocks=rocks, water=water,
         far=far, far_at=f0, far_size=fs, pic=pic, snow=c["snow"])
 
 def picture(d): # to look at
@@ -817,7 +841,7 @@ def jobs(): # where two places run different ways the tunnel between them turns 
     return [(nm, math.radians(45 if turn[i] else 35), math.radians(-45 if turn[i + 1] else 35)) for i, nm in enumerate(ORDER)]
 
 # ---------------- Everything into the game's world ----------------
-def write(all_):
+def write(all_, to="pak"):
     first = re.search(r"const EXIT_AT := Vector3\(([-\d.]+), ([-\d.]+), ([-\d.]+)\)", open(HOME + "/scripts/islamabad_data.gd").read())
     x, y, z = map(float, first.groups()) # the border in the tunnel out of Islamabad
     out = "extends RefCounted\n# Made by tools/make_pak.py: do not edit. Map data (c) OpenStreetMap contributors, ODbL 1.0; heights: NASA SRTM.\n\nconst PLACES := {\n"
@@ -826,6 +850,9 @@ def write(all_):
         go, up = np.array((x, z)) - d["road"][0], y - d["hy"][0]
         road, hy = d["road"] + go, d["hy"] + up
         x, y, z = road[-1][0], hy[-1], road[-1][1]
+        if "go" in d:
+            go, up = d["go"], d["up"]
+            road, hy = d["road"] + go, d["hy"] + up
         at, far_at = d["at"] + go, d["far_at"] + go
         flat = lambda p: (np.asarray(p, float).reshape(-1, 2) + go).ravel()
         h = np.array(d["houses"], float).reshape(-1, 10)
@@ -842,24 +869,24 @@ def write(all_):
             "TOWN": np.concatenate([np.r_[shop, floors, y + up, len(ring), (ring + go).ravel()] for shop, floors, y, ring in d["town"]] or [[]]), "AROUND": np.zeros(0),
             "BARS": np.array([v for x_, z_, y_, a, h in d["bars"] for v in (x_ + go[0], y_ + up, z_ + go[1], a, h)]),
             "NOSES": np.array([v for x_, z_, y_, a in d["noses"] for v in (x_ + go[0], y_ + up, z_ + go[1], a)]),
-            "WATER": w.ravel(), "FAR_LAND": (d["far"] + up).ravel(), "SPANS": np.array(d["spans"]) + up}
+            "WATER": w.ravel(), "FAR_LAND": (d["far"] + up).ravel(), "SPANS": np.array(d["spans"]) + up, **d.get("parts", {})}
         of, start = {}, 0
         for k, v in parts.items():
             of[k] = (start, len(v))
             start += len(v)
         raw = np.concatenate([np.asarray(v, "<f4") for v in parts.values()]).tobytes()
-        with open(HOME + "/assets/pak_%s.bin" % d["name"], "wb") as f:
+        with open(HOME + "/assets/%s_%s.bin" % (to, d["name"]), "wb") as f:
             f.write(gzip.compress(raw, 9, mtime=0))
-        Image.fromarray(d["pic"], "RGBA").save(HOME + "/assets/pak_%s.png" % d["name"])
+        Image.fromarray(d["pic"], "RGBA").save(HOME + "/assets/%s_%s.png" % (to, d["name"]))
         m0, m1 = d["pl"].mouths
         marks = []
         for lat, lon, nm in c["marks"]:
             q = d["pl"].flat([lat], [lon])[0]
             marks.append((m0 + int(np.argmin(np.hypot(*(d["road"][m0:m1] - q).T))), nm))
         marks = ['[%d, "%s"]' % t for t in sorted(marks + [(i, city.c["title"]) for city, i, *_ in d["sights"]])]
-        more = ""
+        more = d.get("more", "")
         if d["half"].max() > 9:
-            more = "\t\tdecks = [%s], toll = %d, rests = [%s],\n\t\texits = [%s],\n" % (", ".join("[%d, %d]" % tuple(t) for t in d["decks"]), d["toll"],
+            more += "\t\tdecks = [%s], toll = %d, rests = [%s],\n\t\texits = [%s],\n" % (", ".join("[%d, %d]" % tuple(t) for t in d["decks"]), d["toll"],
                 ", ".join("[%d, %d]" % t for t in d["rests"]),
                 ", ".join('{name = "%s", at = %d, side = %d, gate = Vector3(%.1f, %.2f, %.1f), sight = Vector3(%.1f, %.2f, %.1f), face = %.3f, size = %.1f}' % (city.c["title"], i, side,
                     city.at[0] + go[0], gate + up, city.at[1] + go[1], t[0] + go[0], t[2] + up, t[1] + go[1], t[3], city.c["sight"][2]) for city, i, side, t, gate in d["sights"]))
@@ -872,17 +899,17 @@ def write(all_):
     out += "}\n\n# x, z of every 12th point of the roads, for the map of the world\nconst ROADS := {\n"
     x, y, z = map(float, first.groups())
     for d in all_:
-        road = d["road"] + np.array((x, z)) - d["road"][0]
+        road = d["road"] + (d["world"] if "world" in d else np.array((x, z)) - d["road"][0])
         x, z = road[-1]
         out += "\t%s = [%s],\n" % (d["name"], ", ".join("%d" % v for v in np.r_[road[::12], road[-1:]].ravel()))
     out += "}\n# ...and the larger streets of the cities beside the motorway, with the roads to them\nconst STREETS := [\n"
     x, y, z = map(float, first.groups())
     for d in all_:
-        go = np.array((x, z)) - d["road"][0]
+        go = d["world"] if "world" in d else np.array((x, z)) - d["road"][0]
         x, z = d["road"][-1] + go
         for p in [sp["p"][::8] for sp in d["spurs"] if "w" in sp] + [np.r_[p[::4], p[-1:]] for _, big, p, *_ in d["roads"] if big]:
             out += "\t[%s],\n" % ", ".join("%d" % v for v in (p + go).ravel())
-    open(HOME + "/scripts/pak_data.gd", "w").write(out + "]\n")
+    open(HOME + "/scripts/%s_data.gd" % to, "w").write(out + "]\n")
 
 if __name__ == "__main__":
     want = sys.argv[1:]

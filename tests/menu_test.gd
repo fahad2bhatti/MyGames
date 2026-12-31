@@ -204,6 +204,11 @@ func _run() -> void:
 	_check(menu.page == "free" and root.gui_get_focus_owner() == menu._city_btn, "FREE DRIVE asks where")
 	menu._back()
 	_check(menu.page == "menu", "back on FREE DRIVE returns to the menu")
+	menu._long_btn.pressed.emit()
+	await _frames(3)
+	_check(menu.page == "long" and root.gui_get_focus_owner() == menu._goal_btns[menu.Long.goal] and not menu._go_on.visible, "LONG DRIVE asks how far; there is nothing to go on with yet")
+	menu._back()
+	_check(menu.page == "menu", "back on LONG DRIVE returns to the menu")
 	main = await _settings(menu)
 	menu = main.menu
 	menu.open("free")
@@ -358,11 +363,29 @@ func _run() -> void:
 	_check(main.map_name == "islamabad" and main.city == null and main.story == null and main.roam and not main.own.lost(main.car.global_position), "ISLAMABAD loads its streets and drives")
 	menu.open("free")
 	_check(root.gui_get_focus_owner() == menu._isb_btn, "back at the choice, ISLAMABAD is the one in use")
+	menu.open("long")
+	menu._goal_btns.HARIPUR.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.map_name == "islamabad" and main.roam and main.lap_label.visible and main.lap_label.text.begins_with("HARIPUR  8") and main.car.spec.calm > 1.0, "LONG DRIVE to HARIPUR begins in Islamabad: %s" % main.lap_label.text)
+	var cfg := ConfigFile.new()
+	for k: Array in [["m", 63400.0], ["way", -1], ["goal", "HARIPUR"]]:
+		cfg.set_value("long", k[0], k[1])
+	cfg.save(menu.Long.FILE)
+	menu.open("long")
+	_check(menu._go_on.visible and root.gui_get_focus_owner() == menu._go_on, "there is a drive to go on with: %s" % menu._go_on_sub.text)
+	menu._go_on.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.map_name == menu.Long.place_at(63400.0) and main.own.loading(main.car.global_position) == "HARIPUR  25 km", "CONTINUE goes on from there: %s, %s" % [main.map_name, main.own.loading(main.car.global_position)])
 	menu.open("menu")
 	menu._story_btn.pressed.emit()
 	await _frames(8)
 	main = current_scene
 	menu = main.menu
+	_check(not menu.Long.long and main.car.spec.calm == 1.0, "after it the car drives as ever")
 	_check(main.desert == null and main.city != null and main.story != null and main._gate.visible, "STORY after the desert: the valley with its gates")
 	print("PASS" if ok else "FAIL")
 	quit()

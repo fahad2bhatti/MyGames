@@ -22,6 +22,7 @@ uniform sampler2D bump : filter_linear_mipmap, repeat_enable;
 uniform vec2 at;
 uniform ivec2 size;
 uniform float cell;
+uniform vec2 frame; // where 0 lies in the pattern of the fields: see long.gd
 //UNIFORMS
 varying vec3 wp;
 varying vec3 wn;
@@ -39,7 +40,7 @@ void fragment() {
 	vec3 scree = mix(vec3(0.20, 0.165, 0.125), vec3(0.30, 0.26, 0.21), big.g) * mix(0.75, 1.2, mix(0.5, mid.g, near));
 	vec3 col = mix(grass, scree, rocky);
 	if (tilled > 0.0) { // fields: wheat, mustard in flower, clover, ploughed earth; a grass bank between them
-		vec2 q = mat2(vec2(0.94, 0.34), vec2(-0.34, 0.94)) * wp.xz / vec2(74.0, 46.0);
+		vec2 q = mat2(vec2(0.94, 0.34), vec2(-0.34, 0.94)) * (wp.xz + frame) / vec2(74.0, 46.0);
 		q.x += 0.37 * floor(q.y);
 		float k = rnd(floor(q));
 		vec2 e = min(fract(q), 1.0 - fract(q)) * vec2(74.0, 46.0);

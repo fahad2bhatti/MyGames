@@ -81,6 +81,8 @@ const BASE := { # every car starts from these; its CARS row lists only what diff
 	ride = 0.04,           # m the body sits above its modelled height, so dips in the road never cut into it
 	eye = Vector2(0.95, 0.8), # m: height of the bonnet camera, and how far ahead of the middle: over the windscreen, not behind it
 	drift = 0.0,           # deg of slide a held turn settles at; 0 = the rear always grips
+	go = 1.0,              # share of the pull that is left over the air drag: every speed takes longer, the top speed stays
+	calm = 1.0,            # times STEER_TIME from straight to full lock
 }
 const F1 := {model = "res://assets/f1_car.glb", style = "F1", top_kmh = 310.0, ride = 0.075, spring = 85.0, grip_front = 3.0, grip_rear = 3.3, gravel_grip = 0.45, grass_grip = 0.4} # most grip on asphalt, worst off it
 const BIKE := {style = "BIKE", wheel_f = 0.304, wheel_r = 0.324, ride = 0.016,
@@ -144,6 +146,19 @@ static func spec_of(i: int) -> Dictionary:
 	var defaults := BIKE if CARS[i].get("style") == "BIKE" else ({} if CARS[i].has("model") else F1)
 	return BASE.merged(defaults, true).merged(CARS[i], true)
 # The garage lists the cars by style, and by speed inside a style. Saves and other phones keep using the CARS index.
+# The same car as one meets it on a real road (LONG DRIVE): about 1 g in bends and 0.8 g on the brakes, weight that leans, a wheel that
+# takes its time, and an engine that has to work: 0-100 in 9 s for the SUV, 4.5 for MUSCLE GT, while a hypercar loses nothing.
+static func real(s: Dictionary) -> Dictionary:
+	s = s.duplicate()
+	s.go = minf(1.0, 2.0 * s.force / s.mass / 13.0)
+	s.grip_front *= 0.56
+	s.grip_rear *= 0.56
+	s.brake *= 0.75
+	s.roll *= 1.35
+	s.calm = 3.5
+	s.awd = true # all four share the pull: on two of them the lower grip would spin the strong cars round
+	return s
+
 static func garage() -> Array:
 	var ids: Array = range(CARS.size()).filter(func(i: int) -> bool: return not CARS[i].is_empty())
 	ids.sort_custom(func(a: int, b: int) -> bool:
@@ -480,7 +495,7 @@ func _physics_process(delta: float) -> void:
 		pull *= clampf((1.0 - fv * 3.6 / spec.top_kmh) / 0.1, 0.0, 1.0)
 		# Only what is left over the air drag shrinks with speed, as in a real car: the top speed stays, the way there takes longer.
 		var hold := mass * DRAG * fv / (4.0 if spec.awd else 2.0)
-		pull = minf(pull, lerpf(hold, pull, minf(1.0, PULL_FULL / maxf(fv, 1.0))))
+		pull = minf(pull, lerpf(hold, pull, spec.go * minf(1.0, PULL_FULL / maxf(fv, 1.0))))
 	engine_force = t * pull if t >= 0.0 else t * pull * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
 	brake = spec.brake if is_braking() else (maxf(25.0, spec.brake * REV_BRAKE) if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
@@ -493,7 +508,7 @@ func _physics_process(delta: float) -> void:
 	# Full lock asks for slightly more than the tyres can give at this speed: more only scrubs, less feels numb.
 	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
 	steer_lock = minf(spec.steer, _wheelbase * minf(1.15 * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass), TURN_MAX) / spd2)
-	steering = move_toward(steering, s * steer_lock, delta * steer_lock / STEER_TIME * quick * (1.0 if s != 0.0 else 1.6))
+	steering = move_toward(steering, s * steer_lock, delta * steer_lock / (STEER_TIME * spec.calm) * quick * (1.0 if s != 0.0 else 1.6))
 	if front_rotor:
 		pose_bike(fv, angular_velocity.dot(global_basis.y), steering, delta)
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0

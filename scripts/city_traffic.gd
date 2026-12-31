@@ -162,6 +162,7 @@ var _here := false              # the player is in or near the city
 var _tick := 0
 var _loose: Array[Driver] = []
 var _touching: Array[Node3D] = [] # what the player's car leans on
+var _plan_at := Vector2.ZERO   # where 0 lies in the plan: see way_traffic.gd
 var _near := {}                 # square of the plan -> the lanes through it
 var _parked: Array[Driver] = []
 var _close: Array[Driver] = []  # those of them the player could run into
@@ -826,7 +827,7 @@ func _enter(v: Driver, p: Vector2, near: float, looking: bool) -> void:
 	for tries in 60:
 		# most of them on the street the player looks along and those that cross it
 		var at := p + (go.rotated(_rng.randf_range(-0.2, 0.2)) if _rng.randf() < 0.65 else Vector2.from_angle(_rng.randf() * TAU)) * _rng.randf_range(near, _far - 10.0)
-		var some: Array = _near.get(Vector2i((at / GRID).floor()), [])
+		var some: Array = _near.get(Vector2i(((at + _plan_at) / GRID).floor()), [])
 		if some.is_empty():
 			continue
 		var l: Lane = some[_rng.randi() % some.size()]

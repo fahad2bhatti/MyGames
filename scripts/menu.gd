@@ -2,6 +2,8 @@ extends CanvasLayer
 # Start screen and main menu, drawn over the loaded game (which stays paused underneath). Also owns the back button.
 
 const Pak := preload("res://scripts/pak.gd")
+const Islamabad := preload("res://scripts/islamabad.gd")
+const Long := preload("res://scripts/long.gd")
 const Car := preload("res://scripts/car.gd")
 const Story := preload("res://scripts/story.gd")
 const Delivery := preload("res://scripts/delivery.gd")
@@ -26,6 +28,7 @@ const SHOTS := {
 	settings = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	free = [Vector3(5.2, 1.5, 5.6), Vector3(0, 0.6, 0), 37.0, Vector2(-1.5, -0.2), 0.0],
 	pak = [Vector3(5.2, 1.5, 5.6), Vector3(0, 0.6, 0), 37.0, Vector2(-1.5, -0.2), 0.0],
+	long = [Vector3(5.2, 1.5, 5.6), Vector3(0, 0.6, 0), 37.0, Vector2(-1.5, -0.2), 0.0],
 	room = [Vector3(0.0, 2.6, 8.6), Vector3(0, 1.2, 0), 40.0, Vector2.ZERO, 0.5],
 	engine = [Vector3(-3.3, 2.5, 5.2), Vector3(0, 0.7, 0.4), 36.0, Vector2(-0.2, -0.3), 0.0],
 	engine_rear = [Vector3(-3.4, 2.8, 5.2), Vector3(0, 0.6, 0.4), 36.0, Vector2(-0.2, -0.3), PI], # engine behind the seats
@@ -48,7 +51,7 @@ const SWEEP := 0.9 # s the light runs over a car that comes in; shorter than STI
 const STILL := 1.0 # s after the last change; the reflections need a few frames
 const TABS := {engine = "ENGINE", brakes = "BRAKES", paint = "PAINT", spoiler = "SPOILER", rims = "RIMS", kit = "BODY KIT"}
 
-static var page := "start" # "start", "menu", "free", "pak" (from Islamabad to Passu), "garage", "settings", "mp", "room" or "" (driving); static so it survives a scene reload
+static var page := "start" # "start", "menu", "free", "pak" (from Islamabad to Passu), "long", "garage", "settings", "mp", "room" or "" (driving); static so it survives a scene reload
 static var mode := "story" # what DRIVE started: "story", "delivery", "net" or "" (free drive)
 
 var main: Node
@@ -68,6 +71,11 @@ var _start: Control
 var _menu: Control
 var _free: Control
 var _pak: Control
+var _long: Control
+var _long_btn: Button
+var _go_on: Button # CONTINUE...
+var _go_on_sub: Label
+var _goal_btns := {} # city -> its button
 var _pak_btns := {} # map -> its button
 var _garage: Control
 var _start_btn: Button
@@ -111,6 +119,7 @@ func setup(m: Node) -> void:
 	_menu = _build_menu()
 	_free = _build_free()
 	_pak = _build_pak()
+	_long = _build_long()
 	_garage = _build_garage()
 	add_child(net_menu)
 	net_menu.setup(self)
@@ -126,6 +135,7 @@ func open(p: String) -> void:
 	_menu.visible = p == "menu"
 	_free.visible = p == "free"
 	_pak.visible = p == "pak"
+	_long.visible = p == "long"
 	_garage.visible = p == "garage"
 	if p != "" and p != "room":
 		Room.drop()
@@ -155,6 +165,12 @@ func open(p: String) -> void:
 		(_isb_btn if main.map_name in _pak_btns else _north_btn if main.north else _desert_btn if main.desert else _city_btn).grab_focus()
 	elif p == "pak":
 		_pak_btns.get(main.map_name, _pak_btns.islamabad).grab_focus()
+	elif p == "long":
+		var was := Long.kept()
+		_go_on.visible = not was.is_empty()
+		if was:
+			_go_on_sub.text = "Km %d, %s %s" % [was.m / 1000.0, was.goal, Long.far(absf(Long.town(was.goal) - was.m))]
+		(_go_on if was else _goal_btns[Long.goal]).grab_focus()
 	elif p == "garage":
 		_garage_next.grab_focus()
 	elif p == "start":
@@ -172,8 +188,9 @@ func _next_chapter() -> int:
 	return cfg.get_value("story", "next", 0)
 
 # Start a fresh run. The scene is only reloaded when the car or the map differs from what is already built.
-func _drive(what: String, map := "open") -> void:
-	var reload: bool = what == "net" or mode == "net" or main.car.spec.name != Car.CARS[Car.pick()].name or main.car.tune != Tuning.of(Car.pick())
+func _drive(what: String, map := "open", far := false) -> void: # far: LONG DRIVE, on roads of its own
+	var reload: bool = far != Islamabad.long or what == "net" or mode == "net" or main.car.spec.name != Car.CARS[Car.pick()].name or main.car.tune != Tuning.of(Car.pick())
+	Islamabad.long = far
 	mode = what
 	var next := _next_chapter()
 	if what != "story" or next < Story.CHAPTERS.size():
@@ -198,7 +215,7 @@ func _back() -> void:
 		get_tree().quit()
 	elif page == "menu":
 		open("start")
-	elif page in ["garage", "settings", "mp", "free"]:
+	elif page in ["garage", "settings", "mp", "free", "long"]:
 		open("menu")
 	elif page == "pak":
 		open("free")
@@ -503,8 +520,13 @@ func _build_menu() -> Control:
 	row.add_child(left)
 	left.add_child(Look.logo(25, _k))
 	left.add_child(_gap())
+	var road := _card("LONG DRIVE", "The real road, as far as you like", true)
+	_long_btn = road[0]
+	_long_btn.custom_minimum_size.y = _px(50)
+	_long_btn.pressed.connect(open.bind("long"))
+	left.add_child(_long_btn)
 	var cards: Array[Button] = []
-	for d: Array in [["STORY", "", true, 62], ["FREE DRIVE", "City, desert, north, Islamabad", false, 48], ["DELIVERY", "", false, 48], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 48], ["GARAGE", "Cars, bikes and upgrades", false, 48]]:
+	for d: Array in [["STORY", "", false, 48], ["FREE DRIVE", "City, desert, north, Islamabad", false, 44], ["DELIVERY", "", false, 44], ["MULTIPLAYER", "Same Wi-Fi or hotspot", false, 44], ["GARAGE", "Cars, bikes and upgrades", false, 44]]:
 		var c := _card(d[0], d[1], d[2])
 		c[0].custom_minimum_size.y = _px(d[3])
 		left.add_child(c[0])
@@ -607,6 +629,49 @@ func _build_pak() -> Control: # where on the way from Islamabad to the north to 
 	back.pressed.connect(_back)
 	col.add_child(back)
 	return s[0]
+
+func _build_long() -> Control: # LONG DRIVE: which city to drive to, or on from where one was
+	var s := _screen([[Vector2(0, 0.5), Vector2(0.6, 0.5), 0.88], [Vector2(0, 0), Vector2(0.4, 0.45), 0.9]])
+	var col := _stack(true, 10)
+	s[1].add_child(col)
+	col.add_child(_label("LONG DRIVE", 34))
+	col.add_child(_label("Every kilometre is a real one. Stop anywhere and go on from there next time.", 14, SUB))
+	col.add_child(_gap())
+	var on := _card("CONTINUE", "", true)
+	_go_on = on[0]
+	_go_on_sub = on[2]
+	_go_on.custom_minimum_size = Vector2(_px(344), _px(54))
+	_go_on.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_go_on.pressed.connect(func() -> void:
+		var was := Long.kept()
+		_far_drive(was.goal, was.m, was.way))
+	col.add_child(_go_on)
+	col.add_child(_label("FROM ISLAMABAD TO", 14, AMBER))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	for side in ["h_separation", "v_separation"]:
+		grid.add_theme_constant_override(side, _px(8))
+	col.add_child(grid)
+	for t: Array in Long.TOWNS:
+		if t[1] > 0.0 and t[2]:
+			var c := _card(t[0], Long.far(t[1]))
+			c[0].custom_minimum_size = Vector2(_px(168), _px(50))
+			c[0].pressed.connect(_far_drive.bind(t[0], -1.0, 1.0))
+			grid.add_child(c[0])
+			_goal_btns[t[0]] = c[0]
+	col.add_child(_gap())
+	var back := _button("BACK", 17)
+	back.custom_minimum_size = Vector2(_px(120), _px(44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	back.pressed.connect(_back)
+	col.add_child(back)
+	return s[0]
+
+func _far_drive(to: String, m: float, way: float) -> void: # m from Islamabad, below 0: from the city itself
+	Long.goal = to
+	Long.from = m
+	Long.facing = way
+	_drive("", Long.place_at(m) if m >= 0.0 else "islamabad", true)
 
 func _car_title(to: BoxContainer, size: float) -> void:
 	var count := _label("", 14, AMBER)
@@ -791,5 +856,4 @@ func _refresh() -> void:
 	_story_btn.disabled = done
 	_story_title.text = "STORY COMPLETE" if done else "▶ STORY  %d/%d" % [next + 1, Story.CHAPTERS.size()]
 	_story_sub.text = "Season 2 coming soon" if done else str(Story.CHAPTERS[next]["title"]).get_slice(" - ", 1).capitalize()
-	for l: Label in [_story_title, _story_sub]:
-		l.add_theme_color_override("font_color", SUB if done else Look.INK)
+	_story_title.add_theme_color_override("font_color", SUB if done else TEXT)

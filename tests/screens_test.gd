@@ -35,10 +35,10 @@ func _run() -> void:
 			menu._options.get_child(1).pressed.emit() # SAVE lights up
 			await _frames(2)
 			bad["garage " + tab] = _out(menu._garage)
-		for p in ["start", "menu", "free", "pak", "mp", "settings"]:
+		for p in ["start", "menu", "free", "pak", "long", "mp", "settings"]:
 			menu.open(p)
 			await _frames(3)
-			bad[p] = _out({start = menu._start, menu = menu._menu, free = menu._free, pak = menu._pak, mp = menu.net_menu.pages.mp, settings = menu.settings_menu.page}[p])
+			bad[p] = _out({start = menu._start, menu = menu._menu, free = menu._free, pak = menu._pak, long = menu._long, mp = menu.net_menu.pages.mp, settings = menu.settings_menu.page}[p])
 		var room = menu.Room.enter(self)
 		room.set_physics_process(false) # nobody to talk to
 		room.hosting = true

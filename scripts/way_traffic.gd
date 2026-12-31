@@ -6,6 +6,7 @@ extends "res://scripts/city_traffic.gd"
 
 const TownData := preload("res://scripts/islamabad_data.gd")
 const Pak := preload("res://scripts/pak.gd")
+const Long := preload("res://scripts/long.gd")
 const Sound := preload("res://scripts/sound.gd")
 # many: vehicles around the player with TRAFFIC: HIGH, for GRAPHICS HIGH and LOW; far: m to where they come and go, and plain: from where on in plain view; without: kinds not seen there;
 # apart: s of driving they keep between them, and patience: see city_traffic.gd
@@ -49,9 +50,9 @@ class Way extends Lane:
 		var i := clampi(run.bsearch(s), 1, pts.size() - 1)
 		return lerpf(up[i - 1], up[i], (s - run[i - 1]) / (run[i] - run[i - 1]))
 
-	func survey() -> void:
+	func survey(at: Vector2) -> void: # at: where 0 lies in the plan
 		for k in ceili(length / 12.0) + 1:
-			var c := Vector2i((point(minf(k * 12.0, length)) / GRID).floor())
+			var c := Vector2i(((point(minf(k * 12.0, length)) + at) / GRID).floor())
 			if not c in squares:
 				squares.append(c)
 
@@ -112,14 +113,14 @@ func _covers(_p: Vector2) -> bool:
 func _road_of(nm: String) -> Array: # what _lay() has to know
 	var b: Variant = _main.regions.built[nm]
 	if nm == "islamabad":
-		return [nm, null, null, null, 0, -1]
+		return [nm, null, null, null, 0, -1, Vector2.ZERO]
 	var road: Node = b.own
-	return [nm, b._trk, b._trk_y, road.half, road.half.size() - (1 if road.ends.size() == 2 else 13), road._d.get("toll", -1)] # in front of the block at the very end
+	return [nm, b._trk, b._trk_y, road.half, road.half.size() - (13 if road._closed else 1), road._d.get("toll", -1), _flat(road.origin)] # in front of the block at the very end
 
-static func _lay(nm: String, line: Variant, up: Variant, half: Variant, to: int, toll: int) -> Array[Way]: # also on a thread
+static func _lay(nm: String, line: Variant, up: Variant, half: Variant, to: int, toll: int, at: Vector2) -> Array[Way]: # also on a thread
 	var out := _town() if nm == "islamabad" else _strip(line, up, half, to, _motor(nm), toll)
 	for l in out:
-		l.survey()
+		l.survey(at)
 	return out
 
 static func _town() -> Array[Way]: # see the end of tools/town_lanes.py
@@ -156,7 +157,7 @@ static func _town() -> Array[Way]: # see the end of tools/town_lanes.py
 	return out
 
 static func _motor(nm: String) -> bool:
-	return Pak.NUMBER.get(nm) == "M-1"
+	return Pak.NUMBER.get(nm) == "M-1" or Long.Real.PLACES.has(nm) and Long.Real.PLACES[nm].motor
 
 static func _aside(k: int, half: float) -> float: # m from the middle of the road to that of its k-th lane; tools/make_islamabad.py knows it too
 	if half > 14.7: # to the booths: LANES in motorway.gd
@@ -227,7 +228,24 @@ static func _strip(line: PackedVector2Array, up: PackedFloat32Array, half: Packe
 
 func _take(nm: String, some: Array[Way]) -> void:
 	_sets[nm] = some
+	_plan_at = _flat(_main.own.origin)
+	_move_lanes(some, _flat(_main.regions.built[nm].own.origin) - _plan_at)
 	_join()
+
+static func _move_lanes(some: Array, by: Vector2) -> void:
+	if by:
+		for l: Way in some:
+			l.pts = Transform2D(0.0, by) * l.pts
+			l.box.position += by
+
+func carry(by: Vector3) -> void: # regions.gd: the player is in a place that counts from somewhere else
+	_plan_at -= _flat(by)
+	_move_lanes(lanes, _flat(by))
+	for v in vehicles:
+		_main.regions.jump(v.body, by, v.body.linear_velocity)
+	if _prev_p != Vector3.INF: # nobody was put anywhere
+		_prev_p += by
+	_seen_at = Vector3.INF
 
 func _drop(nm: String) -> void:
 	for l: Way in _sets[nm]:
@@ -315,7 +333,7 @@ func _lanes_of(b: RigidBody3D) -> Array:
 	var reach := half.y + 1.6
 	var near := {}
 	for d: Vector2 in [Vector2.ZERO, Vector2(reach, reach), Vector2(-reach, reach), Vector2(reach, -reach), Vector2(-reach, -reach)]:
-		for l: Way in _squares.get(Vector2i(((q + d) / GRID).floor()), []):
+		for l: Way in _squares.get(Vector2i(((q + d + _plan_at) / GRID).floor()), []):
 			near[l] = true
 	for l: Way in near:
 		if l.box.grow(reach).has_point(q):

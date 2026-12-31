@@ -11,12 +11,14 @@ const Gfx := preload("res://scripts/gfx.gd")
 const Borders := preload("res://scripts/borders.gd")
 const Islamabad := preload("res://scripts/islamabad.gd")
 const Pak := preload("res://scripts/pak.gd")
+const Long := preload("res://scripts/long.gd")
 const NEXT := {open = ["north"], north = ["open", "desert"], desert = ["north"]}
 const PER_MAP := ["_trk", "_trk_y", "_guard_face", "_gate", "_ring_mat", "valley", "city", "mountain", "north", "desert", "own"] # what main.gd knows of one
 const SIGHT := {open = 700.0, north = 3200.0, desert = 3200.0} # m from its border: closer than this it can be seen from the next one
 const TUNNEL := 400.0   # m from its border: the same for the chain from Islamabad, of which only the tunnel is seen
 const SOON := 3000.0    # m from its border: here the next place of that chain is built; 36 s at 300 km/h
 const PAST := 4000.0    # ...and here it is freed again
+const PAST_LONG := 2800.0 # ...in LONG DRIVE, whose places are shorter: behind the haze
 const OVER := 10.0      # m past a border: no going to and fro on it
 const SLICE := 3000     # microseconds of a frame for moving nodes over
 const LOT := 40         # nodes: a branch with more than this moves over bit by bit
@@ -123,9 +125,10 @@ func _physics_process(_delta: float) -> void:
 	var to := _at(p)
 	if to != _main.map_name and built.has(to):
 		cross(to)
+		p = _main.car.global_position
 	for nm: String in built:
 		var here: bool = nm == _main.map_name
-		_show(nm, 2 if here else int(_far(nm, p) < TUNNEL) if chained(nm) else 2 * int(_far(nm, p) < SIGHT[nm]))
+		_show(nm, 2 if here else 3 if joined(nm, _main.map_name) else int(_far(nm, p) < TUNNEL) if chained(nm) else 2 * int(_far(nm, p) < SIGHT[nm]))
 		var far: ShaderMaterial = built[nm]._ring_mat
 		if far and not here and _shown[nm]: # weather.gd tends only the mountains of the region the car is in
 			var look: Dictionary = _main.weather._look
@@ -138,17 +141,64 @@ func _physics_process(_delta: float) -> void:
 func cross(to: String) -> void: # into a region that is built
 	var was: String = _main.map_name
 	if to != was:
+		var by: Vector3 = _main.own.origin if chained(was) else Vector3.ZERO
 		_main._enter(to)
 		_live(was, false)
 		_live(to, true)
+		if chained(to):
+			by -= _main.own.origin
+			_place()
+		if by:
+			_carry(by)
+		if _main.own is Long: # should the game not live to the end of the drive
+			_main.own.keep()
+
+# LONG DRIVE: every place counts from an origin of its own. Here the others are put where they are seen from the one the car is in, and
+# those that lie beside it in the open are solid, though their scripts sleep.
+func _place() -> void:
+	for nm: String in built:
+		if not chained(nm):
+			continue
+		var land: Node3D = built[nm].own
+		var to: Vector3 = land.origin - _main.own.origin
+		var by: Vector3 = to - built[nm].get("at", Vector3.ZERO)
+		built[nm].at = to
+		for n: Node in _nodes(nm):
+			if by and n is Node3D:
+				n.position += by
+			if land is Long and n != land._ways:
+				for b: Node in n.find_children("*", "StaticBody3D", true, false):
+					b.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE if joined(nm, _main.map_name) else CollisionObject3D.DISABLE_MODE_REMOVE
+		if land is Long:
+			land.moved(to, _main.own.origin)
+
+func _carry(by: Vector3) -> void: # what goes along with the player into the numbers of the next place
+	var car: RigidBody3D = _main.car
+	jump(car, by, car.linear_velocity)
+	car._prev_p += by
+	_main.sfx._prev_p += by
+	var traffic := _main.get_node_or_null("WayTraffic")
+	if traffic:
+		traffic.carry(by)
+
+# Moves it by so much between two steps of the physics, and what is drawn between those steps moves along: with nothing but
+# reset_physics_interpolation() the car, and with it the camera, would be one step further for one frame.
+static func jump(n: Node3D, by: Vector3, speed: Vector3) -> void:
+	var step := speed / Engine.physics_ticks_per_second
+	n.global_position += by - step
+	n.reset_physics_interpolation()
+	n.global_position += step
+
+static func joined(a: String, b: String) -> bool: # two places without a tunnel between them
+	return a in Long.Real.PLACES and b in Long.Real.PLACES
 
 static func chained(nm: String) -> bool: # one of the places from Islamabad to the north
-	return nm == "islamabad" or nm in Pak.ORDER
+	return nm == "islamabad" or nm in Pak.ORDER or nm in Long.Real.PLACES
 
 static func beside(nm: String) -> Array: # where one can drive on to
 	if not chained(nm):
 		return NEXT.get(nm, [])
-	var all: Array = ["islamabad"] + Pak.ORDER
+	var all: Array = ["islamabad"] + (Long.order() if Islamabad.long else Pak.ORDER)
 	var i := all.find(nm)
 	return all.slice(maxi(i - 1, 0), i) + all.slice(i + 1, i + 2)
 
@@ -188,7 +238,9 @@ func _show(nm: String, how: int) -> void:
 	var ways: Node = built[nm].own._ways if chained(nm) else null
 	for n: Node in _nodes(nm):
 		if n is Node3D:
-			Build.switch(n, "visible", how == 2 or how == 1 and n == ways, false)
+			Build.switch(n, "visible", how >= 2 or how == 1 and n == ways, false)
+	if how and built[nm].own is Long:
+		built[nm].own.wide(how == 2)
 
 # ---------------- Building ----------------
 func _process(_delta: float) -> void:
@@ -213,7 +265,7 @@ func _process(_delta: float) -> void:
 		_move()
 	elif _main.roam and _left.is_empty() and _waste.is_empty():
 		var p: Vector3 = _main.car.global_position
-		var past := TUNNEL if chained(want) and not built.has(want) else PAST # out of sight is enough when a place far away is due
+		var past := TUNNEL if chained(want) and not built.has(want) else PAST_LONG if Islamabad.long else PAST # out of sight is enough when a place far away is due
 		for nm: String in built.keys(): # before the next one is built: never three of them in the memory
 			if nm != _main.map_name and nm != want and chained(nm) and _far(nm, p) > past:
 				_drop(nm)
@@ -276,6 +328,8 @@ func _ready_now() -> void:
 		built[nm].desert.dress()
 	_work.drop()
 	_work = null
+	if chained(nm):
+		_place()
 	for other: String in built:
 		if chained(nm) and other in beside(nm):
 			built[nm].own.gate(other, true)
