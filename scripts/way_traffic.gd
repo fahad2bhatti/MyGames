@@ -89,6 +89,7 @@ func _ready() -> void:
 	add_to_group(&"headlights")
 
 func prepare() -> void:
+	_add_horns()
 	_take(_main.map_name, _lay.callv(_road_of(_main.map_name)))
 	var count := {}
 	for i in _hired(HERE.islamabad): # the most there are

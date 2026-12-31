@@ -45,7 +45,7 @@ func build(desert: Node3D, main: Node) -> void:
 		l.transform = Transform3D(Basis(Vector3.UP, s[2]), s[1])
 		add_child(l)
 		main.Gfx.rest(0) # its letters are drawn on the main thread
-	_park(desert, main)
+	_park(desert)
 	_glow(desert, main)
 
 func _box(body: StaticBody3D, size: Vector3, at: Transform3D) -> void:
@@ -55,22 +55,19 @@ func _box(body: StaticBody3D, size: Vector3, at: Transform3D) -> void:
 	cs.transform = at
 	body.add_child(cs)
 
-func _park(desert: Node3D, main: Node) -> void:
-	var maker := Traffic.new() # only for its models
-	maker._main = main
+func _park(desert: Node3D) -> void:
 	var body := StaticBody3D.new()
 	body.add_to_group(&"solid")
 	add_child(body)
 	for p: Array in PARKED:
 		var mi := MeshInstance3D.new()
-		mi.mesh = maker._model(p[0], p[1])
+		mi.mesh = Traffic.Cars.parked(p[0], p[1])
 		mi.transform = Transform3D(Basis(Vector3.UP, p[4]), Vector3(p[2], 0, p[3]))
 		mi.position.y = desert.ground(mi.position + desert.AT) + 0.07
 		mi.visibility_range_end = 320.0
 		add_child(mi)
 		var box := mi.mesh.get_aabb()
 		_box(body, box.size, mi.transform * Transform3D(Basis.IDENTITY, box.get_center()))
-	maker.free()
 
 func _glow(desert: Node3D, main: Node) -> void: # quads, because full-screen glow crashed the phone's graphics chip (see main.gd)
 	var m := StandardMaterial3D.new()

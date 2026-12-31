@@ -15,17 +15,42 @@ const TAIL := Color(0.55, 0.02, 0.02)
 const ORANGE := Color(0.80, 0.33, 0.02)
 enum {OFF, STOP, HEAD, LEFT, RIGHT} # what a lamp is for: UV2.y
 const DUSTY := """ALBEDO = mix(ALBEDO, vec3(0.24, 0.19, 0.13), 0.28 * (1.0 - smoothstep(0.15, 0.85, up))) * mix(0.5, 1.0, smoothstep(0.05, 0.55, up)); // the road's dust, and little light under the sills"""
+# Every vehicle is one mesh: its wheels roll and turn in here, and its body leans on its springs. See state() and UV2.x: 2.5, 4.5...: first, second... wheel.
+const MOVE := """uniform vec4 hub[6]; // of each wheel: its middle, y is its radius too; w: 1 steers
+uniform vec4 coat = vec4(0.0); // state() of one that stands alone
+varying flat vec4 own; // the paint of this one; a: 1 brakes + 2 indicates left + 4 indicates right
+varying float up; // m over the road
+void vertex() {
+	vec4 d = INSTANCE_CUSTOM + coat;
+	own = vec4(vec3(mod(d.x, 256.0), mod(floor(d.x / 256.0), 256.0), floor(d.x / 65536.0)) / 255.0, mod(d.w, 8.0));
+	int w = int(UV2.x * 0.5);
+	if (w > 0) {
+		vec4 h = hub[w - 1];
+		vec3 q = VERTEX - h.xyz;
+		vec2 a = vec2(cos(d.y / h.y), sin(d.y / h.y));
+		vec2 b = vec2(cos(d.z * h.w), sin(d.z * h.w));
+		q.yz = vec2(q.y * a.x - q.z * a.y, q.y * a.y + q.z * a.x);
+		q.xz = vec2(q.x * b.x + q.z * b.y, q.z * b.x - q.x * b.y);
+		VERTEX = h.xyz + q;
+		NORMAL.yz = vec2(NORMAL.y * a.x - NORMAL.z * a.y, NORMAL.y * a.y + NORMAL.z * a.x);
+		NORMAL.xz = vec2(NORMAL.x * b.x + NORMAL.z * b.y, NORMAL.z * b.x - NORMAL.x * b.y);
+	} else {
+		vec2 tilt = (vec2(mod(floor(d.w / 8.0), 256.0), floor(d.w / 2048.0)) - 128.0) / 1000.0;
+		VERTEX += vec3(-tilt.x * (VERTEX.y - 0.4), tilt.x * VERTEX.x - tilt.y * VERTEX.z, tilt.y * (VERTEX.y - 0.4));
+	}
+	up = VERTEX.y;
+}
+"""
 const SHADER := """
 shader_type spatial;
 uniform float night = 0.0;
-varying flat vec4 own; // the paint of this one; a: 1 brakes + 2 indicates left + 4 indicates right
-varying float up; // m over the road
-void vertex() { own = INSTANCE_CUSTOM; up = VERTEX.y; }
+MOVE
 void fragment() { // UV2: roughness, kind of lamp
 	vec3 c = mix(own.rgb * COLOR.rgb, COLOR.rgb, COLOR.a);
 	ALBEDO = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
-	ROUGHNESS = UV2.x;
-	SPECULAR = mix(1.0, 0.4, smoothstep(0.2, 0.6, UV2.x));
+	float rough = mod(UV2.x, 2.0);
+	ROUGHNESS = rough;
+	SPECULAR = mix(1.0, 0.4, smoothstep(0.2, 0.6, rough));
 	DUSTY
 	int lamp = int(UV2.y + 0.5);
 	int on = int(own.a + 0.5);
@@ -43,10 +68,7 @@ const SKIN := """
 shader_type spatial;
 uniform sampler2D skin : filter_linear_mipmap_anisotropic;
 uniform float night = 0.0;
-uniform vec4 coat = vec4(0.0); // the paint of one that stands alone
-varying flat vec4 own;
-varying float up;
-void vertex() { own = INSTANCE_CUSTOM + coat; up = VERTEX.y; }
+MOVE
 void fragment() {
 	vec4 t = texture(skin, UV);
 	vec3 c = mix(own.rgb * t.rgb, t.rgb, smoothstep(0.05, 0.40, t.a));
@@ -69,13 +91,45 @@ void fragment() {
 }
 """
 
-static func material(kind: String, coat := Color(0, 0, 0, 0)) -> ShaderMaterial:
+static func material(kind: String, mesh: ArrayMesh) -> ShaderMaterial: # mesh: model(kind)
 	var m := ShaderMaterial.new()
-	m.shader = Kit.Gfx._shader("cars skin", SKIN.replace("DUSTY", DUSTY)) if kind in MADE else Kit.Gfx._shader("cars", SHADER.replace("DUSTY", DUSTY))
-	if kind in MADE:
+	var skin := kind in MADE
+	m.shader = Kit.Gfx._shader("cars skin" if skin else "cars", (SKIN if skin else SHADER).replace("DUSTY", DUSTY).replace("MOVE", MOVE))
+	if skin:
 		m.set_shader_parameter("skin", load("res://assets/traffic/%s.png" % kind))
-		m.set_shader_parameter("coat", Vector4(coat.r, coat.g, coat.b, 0.0))
+	m.set_shader_parameter("hub", hubs(mesh))
 	return m
+
+static func parked(kind: String, paint: Color) -> ArrayMesh: # one that only stands there
+	var m: ArrayMesh = model(kind).duplicate()
+	var skin := material(kind, m)
+	skin.set_shader_parameter("coat", coat(state(paint)))
+	m.surface_set_material(0, skin)
+	return m
+
+static func coat(s: Color) -> Vector4:
+	return Vector4(s.r, s.g, s.b, s.a)
+
+# What the shader has to know of a vehicle: paint; lamps: 1 brakes + 2 left + 4 right; m its wheels have rolled; rad its front wheels are turned
+# to the left; rad its body leans to the right and dips its nose.
+static func state(paint: Color, lamps := 0.0, rolled := 0.0, steer := 0.0, tilt := Vector2.ZERO) -> Color:
+	return Color(paint.r8 + paint.g8 * 256 + paint.b8 * 65536, rolled, steer, lamps + 8 * (clampi(roundi(tilt.x * 1000.0), -127, 127) + 128) + 2048 * (clampi(roundi(tilt.y * 1000.0), -127, 127) + 128))
+
+static func hubs(mesh: ArrayMesh) -> PackedVector4Array:
+	var box: Array[AABB] = []
+	var a := mesh.surface_get_arrays(0)
+	for i in a[Mesh.ARRAY_VERTEX].size():
+		var w := int(a[Mesh.ARRAY_TEX_UV2][i].x * 0.5)
+		if w > 0:
+			while box.size() < w:
+				box.append(AABB())
+			box[w - 1] = box[w - 1].expand(a[Mesh.ARRAY_VERTEX][i]) if box[w - 1] else AABB(a[Mesh.ARRAY_VERTEX][i], Vector3.ZERO)
+	var out := PackedVector4Array()
+	for b in box:
+		var c := b.get_center()
+		out.append(Vector4(c.x if absf(c.x) > 0.1 else 0.0, c.y, c.z, 1.0 if c.z > 0.0 else 0.0)) # both halves of a single front wheel turn round one axis
+	out.resize(6)
+	return out
 
 static func _made(kind: String, part: String) -> ArrayMesh:
 	var root: Node = load("res://assets/traffic/%s.glb" % kind).instantiate()
@@ -168,7 +222,8 @@ static func _box(g: Kit.Geo, at: Vector3, size: Vector3, c: Color, rough := 0.7,
 	_ink(g, c, rough, lamp)
 	g.cube(at - size * 0.5, at + size * 0.5)
 
-static func _wheels(g: Kit.Geo, x: float, zs: Array, r: float, wide: float, side := 0.0, rim := CHROME) -> void: # side: where the body is, for the arches
+static func _wheels(g: Kit.Geo, first: int, x: float, zs: Array, r: float, wide: float, side := 0.0, rim := CHROME) -> void: # first: number of the first one; side: where the body is, for the arches
+	var turns := 2.0 * first # UV2.x, see MOVE
 	for z: float in zs:
 		for s: float in ([-1.0, 1.0] if x > 0.0 else [1.0]):
 			var c := Vector3(x * s, r, z)
@@ -181,21 +236,21 @@ static func _wheels(g: Kit.Geo, x: float, zs: Array, r: float, wide: float, side
 					for q: int in [k * 2, k * 2 + 1, k * 2 + 2]:
 						e.append(mid + Vector3(0, sin(PI * q / 6.0), -cos(PI * q / 6.0)) * (r + 0.075))
 					g.quad(mid, e[0], e[1], e[2], out)
-			_ink(g, RUBBER, 0.95)
+			_ink(g, RUBBER, 0.95 + turns)
 			g.tube(c - out * wide * 0.5, r, c + out * wide * 0.5, r, 14)
 			g.disc(c + out * wide * 0.5, r, out, 14)
-			if x == 0.0:
-				g.disc(c - out * wide * 0.5, r, -out, 14)
-			_ink(g, rim, 0.4)
+			g.disc(c - out * wide * 0.5, r, -out, 14) # the inside shows from behind and when it is turned
+			_ink(g, rim, 0.4 + turns)
 			for f: float in ([1.0] if x > 0.0 else [1.0, -1.0]):
 				g.disc(c + out * f * (wide * 0.5 + 0.006), r * 0.64, out * f, 12)
-				_ink(g, Color(0.06, 0.06, 0.07), 0.8)
+				_ink(g, Color(0.06, 0.06, 0.07), 0.8 + turns)
 				for k in 5: # gaps between the spokes
 					var d := Vector3(0, sin(TAU * k / 5.0 + 0.3), cos(TAU * k / 5.0 + 0.3))
 					var e := out.cross(d) * r
 					var o := c + out * f * (wide * 0.5 + 0.012)
 					g.quad(o + d * r * 0.22 - e * 0.05, o + d * r * 0.22 + e * 0.05, o + d * r * 0.54 + e * 0.17, o + d * r * 0.54 - e * 0.17, out * f)
-				_ink(g, rim, 0.4)
+				_ink(g, rim, 0.4 + turns)
+			turns += 2.0
 
 static func _plate(g: Kit.Geo, y: float, z: float) -> void: # z < 0: at the back
 	_box(g, Vector3(0, y, z), Vector3(0.44, 0.13, 0.03), WHITE)
@@ -255,8 +310,8 @@ static func _rickshaw(g: Kit.Geo) -> void: # 1.30 x 1.75 x 2.70: three wheels, o
 		var a := Vector3(0, sin(0.35 + k * 0.62), cos(0.35 + k * 0.62)) * 0.30 + Vector3(0, 0.24, 1.02)
 		var b := Vector3(0, sin(0.35 + (k + 1) * 0.62), cos(0.35 + (k + 1) * 0.62)) * 0.30 + Vector3(0, 0.24, 1.02)
 		g.quad(a - Vector3(0.09, 0, 0), a + Vector3(0.09, 0, 0), b + Vector3(0.09, 0, 0), b - Vector3(0.09, 0, 0), (a + b) * 0.5 - Vector3(0, 0.24, 1.02))
-	_wheels(g, 0.0, [1.02], 0.24, 0.11)
-	_wheels(g, 0.53, [-0.88], 0.24, 0.12)
+	_wheels(g, 1, 0.0, [1.02], 0.24, 0.11)
+	_wheels(g, 2, 0.53, [-0.88], 0.24, 0.12)
 	_plate(g, 0.48, -1.35)
 
 static func _bus(g: Kit.Geo) -> void: # 2.40 x 3.00 x 9.00
@@ -282,6 +337,6 @@ static func _bus(g: Kit.Geo) -> void: # 2.40 x 3.00 x 9.00
 	_box(g, Vector3(0, 2.56, 4.385), Vector3(1.10, 0.10, 0.05), ORANGE, 0.4)
 	_box(g, Vector3(0, 0.45, 4.46), Vector3(2.28, 0.24, 0.14), PLASTIC)
 	_box(g, Vector3(0, 0.45, -4.46), Vector3(2.28, 0.24, 0.14), PLASTIC)
-	_wheels(g, 1.06, [-2.45, 2.55], 0.48, 0.28, 1.196, Color(0.62, 0.62, 0.60))
+	_wheels(g, 1, 1.06, [-2.45, 2.55], 0.48, 0.28, 1.196, Color(0.62, 0.62, 0.60))
 	_plate(g, 0.45, 4.54)
 	_plate(g, 0.72, -4.50)

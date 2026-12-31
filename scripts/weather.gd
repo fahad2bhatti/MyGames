@@ -5,13 +5,13 @@ extends Node3D
 
 const FILE := "user://weather.cfg"
 const NAMES := ["CLEAR", "RAIN", "FOG", "NIGHT"]
-const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: distant mountains darker / hidden in the haze
+const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: distant mountains darker / hidden in the haze; veil: so is the sky; blow: wind full of sand
 	"RAIN": {top = Color(0.24, 0.28, 0.33), horizon = Color(0.47, 0.51, 0.55), cloud = Color(0.42, 0.45, 0.49), cover = 0.3, gleam = 1.1,
 		sun = 0.35, sun_col = Color(0.80, 0.87, 0.95), haze = Color(0.45, 0.49, 0.53), fog = 0.0045, dim = 0.7, mist = 0.55},
 	"FOG": {top = Color(0.66, 0.70, 0.74), horizon = Color(0.72, 0.75, 0.78), cloud = Color(0.70, 0.73, 0.76), cover = 0.1,
-		sun = 0.4, sun_col = Color(1.0, 0.97, 0.92), haze = Color(0.70, 0.73, 0.76), fog = 0.013, dim = 1.0, mist = 1.0},
-	"STORM": {top = Color(0.62, 0.44, 0.28), horizon = Color(0.74, 0.52, 0.32), cloud = Color(0.66, 0.46, 0.28), cover = 0.3, # desert only
-		sun = 0.55, sun_col = Color(1.0, 0.78, 0.55), haze = Color(0.72, 0.49, 0.30), fog = 0.009, dim = 0.8, mist = 0.9},
+		sun = 0.4, sun_col = Color(1.0, 0.97, 0.92), haze = Color(0.70, 0.73, 0.76), fog = 0.013, dim = 1.0, mist = 1.0, veil = 1.0},
+	"STORM": {top = Color(0.50, 0.34, 0.21), horizon = Color(0.60, 0.41, 0.25), cloud = Color(0.52, 0.35, 0.21), cover = 0.3, # desert only
+		sun = 0.32, sun_col = Color(1.0, 0.78, 0.55), haze = Color(0.67, 0.44, 0.26), fog = 0.021, dim = 0.8, mist = 1.0, veil = 1.0, blow = 1.0},
 	"CLOUDY": {top = Color(0.34, 0.42, 0.52), horizon = Color(0.62, 0.68, 0.74), cloud = Color(0.66, 0.70, 0.75), cover = 0.26, gleam = 0.5, # these four: the northern road
 		sun = 0.7, sun_col = Color(0.92, 0.95, 1.0), haze = Color(0.58, 0.65, 0.72), fog = 0.0011, dim = 1.0, lamp = 0.0},
 	"HAZE": {top = Color(0.34, 0.50, 0.70), horizon = Color(0.86, 0.76, 0.60), cloud = Color(0.95, 0.90, 0.82), cover = 0.62, gleam = 0.1, # hot and dusty, by the desert
@@ -27,7 +27,7 @@ const LOOK := { # sun: its strength; fog: thickness per metre; dim / mist: dista
 }
 const NIGHT: Dictionary = LOOK.NIGHT
 const FAIR := {top = Color(0.22, 0.42, 0.76), horizon = Color(0.72, 0.81, 0.90), ground = Color(0.45, 0.49, 0.50), cloud = Color(0.987, 0.991, 1.0), cover = 0.5, photo = 1.0} # the sky shader's own values
-const AIR := {fog_density = 0.00085, fog_sky_affect = 0.15, ambient_light_sky_contribution = 1.0, ambient_light_energy = 1.22} # a region's own AIR goes before this
+const AIR := {fog_density = 0.00085, fog_sky_affect = 0.15, fog_sun_scatter = 0.0, ambient_light_sky_contribution = 1.0, ambient_light_energy = 1.22} # a region's own AIR goes before this
 const UNDER := {ambient_light_sky_contribution = 0.3, fog_density = 0.15} # how much of AIR is left in a tunnel; ambient_light_energy says nothing about light from the sky
 const BLEND := 8.0 # s in which the look of one region becomes that of the next
 const FLAKES := 1100
@@ -240,19 +240,31 @@ func _climb() -> void:
 	while k < stages.size() - 1 and stages[k][0] < at:
 		k += 1
 	var t := smoothstep(stages[k - 1][0], stages[k][0], at)
-	var a: Dictionary = LOOK.get(stages[k - 1][1], {})
-	var b: Dictionary = LOOK.get(stages[k][1], {})
+	_between(stages[k - 1][1], stages[k][1], t)
+
+# The desert's own storm: how much of it is where the car is, 0..1. desert.gd asks for it in every frame of a CLEAR day.
+func dust(share: float) -> void:
+	if share == _at or absf(share - _at) < 0.03 and share > 0.0 and share < 1.0:
+		return
+	_at = share
+	_between("CLEAR", "STORM", share)
+	if share > 0.0: # the mesas go too; the northern road keeps its mountains in any weather
+		_look.merge({dim = lerpf(1.0, LOOK.STORM.dim, share), mist = LOOK.STORM.mist * share})
+
+func _between(one: String, other: String, t: float) -> void:
+	var a: Dictionary = LOOK.get(one, {})
+	var b: Dictionary = LOOK.get(other, {})
 	_strength = lerpf(float(not a.is_empty()), float(not b.is_empty()), t)
 	if _strength < 0.01:
 		_show({}, 0.0)
 		return
 	var look := {}
-	for key: String in ["top", "horizon", "ground", "cloud", "cover", "gleam", "fog", "snow", "lamp"]: # against the clear day
-		var plain: Variant = {gleam = 0.0, fog = _clear.fog_density, snow = 0.0}.get(key, FAIR.get(key))
+	for key: String in ["top", "horizon", "ground", "cloud", "cover", "gleam", "fog", "snow", "lamp", "veil", "blow"]: # against the clear day
+		var plain: Variant = {gleam = 0.0, fog = _clear.fog_density, snow = 0.0, veil = _clear.fog_sky_affect, blow = 0.0}.get(key, FAIR.get(key))
 		look[key] = lerp(_part(a, key, plain), _part(b, key, plain), t)
 	for key: String in ["sun", "sun_col", "haze"]: # _process mixes these with the sun of the hour
 		look[key] = lerp((a if not a.is_empty() else b)[key], (b if not b.is_empty() else a)[key], t)
-	_show(look, lerpf(float(stages[k - 1][1] == "RAIN"), float(stages[k][1] == "RAIN"), t))
+	_show(look, lerpf(float(one == "RAIN"), float(other == "RAIN"), t))
 
 func _part(look: Dictionary, key: String, plain: Variant) -> Variant:
 	if key == "lamp":
@@ -270,8 +282,8 @@ func _show(look: Dictionary, wet: float) -> void:
 		_want[k] = _clear[k]
 	_want.fog_density = look.get("fog", _clear.fog_density)
 	_want.photo = 1.0 if look.is_empty() or mode == "NIGHT" else 1.0 - _strength
-	if mode in ["FOG", "STORM"]:
-		_want.fog_sky_affect = 1.0
+	_want.fog_sky_affect = look.get("veil", _clear.fog_sky_affect)
+	_main.sfx.storm = look.get("blow", 0.0)
 	if _t == 1.0: # else _blend() is on its way there
 		for k: Array in SKY:
 			_sky.set_shader_parameter(k[0], _want[k[0]])
@@ -410,8 +422,6 @@ func _measure_car() -> void:
 				_car_paint = m.albedo_color
 
 func _weather(delta: float) -> void:
-	if mode == "CLEAR":
-		return
 	if mode == "CLIMB":
 		_climb()
 	if _look.is_empty():

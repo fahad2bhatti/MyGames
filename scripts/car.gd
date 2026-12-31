@@ -186,6 +186,8 @@ var bump := Callable()      # set by net_race.gd: physics state -> [velocity cha
 var front_rotor: Node3D
 var rear_rotor: Node3D
 var _spin := 0.0
+var rough := 0.0 # how much the drawn body trembles, as on ripples of sand: desert.gd sets it, it wears off by itself. The physics know nothing of it
+var _bumps := 0.0
 var body: Node3D            # the drawn car without its wheels
 var lamps: Lamps            # tail lights and indicators
 var _parked := false        # parking brake latched: see _integrate_forces
@@ -484,6 +486,13 @@ func _physics_process(delta: float) -> void:
 	_loose = move_toward(_loose, fast * clampf(1.0 - slide / spec.drift, 0.0, 1.0) if spec.drift > 0.0 and absf(_held) > DRIFT_HOLD else 0.0, delta * 5.0)
 	_grip = 0.0
 	body.position.y = _lift(linear_velocity.length_squared())
+	if rough > 0.0 and spec.style != "BIKE":
+		rough = maxf(rough - delta * 3.0, 0.0)
+		_bumps += minf(absf(fv), 14.0) * delta # faster than that it would only be a blur
+		var shake := rough * clampf(absf(fv) / 10.0, 0.0, 1.0)
+		body.position.y += shake * (0.010 * sin(_bumps * 5.3) + 0.007 * sin(_bumps * 8.9 + 1.0))
+		body.rotation.x = shake * 0.0045 * sin(_bumps * 4.1 + 2.0)
+		body.rotation.z = shake * 0.0060 * sin(_bumps * 3.3)
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
 			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)

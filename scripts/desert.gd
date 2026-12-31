@@ -17,7 +17,7 @@ const Route := preload("res://scripts/route.gd")
 const AT := Vector3(-30, 0, -25860) # its middle in the world; its ground points then meet those of the northern road
 const Out := preload("res://scripts/north_data.gd")
 const WAY := Vector2(-55, 884) # the road from the north runs along this x, from the edge of the land to this z at the ring
-const AIR := {fog_density = 0.00055, fog_sky_affect = 0.05, ambient_light_energy = 1.1,
+const AIR := {fog_density = 0.00055, fog_sky_affect = 0.05, fog_sun_scatter = 0.25, ambient_light_energy = 1.1,
 	ambient_light_sky_contribution = 0.55} # the rest comes back from the sand, in the haze's colour (light())
 const DUST := [Color(0.70, 0.36, 0.16), Color(0.70, 0.38, 0.19)] # behind the car, off a rail
 const HALF := 1500.0   # half width of the land
@@ -46,13 +46,25 @@ const KINDS := {
 	Tandoor = [130.0, 100.0, Vector2(0.6, 0.9)], Table = [130.0, 100.0, null], Fuel = [220.0, 100.0, Vector3(1.5, 1.9, 1.0)], Plot = [110.0, 100.0, null],
 	Wagon0 = [180.0, 100.0, Vector3(2.0, 1.9, 4.5)], Wagon1 = [180.0, 100.0, Vector3(2.0, 1.9, 4.5)], Pickup = [180.0, 100.0, Vector3(2.0, 1.7, 4.4)],
 }
+# The sandstorm that comes by itself: a wall of dust that crosses the whole map with the wind. Its place follows from the
+# hour alone, so friends see the same one; where their clock is held (10:00 and 0:30, net_drive.gd) none is on the map.
+const STORM_FROM := 4.0  # o'clock of the first one of the day...
+const STORM_EVERY := 8.0 # ...and hours to the next. An hour is a minute of play
+const FRONT := Vector3(-2800.0, 24.0, 1680.0) # x where it rises, m/s, m from its front to its end: 70 s for a car that stands
 const CACTUS_NEAR := 120.0 # m: closer than this the spines are drawn
 
 var land: Node3D
 var town: Node3D
 var folk: Node3D
 var props: Props
-var _plumes: Array[CPUParticles3D] = [] # sand thrown up by the rear wheels
+const TRACKS := 2400 # pieces of 0.5 m for all four wheels: 300 m of driving
+var tracks: MultiMesh # null on GFX LOW: there main.gd draws its flat marks
+var _tint := PackedColorArray() # the land's own colour, at the points of _hd
+var _pressed := 0 # pieces so far
+var _buried := 0  # of them, taken away by the storm
+var _last := {}   # wheel -> [where its last piece ended, m so far]
+var _beams: Array[MeshInstance3D] = []
+var _plumes: Array[CPUParticles3D] = [] # sand thrown up by the wheels, on GFX LOW by the rear ones only
 var _main: Node
 var _hd := PackedFloat32Array()
 var _rail := PackedFloat32Array()
@@ -63,7 +75,13 @@ var _solid: StaticBody3D
 var _storm := 0.0
 var _herd := []
 var _night := 0.0
-var _wind: MeshInstance3D
+var _walls: Array[MeshInstance3D] = [] # of the storm: its front, its end
+var _gusts: MultiMeshInstance3D
+var _dunes := PackedByteArray() # 255: the sun reaches it
+var _dunes_tex: ImageTexture
+var _tops := PackedFloat32Array() # of the shade over the last row that _shade() has done
+var _row := -1        # the next one; -1: none under way
+var _shade_sun := Vector3.ZERO # the sun it was made for
 var _scan := 0
 
 # ---------------- Shaders ----------------
@@ -82,6 +100,8 @@ uniform float water_y = 5.1;
 uniform vec4 pond;
 uniform vec3 canyon;
 uniform float cliffs = 13.0;
+uniform sampler2D dunes : filter_linear, repeat_disable; // where a low sun is behind a dune: _shade()
+uniform vec3 dunes_at; // its corner in the world, points along a side
 varying vec3 wp;
 varying vec3 wn;
 
@@ -99,6 +119,10 @@ vec3 sunken(vec3 col) { // what lies under water: tinted by the depth, with movi
 	float b = texture(mask, wp.xz * 0.071 - TIME * vec2(0.009, -0.013), 2.0).r;
 	float net = pow(a * b, 0.8) * 1.6 + 0.10 * (a + b);
 	return col * exp(-deep * vec3(0.55, 0.16, 0.13)) * (0.85 + 3.2 * net * smoothstep(0.0, 0.35, deep) * exp(-deep * 0.25));
+}
+
+vec3 shaded(vec3 col, vec2 p) { // the engine's own shadows end 110 m from the car
+	return col * mix(vec3(0.50, 0.53, 0.62), vec3(1.0), texture(dunes, ((p - dunes_at.xy) / 10.0 + 0.5) / dunes_at.z).r);
 }
 
 float streaks(vec2 p) { // sand blown over the ground
@@ -145,7 +169,7 @@ void fragment() {
 		col = mix(col, stone, rock);
 		b = mix(b, (c.rg - 0.5) * 1.5, rock);
 	}
-	col = sunken(col);
+	col = shaded(sunken(col), wp.xz);
 	float blow = streaks(wp.xz) * (0.05 + 0.55 * storm) * (1.0 - smoothstep(60.0, 300.0, dist));
 	col = mix(col, vec3(0.80, 0.47, 0.24), blow);
 	float hide = buried(dist);
@@ -203,7 +227,7 @@ void fragment() {
 	sand = max(sand, smoothstep(0.60, 0.74, big * 0.75 + m.g * 0.25) * 0.75);
 	sand = max(sand, streaks(wp.xz) * (0.10 + 0.75 * storm) * (1.0 - smoothstep(80.0, 350.0, dist)));
 	col = mix(col, vec3(0.58, 0.27, 0.105) * mix(0.8, 1.15, m.g), sand);
-	ALBEDO = col;
+	ALBEDO = shaded(col, wp.xz);
 	ROUGHNESS = mix(mix(0.62, 0.85, fine.b), 0.95, sand);
 	SPECULAR = mix(0.45, 0.2, sand);
 	vec2 b = (texture(rock_tex, wp.xz * 1.9).rg - 0.5) * 0.10 * near;
@@ -417,7 +441,7 @@ void fragment() {
 	vec3 col = COLOR.rgb * lit * mix(0.7, 1.35, band) * (0.08 + 0.92 * min(sun, vec3(1.0))); // dark at night
 	float far = smoothstep(1500.0, 4200.0, length(wp - CAMERA_POSITION_WORLD));
 	float h = clamp(wp.y / 330.0, 0.0, 1.0);
-	ALBEDO = mix(haze, col * dim, mix(mix(0.8, 0.36, far), 0.62, h) * (1.0 - mist));
+	ALBEDO = mix(haze * mix(vec3(1.0), vec3(0.80, 0.77, 0.72), storm), col * dim, mix(mix(0.8, 0.36, far), 0.62, h) * (1.0 - mist)); // the engine's haze is darker there: it has the sky in it
 }
 """
 # Grains carried past the camera in a sandstorm; as with the rain, each has its place in a box that repeats through the world.
@@ -428,13 +452,137 @@ void vertex() {
 	vec3 box = vec3(30.0, 9.0, 30.0);
 	vec3 eye = INV_VIEW_MATRIX[3].xyz;
 	vec3 p = mod(MODEL_MATRIX[3].xyz + vec3(TIME * 17.0, sin(TIME + MODEL_MATRIX[3].z) * 0.3, TIME * 3.0) - eye, box) - box * 0.5;
-	vec3 side = normalize(cross(streak, p)) * 0.007;
-	seen = smoothstep(1.5, 5.0, length(p));
+	vec3 side = normalize(cross(streak, p)) * 0.011;
+	seen = smoothstep(1.5, 5.0, length(p)) * storm;
 	VERTEX = (VIEW_MATRIX * vec4(eye + p + streak * VERTEX.y + side * VERTEX.x * 2.0, 1.0)).xyz;
 }
 void fragment() {
 	ALBEDO = dust * 1.35;
 	ALPHA = 0.45 * seen;
+}
+"""
+# A tyre's track: the sand of SAND without its ripples, pressed into a groove with a bank on both sides and the marks of the
+# tread. A piece of it: COLOR = the land's own colour there and how deep, INSTANCE_CUSTOM = m along the track where it begins, its length.
+const TRACK := HEAD + "render_mode depth_draw_never;" + COMMON + """
+varying flat vec2 run;
+varying flat vec3 across;
+varying flat vec3 along;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	across = normalize(MODEL_MATRIX[0].xyz);
+	along = normalize(MODEL_MATRIX[2].xyz);
+	run = INSTANCE_CUSTOM.xy;
+}
+void fragment() {
+	float x = UV.x * 2.0 - 1.0;
+	float out_ = abs(x);
+	float in_ = 1.0 - smoothstep(0.40, 0.58, out_); // the bed of the groove
+	float near = 1.0 - smoothstep(12.0, 45.0, length(wp - CAMERA_POSITION_WORLD));
+	vec3 big = texture(mask, wp.xz * 0.0045).rgb;
+	vec3 small = texture(mask, wp.xz * 0.11).rgb;
+	vec3 fine = texture(mask, wp.xz * 0.9).rgb;
+	vec3 col = COLOR.rgb * mix(0.72, 1.26, big.g) * mix(0.90, 1.08, small.g);
+	col = mix(col, col * vec3(1.12, 0.92, 0.72), smoothstep(0.45, 0.7, big.g) * 0.6);
+	float rise = smoothstep(0.34, 0.50, out_) * (1.0 - smoothstep(0.56, 0.68, out_)) * 1.3 - smoothstep(0.66, 0.76, out_) * (1.0 - smoothstep(0.86, 1.0, out_)) * 0.7;
+	float bar = sin((run.x + UV.y * run.y) * 38.0 + out_ * 7.0) * in_ * near;
+	col *= mix(1.0, 0.70 + 0.08 * bar, in_) * (1.0 + 0.10 * smoothstep(0.55, 0.7, out_)); // pressed sand is darker, and no sky reaches the bed
+	ALBEDO = shaded(col, wp.xz);
+	ROUGHNESS = 0.94;
+	SPECULAR = 0.2;
+	vec3 n = normalize(cross(along, across) - across * sign(x) * rise + along * bar * 0.35 + vec3(fine.g - 0.44, 0.0, fine.b - 0.5) * 0.5 * near);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	ALPHA = COLOR.a * (1.0 - smoothstep(0.72 + 0.2 * fine.g, 1.0, out_));
+}
+"""
+# Dust off a tyre: a ball of it, brighter where the sun strikes and all through when the sun stands behind it.
+const PUFF := HEAD + "render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never;" + COMMON + """
+varying flat float id;
+varying float seen;
+void vertex() {
+	id = float(INSTANCE_ID);
+	float size = length(MODEL_MATRIX[0].xyz);
+	vec3 mid = (VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz + vec3(0.0, size * 0.30, 0.0), 1.0)).xyz; // it stands on the ground: no straight cut along it
+	float a = id * 2.4;
+	seen = smoothstep(1.0, 2.8, -mid.z); // never a veil right before the lens
+	VERTEX = mid + vec3(mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * VERTEX.xy * vec2(1.35, 1.0) * size, 0.0);
+}
+void fragment() {
+	vec2 c = UV * 2.0 - 1.0;
+	float r = length(c);
+	float a = texture(mask, UV * 0.23 + vec2(id * 0.37, id * 0.11 + TIME * 0.03)).g;
+	vec3 to_sun = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
+	vec2 flat_ = (vec4(c.x, -c.y, 0.0, 0.0)).xy;
+	float ca = cos(id * 2.4), sa = sin(id * 2.4);
+	vec3 n = vec3(mat2(vec2(ca, sa), vec2(-sa, ca)) * flat_, sqrt(max(1.0 - r * r, 0.0)));
+	float lit = max(dot(n, to_sun) * 0.65 + 0.35, 0.0) + 0.9 * pow(max(dot(-VIEW, to_sun), 0.0), 6.0);
+	ALBEDO = COLOR.rgb * (dust * 0.42 + sun * lit * 0.85) * mix(0.75, 1.1, a) * (1.0 - 0.25 * storm);
+	ALPHA = COLOR.a * (1.0 - smoothstep(0.05, 1.0, r)) * smoothstep(0.22, 0.62, a) * seen; // no edge: many of them make one cloud
+}
+"""
+# The light of a headlamp in air full of dust.
+const BEAM := HEAD + "render_mode unshaded, blend_add, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;" + COMMON + """
+uniform float thick = 0.0;
+varying float far;
+void vertex() {
+	far = 1.0 - UV.y;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float a = texture(mask, wp.xz * 0.045 + vec2(-TIME * 0.35, wp.y * 0.1)).g;
+	float core = pow(abs(dot(NORMAL, VIEW)), 2.0);
+	ALBEDO = vec3(1.0, 0.86, 0.62) * core * pow(1.0 - far, 2.2) * mix(0.35, 1.25, a) * thick;
+}
+"""
+# Clouds of sand that the storm drives past the car, close to the ground; each has its place in a box, as the grains have.
+const GUST := HEAD + "render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never, fog_disabled;" + COMMON + """
+varying float seen;
+varying flat vec2 own;
+void vertex() {
+	vec3 eye = INV_VIEW_MATRIX[3].xyz;
+	vec3 box = vec3(120.0, 7.0, 120.0);
+	own = MODEL_MATRIX[3].xz;
+	vec3 p = mod(MODEL_MATRIX[3].xyz + vec3(TIME * 19.0, 0.0, TIME * 3.4) - eye, box) - box * 0.5;
+	vec3 side = normalize(vec3(-p.z, 0.0, p.x) + vec3(0.001));
+	float d = length(p.xz);
+	seen = storm * smoothstep(9.0, 24.0, d) * (1.0 - smoothstep(44.0, 58.0, d));
+	VERTEX = (VIEW_MATRIX * vec4(eye + p + side * VERTEX.x + vec3(0.0, VERTEX.y, 0.0), 1.0)).xyz;
+}
+void fragment() {
+	float a = texture(mask, UV * vec2(0.33, 0.14) + own * 0.13 - vec2(TIME * 0.10, 0.0)).g;
+	vec2 c = abs(UV - 0.5) * 2.0;
+	ALBEDO = dust * mix(1.0, 1.5, a);
+	ALPHA = (1.0 - smoothstep(0.35, 1.0, c.x)) * (1.0 - smoothstep(0.2, 1.0, c.y)) * smoothstep(0.34, 0.62, a) * seen * 0.55;
+}
+"""
+# The storm's front, seen from far off: a sheet across the map whose billows bulge, boil upwards and catch the sun. Close by
+# it thins out, because there weather.gd's haze has taken over.
+const WALL := HEAD + "render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never, fog_disabled;" + COMMON + """
+uniform float rise = 1.0;
+varying float up;
+void vertex() {
+	up = 1.0 - UV.y;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 n = textureLod(mask, vec2(wp.z * 0.0007 + TIME * 0.002, up * 0.23 - TIME * 0.004), 2.0).rgb;
+	wp.x += (n.g - 0.44) * 420.0 * up + 90.0 * up * up; // its head is ahead of its foot
+	wp.y = up * (230.0 + 420.0 * n.b) * rise - 25.0;
+	VERTEX = (inverse(MODEL_MATRIX) * vec4(wp, 1.0)).xyz;
+}
+float billow(vec2 at) { // heads of cloud with creases between them: the cells of the mask, out of focus
+	float a = texture(mask, at * 0.00125 + vec2(TIME * 0.0015, TIME * 0.006), 3.5).r;
+	float b = texture(mask, at * 0.0037 + vec2(-TIME * 0.002, TIME * 0.016), 3.0).r;
+	float c = texture(mask, at * 0.0062 + vec2(TIME * 0.004, TIME * 0.03)).g;
+	return 1.0 - a * 1.1 - b * 0.35 + (c - 0.44) * 0.22;
+}
+void fragment() {
+	vec2 at = vec2(wp.z, wp.y * 1.25);
+	at += (texture(mask, at * 0.0016, 2.0).gb - 0.5) * 140.0; // no straight creases
+	float a = billow(at);
+	float lit = clamp(0.45 + (a - billow(at + vec2(sun_dir.z, 0.8) * 34.0)) * 1.3, 0.0, 1.0);
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	vec3 col = vec3(0.60, 0.36, 0.18) * (dust * mix(0.42, 0.70, up) + sun * lit * mix(0.10, 0.62, up)) * mix(0.72, 1.06, clamp(a, 0.0, 1.0));
+	ALBEDO = mix(col, dust, (1.0 - exp(-dist * 0.00022)) * 0.8);
+	float edge = smoothstep(1.0, 0.80, up + (0.75 - a) * 0.35); // a ragged top
+	ALPHA = edge * smoothstep(30.0, 170.0, dist) * smoothstep(0.0, 0.08, UV.x) * smoothstep(1.0, 0.92, UV.x) * smoothstep(0.0, 0.25, rise) * (1.0 - storm);
 }
 """
 
@@ -447,6 +595,9 @@ func build(main: Node) -> void:
 		main._trk.append(Vector2(l[4 * i] + AT.x, l[4 * i + 1] + AT.z))
 		main._trk_y.append(l[4 * i + 2])
 		_rail.append(l[4 * i + 3])
+	_dunes.resize(N * N)
+	_dunes.fill(255)
+	_dunes_tex = ImageTexture.create_from_image(Image.create_from_data(N, N, false, Image.FORMAT_R8, _dunes))
 	land = (load("res://assets/desert.glb") as PackedScene).instantiate()
 	add_child(land)
 	_materials()
@@ -456,6 +607,7 @@ func build(main: Node) -> void:
 	_solid.collision_layer |= Props.LOOSE # what flies about lands on it
 	add_child(_solid)
 	_hd.resize(N * N)
+	_tint.resize(N * N)
 	for mi: MeshInstance3D in land.find_children("*", "MeshInstance3D", true, false):
 		Gfx.rest() # the points come back from the graphics chip
 		var nm := str(mi.name)
@@ -465,8 +617,12 @@ func build(main: Node) -> void:
 			continue
 		_dress(mi)
 		if nm.begins_with("Ground"):
-			for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-				_hd[roundi((v.z + HALF) / CELL) * N + roundi((v.x + HALF) / CELL)] = v.y
+			var a: Array = mi.mesh.surface_get_arrays(0)
+			for i: int in a[Mesh.ARRAY_VERTEX].size():
+				var v: Vector3 = a[Mesh.ARRAY_VERTEX][i]
+				var k := roundi((v.z + HALF) / CELL) * N + roundi((v.x + HALF) / CELL)
+				_hd[k] = v.y
+				_tint[k] = a[Mesh.ARRAY_COLOR][i]
 		elif nm.begins_with("TownBits"): # small things on the walls
 			mi.visibility_range_end = 160.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -532,6 +688,8 @@ func _own(code: String, params := {}) -> ShaderMaterial: # also on GFX LOW
 	m.set_shader_parameter("pond", Vector4(Data.POND.position.x + AT.x, Data.POND.position.y + AT.z, Data.POND.end.x + AT.x, Data.POND.end.y + AT.z))
 	m.set_shader_parameter("canyon", CANYON + Vector3(AT.x, AT.z, 0))
 	m.set_shader_parameter("cliffs", Data.CLIFFS)
+	m.set_shader_parameter("dunes", _dunes_tex)
+	m.set_shader_parameter("dunes_at", Vector3(AT.x - HALF, AT.z - HALF, N))
 	for k in params:
 		m.set_shader_parameter(k, params[k])
 	_lit.append(m)
@@ -631,6 +789,10 @@ func _place_all(before: PackedFloat32Array) -> void: # before: the ground withou
 			"Tent":
 				_spread(_lib.TentPoles, _mats.Metal, at, 0.0, k[0], k[1])
 				_spread(_lib.Tent, _mats.Cloth, at, 0.0, k[0], k[1])
+			"Scrub0", "Scrub1", "Barrel":
+				_spread(_lib[kind], _mats.Plant, at, 0.0, k[0], k[1], lot)
+				if Gfx.high():
+					_foot(at)
 			"Gate":
 				_spread(_lib.Gate, _mats.Metal, at, 0.0, k[0], k[1])
 				_spread(_lib.Sign, _mats.Metal, at, 0.0, k[0], k[1])
@@ -668,6 +830,22 @@ func _place_all(before: PackedFloat32Array) -> void: # before: the ground withou
 				_block(c, Transform3D(Basis.IDENTITY, t.origin))
 	for t: Transform3D in spots.Engine:
 		_hot(t * Vector3(0.62, 0.98, 0.5))
+
+func _foot(at: Array[Transform3D]) -> void: # soft shade under the small plants
+	var q := PlaneMesh.new()
+	q.size = Vector2(2.4, 2.4)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = _main._soft_tex(1.6)
+	m.albedo_color = Color(0.10, 0.04, 0.02, 0.6)
+	q.material = m
+	var lie: Array[Transform3D] = []
+	for t in at:
+		var p := t.origin + AT
+		var up := Vector3(ground(p + Vector3.LEFT) - ground(p + Vector3.RIGHT), 2.0, ground(p + Vector3.FORWARD) - ground(p + Vector3.BACK)).normalized()
+		lie.append(Transform3D(Basis(Quaternion(Vector3.UP, up)).scaled(Vector3.ONE * t.basis.get_scale().x), t.origin + up * 0.06))
+	_spread(q, m, lie, 0.0, 90.0, 150.0)
 
 func _block(shape: Shape3D, at: Transform3D) -> void:
 	var cs := CollisionShape3D.new()
@@ -880,14 +1058,17 @@ func _main_point(i: int, off: float) -> Vector3:
 
 # ---------------- Light ----------------
 func dress() -> void: # after the sky, the car and its dust are there
-	for w in _main.car.rear_wheels:
-		var p: CPUParticles3D = _main._puffs(32, 0.7, 0.75, 3.4, 0.2)
-		p.reparent(self, false)
-		p.color = Color(0.58, 0.27, 0.11)
-		p.spread = 13.0
-		p.emission_sphere_radius = 0.14
-		p.gravity = Vector3(0, -5.0, 0)
-		_plumes.append(p)
+	if Gfx.high():
+		_dress_high()
+	else:
+		for w in _main.car.rear_wheels:
+			var p: CPUParticles3D = _main._puffs(32, 0.7, 0.75, 3.4, 0.2)
+			p.reparent(self, false)
+			p.color = Color(0.58, 0.27, 0.11)
+			p.spread = 13.0
+			p.emission_sphere_radius = 0.14
+			p.gravity = Vector3(0, -5.0, 0)
+			_plumes.append(p)
 	var q := QuadMesh.new()
 	var grains := _own(GRAINS)
 	q.material = grains
@@ -901,29 +1082,218 @@ func dress() -> void: # after the sky, the car and its dust are there
 	mm.custom_aabb = AABB(Vector3.ONE * -5000.0, Vector3.ONE * 10000.0) # the shader moves it to the camera
 	mm.visible = false
 	set_meta(&"grains", mm)
+	q = QuadMesh.new()
+	q.size = Vector2(34, 11)
+	q.material = _own(GUST)
+	at.clear()
+	for i in 16 if Gfx.high() else 6:
+		at.append(Transform3D(Basis.IDENTITY, Vector3(rng.randf() * 120.0, rng.randf() * 7.0, rng.randf() * 120.0)))
+	_gusts = _mm(q, at)
+	_gusts.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_gusts.custom_aabb = mm.custom_aabb
+	_gusts.visible = false
+	var sheet := PlaneMesh.new()
+	sheet.orientation = PlaneMesh.FACE_X
+	sheet.size = Vector2(7000, 1)
+	sheet.subdivide_width = 90
+	sheet.subdivide_depth = 7
+	for i in 2:
+		var w := MeshInstance3D.new()
+		w.name = ["StormFront", "StormEnd"][i]
+		w.mesh = sheet
+		w.material_override = _own(WALL)
+		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		w.custom_aabb = AABB(Vector3(-600, -60, -3500), Vector3(1200, 800, 7000))
+		w.visible = false
+		add_child(w)
+		_walls.append(w)
+
+func _dress_high() -> void:
+	var puff := _own(PUFF)
+	for w: VehicleWheel3D in _main.car._hub_y:
+		var rear: bool = w in _main.car.rear_wheels
+		var p: CPUParticles3D = _main._puffs(56 if rear else 30, 2.4 if rear else 1.2, 1.2, 5.5 if rear else 3.6, 0.0)
+		p.reparent(self, false)
+		p.mesh.material = puff
+		p.color = Color(1.0, 0.76, 0.52) # paler than the sand it comes from, or one would not see it
+		p.color_ramp.set_color(0, Color(1, 1, 1, 0.0))
+		p.color_ramp.add_point(0.025, Color(1, 1, 1, 0.85))
+		p.color_ramp.add_point(0.4, Color(1, 1, 1, 0.5))
+		p.spread = 16.0
+		p.emission_sphere_radius = 0.16
+		p.damping_min = 2.0
+		p.damping_max = 4.0
+		_plumes.append(p)
+	var piece := PlaneMesh.new()
+	piece.size = Vector2.ONE
+	piece.material = _own(TRACK)
+	tracks = MultiMesh.new()
+	tracks.transform_format = MultiMesh.TRANSFORM_3D
+	tracks.use_colors = true
+	tracks.use_custom_data = true
+	tracks.mesh = piece
+	tracks.instance_count = TRACKS
+	tracks.visible_instance_count = 0
+	var mm := MultiMeshInstance3D.new()
+	mm.name = "Tracks"
+	mm.multimesh = tracks
+	mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mm.custom_aabb = AABB(Vector3(-HALF, -60, -HALF), Vector3(2.0 * HALF, 400, 2.0 * HALF))
+	add_child(mm)
+
+func _exit_tree() -> void: # they hang on the car, which drives on
+	for b in _beams:
+		if is_instance_valid(b):
+			b.queue_free()
+	_beams.clear()
+
+func _light_beams() -> void: # weather.gd's halos carry them, so they go on and off with the lamps
+	if _beams.is_empty():
+		var cone := CylinderMesh.new()
+		cone.top_radius = 2.6
+		cone.bottom_radius = 0.10
+		cone.height = 22.0
+		cone.radial_segments = 20
+		cone.rings = 1
+		cone.cap_top = false
+		cone.cap_bottom = false
+		cone.material = _own(BEAM)
+		for h: Node3D in _main.weather._halos:
+			var b := MeshInstance3D.new()
+			b.mesh = cone
+			b.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5 + 0.03), Vector3(0, -0.3, 11.0))
+			b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			h.add_child(b)
+			_beams.append(b)
+	for b in _beams:
+		b.visible = _main.desert == self
+		b.mesh.material.set_shader_parameter("thick", maxf(0.35 * _main.night, 1.1 * _storm))
+
+# The dunes' own shade, over the whole land: from the sun's side to the other, a row at a time, each point lies as deep in
+# the shade as the one before it on the sun's side, less what the light comes down on the way.
+func _shade() -> void:
+	var sun: Vector3 = _main._sun.global_basis.z
+	if _row < 0:
+		var low: bool = sun.y < 0.55 and _main.night < 0.9
+		if not low and _shade_sun == Vector3.ZERO or low and sun.dot(_shade_sun) > 0.9998: # 1.1 degrees: 5 s
+			return
+		if not low:
+			_shade_sun = Vector3.ZERO
+			_dunes.fill(255)
+			_dunes_tex.update(Image.create_from_data(N, N, false, Image.FORMAT_R8, _dunes))
+			return
+		_shade_sun = sun
+		_row = 0
+		_tops.resize(N)
+		_tops.fill(-1e6)
+	sun = _shade_sun
+	var along_x := absf(sun.x) > absf(sun.z)
+	var ahead := sun.x if along_x else sun.z
+	var side := (sun.z if along_x else sun.x) / absf(ahead) # points to the side for one row towards the sun
+	var drop := CELL * sun.y / absf(ahead)
+	for r in range(_row, mini(_row + 2, N)):
+		var row := r if ahead < 0.0 else N - 1 - r
+		var now := PackedFloat32Array()
+		now.resize(N)
+		for c in N:
+			var from := clampf(c + side, 0.0, N - 1.001)
+			var i := int(from)
+			var k := c * N + row if along_x else row * N + c
+			var h := _hd[k]
+			var top := lerpf(_tops[i], _tops[i + 1], from - i) - drop
+			_dunes[k] = 255 - int(clampf((top - h) * 102.0, 0.0, 255.0)) # 2.5 m deep in it: dark
+			now[c] = maxf(top, h)
+		_tops = now
+	_row += 2
+	if _row >= N:
+		_row = -1
+		_dunes_tex.update(Image.create_from_data(N, N, false, Image.FORMAT_R8, _dunes))
+
+# Every wheel on the sand leaves its track, until 300 m further on or until the storm has filled it.
+func _press() -> void:
+	for w: VehicleWheel3D in _main.car._hub_y:
+		if not w.is_in_contact() or not _main._on_dirt(w):
+			_last.erase(w)
+			continue
+		var at := w.get_contact_point() - AT
+		if not _last.has(w) or at.distance_squared_to(_last[w][0]) > 9.0: # it was put somewhere else
+			_last[w] = [at, 0.0]
+			continue
+		var d: Vector3 = at - _last[w][0]
+		var long := d.length()
+		if long < 0.5:
+			continue
+		var n := w.get_contact_normal()
+		var x := n.cross(d / long).normalized()
+		var k := _pressed % TRACKS
+		var wide := 0.30 if _main.car.spec.style == "BIKE" else 0.62
+		tracks.set_instance_transform(k, Transform3D(Basis(x * wide, n, d * 1.04), at - d * 0.5 + n * 0.05)) # the drawn sand is a little off the solid one
+		var c := _tint[clampi(roundi((at.z + HALF) / CELL), 0, N - 1) * N + clampi(roundi((at.x + HALF) / CELL), 0, N - 1)]
+		tracks.set_instance_color(k, Color(c, 0.92))
+		tracks.set_instance_custom_data(k, Color(_last[w][1], long, 0, 0))
+		_last[w] = [at, fmod(_last[w][1] + long, 100.0)]
+		_pressed += 1
+		tracks.visible_instance_count = mini(_pressed, TRACKS)
+	_buried = maxi(_buried, _pressed - TRACKS)
+	if _storm > 0.6:
+		for i in 6:
+			if _buried < _pressed - 160: # 20 m behind the car
+				tracks.set_instance_color(_buried % TRACKS, Color(0, 0, 0, 0))
+				_buried += 1
 
 func _process(delta: float) -> void: # after main.gd's day cycle, before weather.gd's rain, night and storm
 	if _main.weather == null:
 		return
+	if tracks:
+		_press()
+		if _main.car.rear_wheels[0].is_in_contact() and _main._on_dirt(_main.car.rear_wheels[0]):
+			_main.car.rough = 1.0
 	_throw_sand()
 	var env: Environment = _main._env
 	if _main.weather.mode == "CLEAR":
+		_main.weather.dust(storm_at(_main.car.global_position))
 		env.fog_light_color = (HAZE[0] as Color).lerp(HAZE[1], _main.dusk * _main.dusk).lerp(_main.weather.NIGHT.haze, _main.night)
 	light(delta)
-	for p: CPUParticles3D in _plumes + [_main.dust, _main.impact_dust]: # unshaded: would glow at night
+	if _main.weather._t == 1.0: # the storm comes in gusts
+		var t := Time.get_ticks_msec() * 0.001
+		env.fog_density = _main.weather._want.fog_density * (1.0 + 0.35 * _storm * sin(t * 0.9) * sin(t * 0.37 + 1.0))
+	for p: CPUParticles3D in (_plumes if tracks == null else []) + [_main.dust, _main.impact_dust]: # unshaded: would glow at night
 		p.mesh.material.albedo_color = Color.WHITE.darkened(0.85 * _night * _night)
 	env.ambient_light_color = env.fog_light_color
+
+func _front() -> float: # x of the storm's front; none of it is left on the map long before the next one rises
+	return FRONT.x + FRONT.y * fposmod(_main.hour - STORM_FROM, STORM_EVERY) * _main.DAY / 24.0 * 60.0
+
+func storm_at(p: Vector3) -> float: # how much of a passing storm is there, 0..1. Thin at the edge to the northern road, which has none
+	var x := p.x - AT.x
+	var f := _front()
+	return smoothstep(f + 60.0, f - 90.0, x) * smoothstep(f - FRONT.z - 100.0, f - FRONT.z + 200.0, x) * smoothstep(HALF, HALF - 250.0, p.z - AT.z)
+
+func _roll() -> void: # the storm's front and its end over the map
+	var x := _front()
+	var eye: float = _main.cam.global_position.x - AT.x
+	for i in 2:
+		var w := _walls[i]
+		w.position.x = x - FRONT.z * i
+		w.visible = _main.weather.mode == "CLEAR" and w.position.x > FRONT.x and w.position.x < HALF + 1500.0 and (i == 0 or eye < w.position.x + 100.0)
+		if w.visible:
+			w.material_override.set_shader_parameter("rise", smoothstep(0.0, 500.0, w.position.x - FRONT.x) * smoothstep(HALF + 1500.0, HALF + 500.0, w.position.x))
 
 func light(delta: float) -> void: # of the hour and the weather; regions.gd asks for it while the car looks in from the northern road
 	var env: Environment = _main._env
 	var light: DirectionalLight3D = _main._sun
 	var clear: bool = _main.weather._look.is_empty()
-	var storm := 1.0 if _main.weather.mode == "STORM" else 0.0
+	var storm: float = _main.weather._look.get("blow", 0.0)
+	_roll()
 	_storm = move_toward(_storm, storm, delta)
 	_night = move_toward(_night, maxf(0.45 * storm, _main.night), delta * 2.0)
 	var grains: MultiMeshInstance3D = get_meta(&"grains")
 	grains.visible = storm > 0.0
-	var haze := env.fog_light_color.srgb_to_linear()
+	_gusts.visible = grains.visible
+	if tracks:
+		_light_beams()
+		_shade()
+	var haze: Color = _main.weather.air.srgb_to_linear() # with the storm in it
 	var glow := light.light_color.srgb_to_linear() * light.light_energy
 	for m in _lit:
 		m.set_shader_parameter("dust", Vector3(haze.r, haze.g, haze.b) * (0.95 if clear else 0.8))
@@ -933,15 +1303,16 @@ func light(delta: float) -> void: # of the hour and the weather; regions.gd asks
 		m.set_shader_parameter("night", _night)
 	if clear:
 		_mats.Horizon.set_shader_parameter("haze", (SKY.horizon as Color).lerp(HAZE[1], 0.35).lerp(_main.weather.NIGHT.haze, _main.night))
-	(grains.multimesh.mesh as QuadMesh).material.set_shader_parameter("streak", (Vector3(17, 0, 3) - _main.car.linear_velocity) * 0.022)
+	(grains.multimesh.mesh as QuadMesh).material.set_shader_parameter("streak", (Vector3(17, 0, 3) - _main.car.linear_velocity) * 0.03)
 
 # Sand flies back from tyres that drive or slide on it, more of it the faster they go.
 func _throw_sand() -> void:
 	var car: VehicleBody3D = _main.car
 	var v := car.linear_velocity
 	var spin := absf(car.engine_force) / (car.mass * 9.8) # how hard the tyres dig
+	var wheels: Array = car.rear_wheels if tracks == null else car._hub_y.keys()
 	for i in _plumes.size():
-		var w: VehicleWheel3D = car.rear_wheels[i]
+		var w: VehicleWheel3D = wheels[i]
 		var p := _plumes[i]
 		var on: bool = w.is_in_contact() and _main._on_dirt(w)
 		p.emitting = on and (v.length() > 7.0 or spin > 0.25 and v.length() > 1.0)
@@ -949,8 +1320,14 @@ func _throw_sand() -> void:
 			var slip := v - car.global_basis.z * v.dot(car.global_basis.z)
 			p.global_position = w.get_contact_point() + Vector3.UP * 0.1
 			p.direction = v * 0.35 + slip * 0.3 - car.global_basis.z * (2.0 + 14.0 * spin) + Vector3.UP * (1.8 + 0.09 * v.length())
+			if tracks: # it hangs in the air, drifts with the wind, and a front wheel throws it aside
+				var front: bool = w.use_as_steering
+				p.direction = v * 0.62 + slip * 0.3 - car.global_basis.z * 9.0 * spin + Vector3.UP * (1.2 + 0.05 * v.length()) \
+						+ (car.global_basis.x * signf(w.position.x) * (1.0 + 0.10 * v.length()) if front else Vector3.ZERO)
+				p.gravity = Vector3(1.4 + 9.0 * _storm, -0.5, 0.3 + 1.5 * _storm)
+				p.color.a = clampf(v.length() / 18.0 + spin * 0.5, 0.15, 1.0)
 			p.initial_velocity_min = p.direction.length() * 0.7
-			p.initial_velocity_max = p.direction.length() * 1.15
+			p.initial_velocity_max = p.direction.length() * (1.15 if tracks == null else 1.0)
 
 func _physics_process(delta: float) -> void:
 	# Off the road the car can cross to another part of the lap: main.gd looks for the road near the last place only.

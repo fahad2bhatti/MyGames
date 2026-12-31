@@ -1,7 +1,8 @@
 extends SceneTree
 # Traffic in the city: nobody touches anybody or runs a red light, a car left in a lane is driven round, a crash shares out
-# the speed by weight, a light knock is no reason to stay there, and nobody appears next to a respawned player.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/city_traffic_test.gd [-- flow|crossing|crash]
+# the speed by weight, a light knock is no reason to stay there, and nobody appears next to a respawned player. Wheels roll and
+# steer, drivers blow the horn at whoever is in their way and look out for him before they pull out.
+#   godot --headless --fixed-fps 60 --path . --script res://tests/city_traffic_test.gd [-- flow|crossing|crash|wheels|drivers]
 const Kit := preload("res://scripts/city_kit.gd")
 const Plan := preload("res://scripts/city_plan.gd")
 const Signals := preload("res://scripts/city_signals.gd")
@@ -53,6 +54,10 @@ func _run() -> void:
 		await _crash()
 		await _queue()
 		await _parked()
+	if parts.is_empty() or "wheels" in parts:
+		await _wheels()
+	if parts.is_empty() or "drivers" in parts:
+		await _drivers()
 	print("PASS" if ok else "FAIL")
 	quit()
 
@@ -332,3 +337,110 @@ func _parked() -> void: # one in a bay gets its share of the blow like any other
 	_put(450, -300, Vector2.RIGHT)
 	await _alone([], 20)
 	_check("...and it is back in its bay later", not v.hit and v.body.freeze and v.body.transform.is_equal_approx(v.home), "")
+
+func _wheels() -> void:
+	var bad := []
+	for kind: String in traffic.TOWN:
+		var hubs := Array(traffic.Cars.hubs(traffic.Cars.model(kind))).filter(func(h: Vector4) -> bool: return h.y > 0.0)
+		var size: Vector3 = traffic.TOWN[kind].size
+		if hubs.size() < 3 or not hubs.all(func(h: Vector4) -> bool: return h.y > 0.2 and h.y < 0.5 and absf(h.x) < size.x * 0.5 and absf(h.z) < size.z * 0.5) \
+				or not hubs.any(func(h: Vector4) -> bool: return h.w == 1.0) or not hubs.any(func(h: Vector4) -> bool: return h.w == 0.0):
+			bad.append([kind, hubs])
+	_check("every kind has its wheels", bad.is_empty(), str(bad))
+	traffic._plain = 400.0 # farther away than that they stand still
+	await _empty(150, 2.7)
+	var row := []
+	var most := {}
+	for turn: int in [0, 2]: # left, right
+		var some := _into(Vector2.RIGHT)
+		var v = _stand(row, ["sedan", "car"][turn / 2], some[0 if turn == 0 else -1], 0.5, turn)
+		traffic._signals.clock = Signals.HALF_TURN * 2.0 - Signals.ahead(v.lane.at, true) - 1.0
+		var from: Vector3 = v.body.position
+		var way := 0.0
+		var rolled: float = v.rolled
+		most[turn] = [0.0, 0.0, 0.0, 0.0]
+		for f in 60 * 14:
+			await _alone(row, 1)
+			way += from.distance_to(v.body.position)
+			from = v.body.position
+			if absf(v.steer) > absf(most[turn][0]):
+				most[turn][0] = v.steer
+			if absf(v.tilt.x) > absf(most[turn][1]):
+				most[turn][1] = v.tilt.x
+			if v.lane.kind != "" and v.was and v.was.turn == turn and v.s > 20.0:
+				break
+		most[turn][2] = (v.rolled - rolled) / way
+		v.cruise = 0.0 # and now he stops
+		for f in 60 * 3:
+			await _alone(row, 1)
+			most[turn][3] = maxf(most[turn][3], v.tilt.y)
+	_check("the front wheels turn into the bend", most[0][0] > 0.10 and most[0][0] < 0.6 and most[2][0] < -0.10 and most[2][0] > -0.6, "%.0f deg to the left, %.0f to the right" % [rad_to_deg(most[0][0]), rad_to_deg(-most[2][0])])
+	_check("they roll as far as it drives", absf(most[0][2] - 1.0) < 0.03 and absf(most[2][2] - 1.0) < 0.03, "%.3f, %.3f" % [most[0][2], most[2][2]])
+	_check("the body leans out of the bend and dips when he brakes", most[0][1] > 0.005 and most[2][1] < -0.005 and most[0][3] > 0.008 and most[2][3] > 0.008, "%.1f and %.1f deg, dips %.1f" % [rad_to_deg(most[0][1]), rad_to_deg(most[2][1]), rad_to_deg(most[0][3])])
+
+func _blows(v) -> bool:
+	return traffic._horns.any(func(h) -> bool: return h.v == v and h.box.playing)
+
+func _drivers() -> void:
+	# the player stands in a lane with no other beside it
+	await _empty(150, 2.7)
+	var alone: Array = traffic.lanes.filter(func(l) -> bool: return l.kind == "S" and l.beside.is_empty() and l.length > 90.0)
+	if alone.is_empty():
+		alone = traffic.lanes.filter(func(l) -> bool: return l.kind != "" and l.beside.is_empty() and l.length > 90.0)
+	var l = alone[0]
+	var row := []
+	var v = _stand(row, "car", l, l.length - 25.0, 1)
+	var p: Vector2 = l.point(70.0)
+	_put(p.x, p.y, l.heading())
+	traffic._prev_p = car.global_position
+	var first := -1.0
+	var count := 0
+	var was := false
+	for f in 60 * 25:
+		await _alone(row, 1)
+		if _blows(v) and not was:
+			count += 1
+			if first < 0.0:
+				first = f / 60.0
+		was = _blows(v)
+	_check("he blows the horn at a player who blocks the lane", first > 3.0 and first < 15.0 and count >= 2 and count <= 8 and not v.hit, "after %.1f s, %d times in 25 s" % [first, count])
+	# hit from behind: the horn, and the tyres stop it
+	row = await _line(["sedan"], 6.0, 60.0 / 3.6)
+	v = row[0]
+	var horn := false
+	var from := 0.0
+	var fast := 0.0
+	for f in 60 * 6:
+		await _alone(row, 1)
+		if v.hit and fast == 0.0:
+			from = v.body.position.x
+			fast = v.body.linear_velocity.x
+		horn = horn or _blows(v)
+	_check("hit, he blows the horn and brakes on his tyres", horn and fast > 4.0 and v.body.position.x - from > 2.0 and v.body.linear_velocity.length() < 0.3 and v.body.global_basis.y.y > 0.99, "%.0f km/h, %.1f m" % [fast * 3.6, v.body.position.x - from])
+	# hit from the side: it slides, and not far
+	row = await _line(["sedan"], 40.0, 0.0)
+	v = row[0]
+	traffic._let_go(v)
+	v.body.linear_velocity = Vector3(0, 0, 6.0)
+	var side: float = v.body.position.z
+	await _alone(row, 60 * 3)
+	side = v.body.position.z - side
+	_check("pushed sideways it slides on its tyres", side > 1.2 and side < 4.5, "%.1f m at 22 km/h" % side)
+	# the light is green for him, but the player comes through at red
+	await _empty(150, 2.7)
+	row = []
+	v = _stand(row, "car", _into(Vector2.DOWN)[0], 0.5, 1)
+	var east = _into(Vector2.RIGHT)[0]
+	traffic._signals.clock = Signals.HALF_TURN * 2.0 - Signals.ahead(east.at, false) - 0.2 # green in a moment
+	p = east.point(east.length - 50.0)
+	_put(p.x, p.y, Vector2.RIGHT, 24.0)
+	traffic._prev_p = car.global_position
+	var over := -1.0
+	var gone := -1.0
+	for f in 60 * 12:
+		await _alone(row, 1)
+		if over < 0.0 and car.global_position.x - traffic.global_position.x > east.pts[-1].x + 15.0:
+			over = f / 60.0
+		if gone < 0.0 and v.lane.kind == "":
+			gone = f / 60.0
+	_check("he looks before he drives off, green or not", not v.hit and over > 0.0 and gone > over - 0.8 and gone < over + 6.0, "the player is over after %.1f s, he goes after %.1f" % [over, gone])
