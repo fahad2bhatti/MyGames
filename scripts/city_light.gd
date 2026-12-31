@@ -3,8 +3,8 @@ extends Node3D
 # on a map of the town instead, and every material of the city looks up how much of it falls on the place it draws. Only the
 # player's car, which has materials of its own, gets a real light, as strong as the map says and from where it is brightest.
 
-const STEP := 2.0 # m to a point of the map
-const AREA := Rect2(-570, -800, 1140, 1020) # of the plan: the town, with a dark edge
+var step := 2.0 # m to a point of the map
+var area := Rect2(-570, -800, 1140, 1020) # of the plan: the town, with a dark edge
 const LAMP := Color(1.0, 0.77, 0.48, 0.84)
 const CAR := 512 # layer of what the real light shines on
 const CODE := """
@@ -13,12 +13,12 @@ uniform vec3 lamps_from; // corner of the map, at the height of the streets
 uniform vec2 lamps_size;
 uniform float lamps_on = 0.0;
 uniform float lamps_gloss = 0.0;
-vec3 lamplight(vec3 p, vec3 n) { // on a place in the world: all of it on the ground, less on a wall, none above the lamps
+vec3 lamplight(vec3 p, vec3 n, float high) { // on a place in the world, that high above the street: all of it on the ground, less on a wall, none above the lamps
 	if (lamps_on < 0.5) {
 		return vec3(0.0);
 	}
 	vec3 l = textureLod(lamps, (p.xz + n.xz * 1.5 - lamps_from.xz) / lamps_size, 0.0).rgb;
-	return l * (0.55 + 0.45 * n.y) * (1.0 - smoothstep(4.0, 13.0, p.y - lamps_from.y));
+	return l * (0.55 + 0.45 * n.y) * (1.0 - smoothstep(4.0, 13.0, high));
 }
 vec3 floodlight(vec3 n) { // on buildings that are lit from below
 	return lamps_on * vec3(1.0, 0.82, 0.56) * (0.6 + 0.4 * dot(n, vec3(0.53, -0.53, 0.66)));
@@ -64,7 +64,7 @@ func _exit_tree() -> void: # the car's materials outlive the drive
 
 func _physics_process(_delta: float) -> void:
 	var p: Vector3 = _main.car.global_position - global_position
-	_real.visible = _on and AREA.grow(-4.0).has_point(Vector2(p.x, p.z))
+	_real.visible = _on and area.grow(-4.0).has_point(Vector2(p.x, p.z))
 	if not _real.visible:
 		return
 	var all := Color.BLACK
@@ -78,21 +78,21 @@ func _physics_process(_delta: float) -> void:
 	_real.light_color = _real.light_color.lerp(all, 0.2)
 
 # fragment() must come last in the shader of m. gloss: asphalt is so dark that only its shine shows the light.
-# flood: how much it is lit from below, in the language of shaders
-func shine_on(m: ShaderMaterial, gloss := 0.0, flood := "0.0") -> void:
+# flood: how much it is lit from below, high: m above the street, both in the language of shaders
+func shine_on(m: ShaderMaterial, gloss := 0.0, flood := "0.0", high := "place.y - lamps_from.y") -> void:
 	if m in _users:
 		return
 	var code := m.shader.code
 	var end := code.rfind("}")
 	code = code.substr(0, end).replace("void fragment() {", CODE + "void fragment() {") \
-			+ "\tvec3 facing = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;\n\tEMISSION += (ALBEDO + lamps_gloss) * lamplight((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, facing) + ALBEDO * %s * floodlight(facing);\n}\n" % flood
+			+ "\tvec3 facing = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;\n\tvec3 place = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;\n\tEMISSION += (ALBEDO + lamps_gloss) * lamplight(place, facing, %s) + ALBEDO * %s * floodlight(facing);\n}\n" % [high, flood]
 	if not _shaders.has(code):
 		_shaders[code] = Shader.new()
 		_shaders[code].code = code
 	m.shader = _shaders[code]
 	m.set_shader_parameter("lamps_gloss", gloss)
-	m.set_shader_parameter("lamps_from", position + Vector3(AREA.position.x, 0, AREA.position.y))
-	m.set_shader_parameter("lamps_size", AREA.size)
+	m.set_shader_parameter("lamps_from", position + Vector3(area.position.x, 0, area.position.y))
+	m.set_shader_parameter("lamps_size", area.size)
 	_users.append(m)
 	if _on:
 		turn(true)
@@ -114,9 +114,9 @@ func turn(on: bool) -> void:
 		m.set_shader_parameter("lamps", _seen)
 		m.set_shader_parameter("lamps_on", 1.0 if on else 0.0)
 
-func add(what: Variant, at: Vector2, reach: float, c: Color) -> void: # at: on the plan; c.a: how strong
+func add(what: Variant, at: Vector2, reach: float, c: Color, high := 5.0) -> void: # at: on the plan; c.a: how strong; high: of the lamp, for _dots()
 	var m := _stamp(reach, c)
-	_spots.get_or_add(what, []).append([m, Rect2i(((at - AREA.position) / STEP - m.get_size() * 0.5).round(), m.get_size())])
+	_spots.get_or_add(what, []).append([m, Rect2i(((at - area.position) / step - m.get_size() * 0.5).round(), m.get_size()), high])
 
 func fell(what: Object, down: bool) -> void:
 	if not _spots.has(what):
@@ -132,9 +132,9 @@ func fell(what: Object, down: bool) -> void:
 		_paint(r)
 
 func at(q: Vector2) -> Color: # the light on this place of the plan
-	return _map.get_pixelv(Vector2i((q - AREA.position) / STEP)).srgb_to_linear()
+	return _map.get_pixelv(Vector2i((q - area.position) / step)).srgb_to_linear()
 
-func _paint(where := Rect2i(Vector2i.ZERO, AREA.size / STEP)) -> void:
+func _paint(where := Rect2i(Vector2i.ZERO, area.size / step)) -> void:
 	if _map == null:
 		_map = Image.create(where.size.x, where.size.y, false, Image.FORMAT_RGBA8)
 	_map.fill_rect(where, Color.BLACK)
@@ -158,8 +158,8 @@ func _dots() -> void:
 	arr[Mesh.ARRAY_COLOR] = PackedColorArray()
 	for some: Array in _spots.values():
 		for s: Array in some:
-			var q := AREA.position + (Vector2(s[1].position) + Vector2(s[1].size) * 0.5) * STEP
-			arr[Mesh.ARRAY_VERTEX].append(Vector3(q.x, 5.0, q.y))
+			var q := area.position + (Vector2(s[1].position) + Vector2(s[1].size) * 0.5) * step
+			arr[Mesh.ARRAY_VERTEX].append(Vector3(q.x, s[2], q.y))
 			var c: Color = _stamps.find_key(s[0])[1]
 			arr[Mesh.ARRAY_COLOR].append((c * c.a).srgb_to_linear())
 	_afar = MeshInstance3D.new()
@@ -175,11 +175,11 @@ func _dots() -> void:
 func _stamp(reach: float, c: Color) -> Image: # one pool of light
 	var key := [reach, c]
 	if not _stamps.has(key):
-		var n := ceili(reach / STEP) * 2
+		var n := ceili(reach / step) * 2
 		var m := Image.create(n, n, false, Image.FORMAT_RGBA8)
 		for x in n:
 			for y in n:
-				var d := (Vector2(x + 0.5, y + 0.5) - Vector2(n, n) * 0.5).length() * STEP / reach
+				var d := (Vector2(x + 0.5, y + 0.5) - Vector2(n, n) * 0.5).length() * step / reach
 				m.set_pixel(x, y, Color(c, c.a * pow(maxf(1.0 - d * d, 0.0), 1.5)))
 		_stamps[key] = m
 	return _stamps[key]

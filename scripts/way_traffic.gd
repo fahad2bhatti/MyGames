@@ -1,5 +1,5 @@
 extends "res://scripts/city_traffic.gd"
-# Traffic in ISLAMABAD and on the road from there to HUNZA, driving by the rules of the city traffic but without lights and police:
+# Traffic in ISLAMABAD and on the road from there to HUNZA, driving by the rules of the city traffic but without police, and with lights in ISLAMABAD only:
 # on the motorway three lanes each way with fast cars on the inside and lorries on the outside, in the mountains slow traffic both ways.
 # One node for all the places: it follows the player over the borders. The lanes of the town come from tools/town_lanes.py, those of
 # the other places are laid along the middle of their road, on a thread as soon as regions.gd has built one. And one can hear it.
@@ -37,6 +37,7 @@ class Way extends Lane:
 	var head := false      # it begins at a border...
 	var tail := false      # ...or ends at one, or where the road is closed
 	var turn_back: Way     # there
+	var across := false    # with lights at its end: which of the two streets it belongs to
 
 	func put(p: Vector2, y: float, at: float) -> void:
 		box = box.expand(p) if pts else Rect2(p, Vector2.ZERO)
@@ -153,6 +154,17 @@ static func _town() -> Array[Way]: # see the end of tools/town_lanes.py
 	for w in out:
 		while w.from and w.turn != AHEAD and w.apart < w.length and absf(w.from.heading().cross(w.point(w.apart) - w.pts[0])) < 2.2:
 			w.apart += 0.5
+	part = TownData.PARTS.LIGHTS # see signals() in tools/town_lanes.py
+	f.seek(part[0] * 4)
+	r = f.get_buffer(part[1] * 4).to_float32_array()
+	at = 0
+	while at < r.size():
+		for k in int(r[at + 10]):
+			var l := out[int(r[at + 11 + k])]
+			l.lit = true
+			l.at = Vector2i(int(r[at]), 0)
+			l.across = r[at + 1] > 0.0
+		at += 11 + int(r[at + 10])
 	return out
 
 static func _motor(nm: String) -> bool:
@@ -225,7 +237,12 @@ static func _strip(line: PackedVector2Array, up: PackedFloat32Array, half: Packe
 		out.append_array(chain)
 	return out
 
+func _to_red(l: Lane) -> float:
+	return _signals.to_red(l.at, (l as Way).across)
+
 func _take(nm: String, some: Array[Way]) -> void:
+	if nm == "islamabad": # the only place with lights
+		_signals = _main.regions.built[nm].own._look.signals
 	_sets[nm] = some
 	_join()
 

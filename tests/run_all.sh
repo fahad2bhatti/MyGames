@@ -62,6 +62,7 @@ for p in land walls lost map up down exit; do run "islamabad $p" --script res://
 for p in motorway hasan attock murree nathia abbott naran babusar hunza passu; do run "northern places: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- road $p; done
 for p in "motorway 1" "hasan -1" "attock 1" "murree -1" "nathia 1" "abbott -1" "naran 1" "babusar -1" "hunza 1" "passu -1"; do run "northern places, end to end: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- drive $p; done
 for p in "motorway -1" "motorway 1" "attock 1" "nathia 1" "babusar 1" "hunza 1"; do run "northern places, through the tunnel: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- cross $p; done
+for p in islamabad motorway hasan attock murree nathia abbott naran babusar hunza passu; do run "beside the streets: $p" --script res://tests/town_look_test.gd -- $p; done
 run "motorway: the toll plaza" --fixed-fps 60 --script res://tests/pak_test.gd -- toll motorway
 for p in motorway hasan attock; do run "motorway: exit and back, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- exit $p; done
 for p in hasan attock; do run "motorway: service areas, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- rest $p; done

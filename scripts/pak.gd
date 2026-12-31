@@ -58,6 +58,7 @@ var _shift := 0.0 # m along the way from Islamabad to this place's first point
 func build(main: Node) -> void:
 	_begin(main)
 	place = main.map_name
+	self_mapped = false
 	motor = place in ["motorway", "hasan", "attock"]
 	_d = Places.PLACES[place]
 	AIR = {fog_density = 0.00013}
@@ -88,6 +89,7 @@ func build(main: Node) -> void:
 		_edge.append(edge)
 	for nm in ORDER.slice(0, no):
 		_shift += (Places.PLACES[nm].points - 1) * STEP
+	_look.hills = no > 5 or place in ["murree", "nathia"]
 	_ground(_part("LAND"))
 	_road_north(line)
 	_side = Roadside.new()
@@ -104,9 +106,12 @@ func build(main: Node) -> void:
 		_more.plan()
 		_boards()
 		_more.build(self)
+		_beside_streets(_streets.size() - _spurs.size(), false)
 	else:
 		_boards()
+		_bazaar()
 	_trees()
+	_look.finish()
 	_all.clear()
 	add_to_group(&"headlights")
 
@@ -131,6 +136,8 @@ func _road_north(line: PackedVector3Array) -> void:
 	var asphalt := _asphalt()
 	_lay_streets()
 	_branches()
+	_look.road(line, half)
+	_round_ends()
 	_commit("Road", asphalt, 2600.0, &"")
 	_commit("Shoulder", _gravel(), 700.0, &"")
 	if _part("BARS"):
@@ -232,6 +239,7 @@ func _branches() -> void:
 		s.box = box.grow(26.0)
 		_wide_road(s.line, s.half, tags)
 		_spurs.append(s)
+		_look.road(s.line, s.half)
 		_streets.append(s.line)
 		_bounds.append(box)
 		_wide.append(Array(s.half).max())
@@ -335,39 +343,48 @@ func _lane(i: int, way: float) -> Array: # in the right-hand lane
 func _houses() -> void:
 	super() # of the cities
 	# ...and those behind the rails: nobody touches them
+	_rows_of("HOUSES", 11)
+
+func _bazaar() -> void: # shops right by the road, but none before a board
+	_rows_of("BAZAAR", 12)
+
+func _rows_of(part: String, seed_: int) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	var d := _part("HOUSES") # x, z, the way of its front, half its size, foot, floor, storeys, kind: 0 flat roof, 1 tin roof, 2 of stone, 3 shop
+	rng.seed = seed_
+	var d := _part(part) # x, z, the way of its front, half its size, foot, floor, storeys, kind: 0 flat roof, 1 tin roof, 2 of stone; a shop: 3 more
 	for k in range(0, d.size(), 10):
 		var mid := Vector2(d[k], d[k + 1])
 		var u := Vector2(d[k + 2], d[k + 3]) * d[k + 4]
 		var v := Vector2(-d[k + 3], d[k + 2]) * d[k + 5]
 		var p := PackedVector2Array([mid - u - v, mid + u - v, mid + u + v, mid - u + v])
-		var kind := int(d[k + 9])
-		var g := _piece("Houses", mid.x, mid.y)
+		var shop := d[k + 9] > 2.5
+		var kind := int(d[k + 9]) % 3
+		if part == "BAZAAR":
+			if not (_side._free(mid) and _side._free((p[0] + p[1]) * 0.5) and _side._free((p[2] + p[3]) * 0.5)):
+				continue
+			_side._block(mid, 7.0) # no tree in it
+		var g := _piece(part, mid.x, mid.y)
 		var paint: Color = (STONES if kind == 2 else PAINTS)[rng.randi() % (STONES if kind == 2 else PAINTS).size()] * rng.randf_range(0.9, 1.06)
-		var no := rng.randi() % 89 + (0.25 if kind == 2 or paint.r - paint.b > 0.3 else 0.0)
+		var no := rng.randi() % 89 + (0.25 if kind == 2 or paint.r - paint.g > 0.2 else 0.0)
 		var foot := d[k + 7]
-		var top := foot + d[k + 8] * STOREY + (0.2 if kind == 1 else 0.6)
+		var top := foot + d[k + 8] * STOREY + ((0.9 if shop else 0.2) if kind == 1 else 0.6)
 		var bay := rng.randf_range(2.8, 4.0)
 		var open := rng.randf_range(0.30, 0.45) if kind == 2 else rng.randf_range(0.42, 0.66)
 		for e in 4:
 			var a := p[e]
 			var b := p[(e + 1) % 4]
 			var l := a.distance_to(b)
-			_wall(g, a, b, d[k + 6], foot, foot + STOREY if kind == 3 else top, Walls.SHOP if kind == 3 else Walls.ROOMS, l, 3.4 if kind == 3 else bay, open, paint, no)
-			if kind == 3 and d[k + 8] > 1.0:
+			_wall(g, a, b, d[k + 6], foot, foot + STOREY if shop else top, Walls.SHOP if shop else Walls.ROOMS, l, 3.4 if shop else bay, open, paint, no)
+			if shop and d[k + 8] > 1.0:
 				_wall(g, a, b, foot + STOREY, foot + STOREY, top, Walls.ROOMS, l, bay, open, paint, no)
 		if kind == 1:
 			_pitched(g, p, top, TIN[rng.randi() % TIN.size()] * rng.randf_range(0.8, 1.15), paint, no)
 		else:
-			g.paint(Color(0.50, 0.48, 0.44) * rng.randf_range(0.85, 1.1) if kind != 2 else Color(0.47, 0.40, 0.31))
-			g.tag = Vector2(0, no)
-			_tri(g, p[0], p[1], p[2], top)
-			_tri(g, p[0], p[2], p[3], top)
+			_flat_roof(g, p, top, paint, no, rng, kind == 2)
+		_look.dress(p, foot, top, int(d[k + 8]), shop, paint, no, bay, kind, d[k + 6] if part == "BAZAAR" else INF)
 		if k % 200 == 0:
 			Gfx.rest()
-	_commit("Houses", _front, 1500.0, null, true)
+	_commit(part, _front, 1500.0, null, true)
 
 func _pitched(g: Kit.Geo, p: PackedVector2Array, y: float, tin: Color, paint: Color, no: float) -> void: # the ridge runs along the longer side
 	if p[0].distance_to(p[1]) < p[1].distance_to(p[2]):
@@ -376,7 +393,7 @@ func _pitched(g: Kit.Geo, p: PackedVector2Array, y: float, tin: Color, paint: Co
 	var along := (p[1] - p[0]).normalized() * 0.6
 	var high := p[1].distance_to(p[2]) * 0.36
 	var r := [(p[0] + p[3]) * 0.5, (p[1] + p[2]) * 0.5]
-	g.tag = Vector2(0, no)
+	g.tag = Vector2(Walls.SHEET, no)
 	g.paint(tin)
 	for s: float in [1.0, -1.0]:
 		var a := (p[3] if s > 0.0 else p[0]) + out * s - along
@@ -384,7 +401,8 @@ func _pitched(g: Kit.Geo, p: PackedVector2Array, y: float, tin: Color, paint: Co
 		var n := out.normalized() * s
 		var low := y - high * 0.7 / (p[1].distance_to(p[2]) * 0.5)
 		g.quad(Vector3(a.x, low, a.y), Vector3(b.x, low, b.y), Vector3(r[1].x + along.x, y + high, r[1].y + along.y), Vector3(r[0].x - along.x, y + high, r[0].y - along.y),
-			Vector3(n.x * 0.36, 0.9, n.y * 0.36))
+			Vector3(n.x * 0.36, 0.9, n.y * 0.36), Vector2.ZERO, Vector2(a.distance_to(b), 0), Vector2(a.distance_to(b), 4), Vector2(0, 4))
+	g.tag = Vector2(0, no)
 	g.paint(paint)
 	for e in 2: # the gables
 		var a := p[0] if e == 0 else p[1]

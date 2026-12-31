@@ -433,7 +433,7 @@ def main():
     net.append(town_lanes.Road(hill[:-9], hy[:-9], 0 * hy[:-9], [[1, HILL * 0.5], [-1, HILL * 0.5]], PACE["secondary"], 4.2, [(q, q) for q in line], open_=True))
     inner, outer = np.interp(exit_half, (9.0, 14.7), (2.25, 3.15)), np.interp(exit_half, (9.0, 14.7), (6.75, 6.85)) # as in scripts/way_traffic.gd
     net.append(town_lanes.Road(exit_, 0 * exit_half + exit_y, 0 * exit_half, [[d, o] for d in (1, -1) for o in (inner, outer)], PACE["trunk"], 5.0, [("exit", exit_[0])], open_=True))
-    lanes, _ = town_lanes.lay(net)
+    lanes, lights = town_lanes.lay(net)
 
     # the mountain road's rail is open where another road joins, and where it is still in the town
     joins = np.array([gap(x, z, len(roads)) < 13.0 for x, z in hill])
@@ -512,6 +512,7 @@ def main():
         "FAR_LAND": far_land.ravel().tolist(),
         "LANES": lanes,
         "SPANS": [v for a in range(0, NZ - 1, TILE) for b in range(0, NX - 1, TILE) for s in [solid[a:a + TILE + 1, b:b + TILE + 1]] for v in (s.min(), s.max())],
+        "LIGHTS": lights,
     }
     of, all_ = {}, []
     for k, v in parts.items():
