@@ -16,11 +16,32 @@ Likha: 2027-01-01 raat 2:30 baje. Laptop ke tests: `docs/PENDING_TESTS.md`. Poor
 
 User ne 3 aur 4 laptop par 15 minute chalaye (85 se 142.7 km, SHAHEEN) aur commit karwaya. Phone par ye dono abhi nahi: Pixel par `build/junoon_feel2_0101.apk` hai (sirf 1 aur 2).
 
-**Kal ka kaam, is tarteeb se**
-- [ ] Laptop ke tests ka nateeja dekho (`docs/PENDING_TESTS.md`), naya FAIL ho to pehle wo
-- [ ] Nayi APK Pixel par (saves ka backup pehle), phir neeche ki "Phone par" list
-- [ ] User se poocho: `git push`?
-- [ ] User se poocho agla bara kaam: LONG DRIVE ka teesra hissa (Chilas, Gilgit, Hunza, Passu), ya motorway ki baqi cheezein (ghane darakht, asphalt ki daraarein, sarak se kachay par utarna)
+**Kal yahan se shuru (user ne 2027-01-01 ko chuna)**
+
+Pehle 5 minute: laptop ke tests ka nateeja (`docs/PENDING_TESTS.md`), nayi APK Pixel par (saves ka backup pehle).
+
+*A. Pahari sarak, jaisi Pakistan mein aksar hoti hai*
+- [ ] **Landsliding:** pahar se gire patthar, malba aur mitti sarak par; aadhi sarak band, gaari bach kar nikle
+- [ ] **Barf:** sarak par aur kinaron par barf, barf girna
+- [ ] **Sarak ka kaam:** ek taraf band, cone, barrier, boards, bulldozer aur loader, mazdoor, kachi sarak ka tukra
+
+*B. Multiplayer: dost ke sath yahi sab*
+- [ ] dost usi sarak par sath chalein, aur landslide, barf aur sarak ka kaam dono phones par ek hi jagah aur ek jaisa ho
+
+Abhi game mein kya hai (2027-01-01 ko code mein dekha):
+- Landslide aur sarak ka kaam kahin nahi.
+- Barf girna (`weather.gd` SNOW) sirf NORTHERN ROAD par; Naran, Babusar aur Hunza mein barf sirf pahar ke rang mein hai (`pak.gd` `snow`).
+- Gaari se tootne ya lurhakne wali cheezein: `city_props.gd` `_meet` (cone bani hui hai), `desert_props.gd` `BREAK`. Wahi istemal karo.
+- Loader truck traffic mein bana hua hai (`models/traffic_cars.py`).
+- LONG DRIVE multiplayer mein nahi. FREE ROAM ki 14 jagahon mein NARAN, BABUSAR TOP, HUNZA, PASSU hain (`net_tracks.gd` `NAMES`).
+- Jo cheez sab phones par ek jaisi honi ho us ki jagah aur waqt sirf naqshe aur `main.hour` se nikalo (jaise desert ka toofan `_front()`), alag paigham nahi. Paigham badle to `Room.VERSION` barhao.
+
+Shuru karne se pehle user se poocho:
+1. Patthar chalte hue saamne giren, ya pehle se gire hon, ya dono?
+2. Barf par gaari phisle? Ab tak mausam sirf nazar aur awaaz hai, tyre ki pakar nahi badalta.
+3. Kaun si sarak: LONG DRIVE ka Naran-Babusar hissa, ISLAMABAD TO HUNZA, ya NORTHERN ROAD? FREE ROAM mein LONG DRIVE bhi chahiye?
+
+**Us ke baad:** LONG DRIVE ka teesra hissa (Chilas, Gilgit, Hunza, Passu); motorway par ghane darakht, asphalt ki daraarein, sarak se kachay par utarna. `git push` ka user se poocha hai, jawab baqi.
 
 **Kahan kaam karna hai**
 - `/home/fahad/games/my-game-naran` (branch `car-feel`, `main` ke barabar): tests, tasveerein aur APK yahin se.
