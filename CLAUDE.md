@@ -98,4 +98,4 @@ Poora plan: `docs/GAME_PLAN.md`. Kaam wahan se ek waqt mein ek step uthao.
 - Gate timing: gates 660 m door hain, shuru mein 60 s, har gate par +18 s. Chapter 4 (10 gates) ke liye 222 s mein 6.6 km, yani average kam az kam 107 km/h. Har car se ye mumkin rehna chahiye.
 
 ## Maloom test failures
-Test list mein koi nahi: har FAIL naya bug hai. Valley ke pul ki thos deewar 5.22 m par hai: `GUARD_BRIDGE` (main.gd) us se andar rakho, warna gaari us ke sire se takra kar ulat jati hai.
+Purane FAIL `docs/PENDING_TESTS.md` mein likhe hain: us list se bahar har FAIL naya bug hai. Valley ke pul ki thos deewar 5.22 m par hai: `GUARD_BRIDGE` (main.gd) us se andar rakho, warna gaari us ke sire se takra kar ulat jati hai.

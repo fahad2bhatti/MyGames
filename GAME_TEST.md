@@ -2,33 +2,66 @@
 
 Jo kaam ho jaye us ki line yahan se hata do. FAIL ho to line rehne do aur sath likh do kya hua.
 
-Likha: 2026-12-27 subah 4 baje, kamzor phone (Redmi) ke kaam ke beech. User ne kaha: baqi kaam subah.
+Likha: 2027-01-01 raat 2:30 baje. Laptop ke tests: `docs/PENDING_TESTS.md`. Poora plan: `docs/GAME_PLAN.md`.
 
 ## Nayi session: yahan se shuru karo
 
-**Haal:** `all-maps` ka sara kaam `main` mein hai aur push ho chuka. Police (branch `police`) `main` mein NAHI: user ne abhi haan nahi kaha. Pixel par 2026-12-27 15:51 se `build/junoon_test_1227.apk` hai (`main` + police, user ke kehne par lagi).
+**Haal:** sab kuch `main` mein hai (`1c58b23` + ye file), GitHub par NAHI: `git push` user ke kehne par. GitHub par `13a265d` hai.
 
-**2026-12-27 ko hua**
-1. Naya icon aur opening; multiplayer: northern road ke race maps, DESERT laps, takkar ke do fix (`fdd11b3`, `bb532cf`).
-2. Redmi par game 77 ki jagah 27 s mein khulti hai (`80ecfa0`, pipeline cache). Install ke baad pehli dafa ab bhi ~77 s.
-3. GRAPHICS: AUTO / HIGH / LOW (`f3233cd`). AUTO: `Gfx.weak()` chip aur processor dekhta hai, phir `main._watch_fps`.
-4. LOW halka kiya (`d46ed5f`; HIGH waisa hi): qareeb ke darakhton ke khaane 160 ki jagah 40 m (`fantasy_trees.gd` `CHUNK_LOW`; pehle 1300 model chip se guzarte the, nazar 24 aate the), 3D darakht 48-60 m tak, zameen 9 ki jagah 4 textures (`land.gd` `ROCK_LOW`), decal ki jagah sada saaya, chhota map har doosre frame.
+**Aaj `main` mein aaya** (kaam `/home/fahad/games/my-game-naran`, branch `car-feel` mein hua)
+1. LONG DRIVE ab Abbottabad se aage: Mansehra, Balakot, Kaghan, Naran, Babusar Top (kul 332 km) (`b4753c1`).
+2. Gaari ka ehsaas: naak dabna, gear ka jhatka, sarak ke jor, phone ki vibration (`fa44fbf`, `scripts/feel.gd`).
+3. Steering chhorne par gaari ab seedhi hoti hai; pehle SHAHEEN, BAAZ R aur MUSCLE GT mudti aur jhuki rehti thin (`e024bfd`).
+4. Cruise ke +10 / -10 aur TRACTION ON/OFF (`1c58b23`).
 
-**Pixel ka test, 2026-12-27 15:51-16:01** (`junoon_test_1227.apk`, SHAHEEN, HIGH, 1080, TRAFFIC ON, phone ki had 45 FPS). User ne beech mein rok diya. Crash 0, script error 0; 10 minute GPU crash ke theek hone ka saboot nahi.
+User ne 3 aur 4 laptop par 15 minute chalaye (85 se 142.7 km, SHAHEEN) aur commit karwaya. Phone par ye dono abhi nahi: Pixel par `build/junoon_feel2_0101.apk` hai (sirf 1 aur 2).
 
-| Jagah | FPS | 41 ms se lambe frames |
-|---|---|---|
-| shehar (police test) | 42-43 | nahi naape |
-| highway, tunnel se pehle, ghane darakht | 30-36 | 15-37 % |
-| northern highway, pahar ka shuru (kuch waqt gaari khari thi) | 44-45 | 0.3-3 % |
+**Kal ka kaam, is tarteeb se**
+- [ ] Laptop ke tests ka nateeja dekho (`docs/PENDING_TESTS.md`), naya FAIL ho to pehle wo
+- [ ] Nayi APK Pixel par (saves ka backup pehle), phir neeche ki "Phone par" list
+- [ ] User se poocho: `git push`?
+- [ ] User se poocho agla bara kaam: LONG DRIVE ka teesra hissa (Chilas, Gilgit, Hunza, Passu), ya motorway ki baqi cheezein (ghane darakht, asphalt ki daraarein, sarak se kachay par utarna)
 
-- Police: report, "2800 if caught" aur 90 s ki ghari chalte dekhe; report par SCORE nahi kata.
-- Northern road par jate hi police hat jati hai: design hai (doosra ilaqa aur TRAFFIC OFF use khatam karte hain). User se poocha ke wahan bhi peecha kare ya nahi: jawab baqi.
-- Dobara monitor: `bash build/phone_test/watch.sh` (git mein nahi; saves ka backup, log, crash, FPS; kuch install nahi karta).
-- Milawat `/home/fahad/games/my-game-test` mein hai (detached, kisi branch mein nahi). Us par police, gfx, settings, menu, intro tests PASS; poora suite nahi chala.
-- Install `adb install --no-incremental -r` se karo: cable tootti hai, aur incremental install file baad mein bhejta rehta hai.
+**Kahan kaam karna hai**
+- `/home/fahad/games/my-game-naran` (branch `car-feel`, `main` ke barabar): tests, tasveerein aur APK yahin se.
+- `/home/fahad/games/my-game` (branch `main`): yahan user ki apni bina commit ki files hain (`.blend`, `renders` waghera): mat chhero. Import yahan `.blend` files par ruk jata hai, is liye test aur APK yahan se nahi.
+- `main` mein milana: `my-game` mein `git merge --ff-only car-feel`. Na mile to doosri session `main` badal chuki hai: pehle kaam wale folder mein `git merge main`.
 
-**Adhoora kaam: LOW par "smooth aur clear" (user ki maang, agla kadam yahi hai)**
+**Yaad rahe**
+- Laptop 7 GB hai: bhari kaam (Blender, APK, window wali game) ek waqt mein ek, `flock /tmp/godot.lock` ke sath.
+- User laptop par khelte hain to asli saves `~/.local/share/godot/app_userdata/My Game` mein hain: game band karne se pehle copy lo (`build/laptop_saves_0101b`), jagah kabhi na khoye. Game window se hatte hi pause aur save hoti hai.
+- Purani APK, copy ya folder mat hatao jab tak user na kahe ke project mukammal hai.
+
+## Phone par (Pixel 7a, nayi APK ke sath)
+- [ ] arrow chhorne par gaari seedhi hoti hai: SHAHEEN, BAAZ R, MUSCLE GT, ENGINE STAGE 3
+- [ ] CRUISE ke +10 / -10: ungli aasani se pohanchti hai, GAS ya arrow par ghalti se nahi lagti
+- [ ] TRACTION ON aur OFF ka farq mor mein (MUSCLE GT), geeli sarak aur kachay par
+- [ ] gaari ka ehsaas: brake par naak, gear ka jhatka, vibration ki taqat (SETTINGS mein VIBRATION)
+- [ ] LONG DRIVE, Mansehra se Babusar Top: chalana, nazara, raat, FPS
+- [ ] FPS kabhi nahi naapa: Naran wala hissa; ISLAMABAD se HUNZA ke shehron ki nayi sajawat; TRAFFIC HIGH; desert ka toofan
+- [ ] GAS ka chhoot jana (hatheli): ek lambi drive
+- [ ] bikes: shakal, awaaz, mor
+- [ ] 21 gaariyon ki asli engine awaaz, aur andar ka view (19 cabin): user ki raaye
+- [ ] van ko aahista dhakka (TRAFFIC ON, gas dabaye rakho): chhoot jati hai
+
+**Do phones** (dono par ek hi APK, `Room.VERSION` 17)
+- [ ] race aur FREE ROAM: host ka SKY aur jagah (14 jagahein), dost ka baad mein JOIN, naam aur faasla, nishan, GO TO, takkar, nikalna aur wapas aana
+- [ ] FREE ROAM kamzor phone par: teeno ilaqe bane hon to RAM aur FPS
+
+**iPhone:** 30 December wali build hai (aaj ka kaam us mein nahi). Muft Apple ID par 7 din chalti hai: 2027-01-06 ke qareeb iloader se dobara lagani hogi, app hataye baghair.
+
+## Abhi khuli khamiyan
+- [ ] FRAME RATE 90: app se bahar ja kar wapas aane par 60 ya 45 ho jata hai (`gfx.gd` `ask_rate`, 2026-12-29)
+- [ ] GPU crash (DEVICE_LOST, Pixel): wajah nahi mili
+- [ ] `scripts/city_light.gd:139`: lamp ki roshni ke naqshe ke kinare par ek pixel bahar parhta hai; log mein ERROR, game nahi rukti (2027-01-01, LONG DRIVE)
+- [ ] bikes par REV asli brake se tez rokta hai (100 km/h se 17-20 m, brake 28-29 m)
+- [ ] `CARS` ki row 23 "BMW S 1000 RR" asli company ka naam hai: store par dalne se pehle badalna hoga
+- [ ] SHAHANSHAH GT 216 km/h par shehar ke fawware ke island par chadhe to ulat jati hai (test `city walls`)
+- [ ] northern road: ek nazare mein 755 draws, had 600; chhoti ghaas aur patthar 140-180 m par achanak aate hain
+
+## Kamzor phone (Redmi), GRAPHICS LOW: ruka hua kaam (2026-12-27)
+
+Numbers us din ke hain; us ke baad game bohat badli hai, pehle nayi APK se dobara naapo.
 
 Redmi (Mali-G52, 60 Hz), GRAPHICS LOW, valley sample 205 se 12 s, 87 km/h, TRAFFIC OFF. "Der wale" = 41 ms se lambe frames:
 
@@ -49,88 +82,10 @@ Azma kar chhora (dobara mat karo): pattiyon ki sasti roshni, anisotropic band, h
 
 **Naapne ka tareeqa** (`my-game/build/fps_probe`, git mein nahi): `gputest.gd` alag app "GPU TEST" (com.example.gputest) mein autoload hota hai, `build.sh` APK banata hai, `trial.sh` lagata aur natija parhta hai. In mein scratchpad ke raaste likhe hain: pehle badlo. Kharch `RenderingServer.force_draw(false)` se naapo: screen ki 60 Hz dhadkan aam naap mein farq chhupa deti hai. On/off baari baari karo, phone garam hone se numbers khisakte hain.
 
-**Tests aaj:** `gfx`, `road_clear`, `menu`, `intro`, `settings` PASS (LOW wale kaam ke baad); northern road LOW par laptop par dekha, shader error nahi. `net_test.sh` kabhi kabhi FAIL hota hai (3 mein 2 dafa, phir PASS): wajah nahi mili. Poora suite nahi chala.
-
-**Phones:** Redmi USB par (`adb devices`); test ke waqt us par screen on rakho, install 90 s mein na ho to phone par ijazat ka dialog dekho. Pixel 7a `192.168.18.121:5555`. Export ke aage `ANDROID_ADB_SERVER_PORT=5039` lagao, warna adb band ho jata hai. Test APKs `/tmp` mein jama mat karo: wo RAM hai, bhar jaye to APK kharab banti hai.
-
-**Kahan kaam karna hai**
-- `/home/fahad/games/my-game-all` (branch `all-maps`): tests, tasveerein aur APK yahin se.
-- `/home/fahad/games/my-game` (branch `main`): yahan user ki apni bina commit ki files hain (`.blend`, `renders` waghera): mat chhero. Import yahan `.blend` files par ruk jata hai, is liye test yahan mat chalao.
-- `main` mein milana: `my-game` mein `git merge --ff-only all-maps`. Na mile to doosri session `main` badal chuki hai: pehle `my-game-all` mein `git merge main`.
-
-**Darakht ab kaise hain**
-- `scripts/fantasy_trees.gd`: paas 3D model (`Tree0-2`, `Bare0-1`, `Bush0-1`), door billboard card. Badalna shader mein har darakht ka alag (`FADE` 25 m). Card ka rang `gain` 5.7 aur `bark_gain` se model ke barabar kiya (screen par naapa).
-- Shehar aur desert ke Neem abhi purane model (`models/fantasy_tree.py`, `dyed()`) se hain.
-- Meri had: ek nazare mein 600 draws aur 440k triangles. Northern road point 1500 par ab 755 draws (291k triangles); purane darakhton par 483 the.
-- Phone (northern road, shuru): khari car 45 FPS (phone ki us waqt ki had), chalte hue pehle 10 s 30 FPS atkao ke sath, phir 45.
-- Tasveer (Antigravity se pehle/baad, mere fix se pehle): `build/trees_antigravity_cmp.jpg`.
-
-**Commands** (auzaar `my-game/build/tools` mein, git mein nahi)
-- Test: `bash /home/fahad/games/my-game/build/tools/test.sh road_clear "north life" "city ground"` (kaam `my-game-all` par karta hai).
-- Sab tests, doosri session ke sath baari le kar: `bash /home/fahad/games/my-game/build/tools/all.sh`
-- Tasveer aur ginti: `bash .../tools/shot.sh 45 open CLEAR <folder> 1 0 n30 h2200 f2600` (map open/north/desert; 1 = HIGH, 0 = LOW; `n` sarak ka point, `h` highway m, `f` FALCON PASS m, ya `naam=x,y,z,tx,ty,tz`).
-- Patte sarak se kitni door: `bash .../tools/crowns.sh open` (ya north, desert, circuit). Headless mein mat chalao: jagah ghalat parhta hai.
-- APK: `flock /tmp/godot.lock godot --headless --path /home/fahad/games/my-game-all --export-debug Android /home/fahad/games/my-game/build/junoon.apk`, aage `ANDROID_ADB_SERVER_PORT=5039` ke sath.
-- Phone wireless adb par: `adb connect 192.168.18.121:5555` (phone restart ho to USB se `adb tcpip 5555` dobara). FPS: `adb shell dumpsys SurfaceFlinger --timestats -enable -clear`, phir `-dump`, `SurfaceView[com.example.mygame` layer ka `averageFPS`.
-- Phone: pehle saves ka backup `adb exec-out run-as com.example.mygame tar c files > <folder>/files.tar`, phir `adb install -r`. Kabhi uninstall ya clear mat karo.
-
-**Yaad rahe**
-- Laptop 7 GB: sab sessions mila kar ek waqt mein ek hi Godot ya Blender, hamesha `flock /tmp/godot.lock`.
-- Phone ka FPS test TRAFFIC OFF par (baad mein wapas ON). Pixel 7a ki had badalti rehti hai (45, 60 ya 90 Hz): muqabla ek hi had par karo.
-
-**User se poocha hua, jawab baqi:** video wali list mein se pahar ke peeche se suraj ki kirnein ya khirkiyon ke andar kamre banane hain? GPU crash par kaam karna hai? Baghair haan ke shuru mat karo.
-
-## 8 nayi gaariyan (tafseel)
-
-**User ne kya maanga tha:** Blender se nayi luxury/tez gaariyan (BMW, Mercedes, G-Wagon, Aston Martin, Maybach, Land Cruiser, Pagani, Rolls class), speed ke hisab se; "asli jaisi magar thori mukhtalif", tafseel aur teekhi lakeerein, koi surakh nahi; phir game mein, garage speed aur style ke hisab se, SHAHEEN (user isay "Bugatti" kehte hain) 400 km/h. Asli brand ka naam, logo ya khaas grille nahi.
-
-| # (`CARS`) | Naam | Style | km/h | 0-100 target | Kis class ki |
-|---|---|---|---|---|---|
-| 13 | SARDAR V8 | SUV | 205 | 4.6 s | Land Cruiser |
-| 14 | FAULAD 4X4 | SUV | 225 | 4.2 s | G-Wagon |
-| 15 | NAWAB S | LUXURY | 250 | 3.9 s | Maybach |
-| 16 | BADSHAH V12 | LUXURY | 260 | 4.0 s | Rolls |
-| 17 | SHAHANSHAH GT | GT | 285 | 3.1 s | Mercedes |
-| 18 | TOOFAN | GT | 300 | 2.9 s | BMW |
-| 19 | NAFEES GT | GT | 320 | 2.7 s | Aston |
-| 20 | BAAZ R | HYPERCAR | 345 | 2.4 s | Pagani |
-| 21 | SHIKRA F6 | SPORT | 330 | 2.6 s | Porsche 911 (2026-12-27) |
-| 9 | SHAHEEN V12 | HYPERCAR | 400 (pehle 282) | 2.6 s (nahi badla) | |
-
-**Files:** shakal `models/luxury_cars.py` -> `assets/<naam>.glb`; upgrade parts `models/parts.py -- <naam>` -> `assets/parts/`; physics `scripts/car.gd` (`CARS`, `STYLES`, `garage()`); awaaz `scripts/sound.gd` `ENGINES`; `Room.VERSION` 9 (multiplayer mein dono phones par nayi APK). Tasveerein: `build/cars/sheet_front.png`, `sheet_back.png` (dobara: `luxury_cars.py -- preview <folder>`).
-
-**Jaan kar aisa hai**
-- SHAHEEN stock 400; engine STAGE 3 ke sath 427. User se abhi nahi poocha gaya ke 400 hi had ho ya nahi.
-- 2026-12-27 se har car ki awaaz asli engine ki nayi recording se hai (`tools/recordings/SOURCES.md`). SHAHEEN V10 par hai, FAULAD aur SHAHANSHAH ek V8 par, SARDAR aur NAWAB ek V8 par, TOOFAN ek six par: rpm aur zor alag. Phone par sunna baqi.
-- Garage ka km/h ab `menu.gd` mein drag ke formula se aata hai, 0.935 wale andaze se nahi.
-- SUVs ki `cab` hull alag hai aur `awd` (TOOFAN bhi `awd`).
-
-**Check ho chuka:** poore suite mein sab gaariyan PASS (107 PASS). Phone par user ne gaariyon par abhi raaye nahi di.
-
-**Nahi dekha:** SHAHEEN/SULTAN ke cabin mein windscreen ke konon par wahi surakh ho sakta hai jo nayi gaariyon mein tha (`hypercars.py` ka cabin cut `sweep` ko nazarandaz karta hai; theek karne ka tareeqa `luxury_cars.py` ke `bend` mein hai).
-
-## Laptop par
-Sirf wo test chalao jin ko tabdeeli chhooti hai. `docs/PENDING_TESTS.md` mein sirf purane commit `3d4f82c` se numbers ke muqable wali list baqi hai.
-
-## Phone par
-- [ ] **FREE ROAM** (branch `free-roam`, APK `my-game/build/junoon_roam.apk`; dono phones par yahi APK). Pixel par akele dekha, 2026-12-27: room, START, naqsha, nishan, shehar mein khari gaari 45 FPS, error nahi. Do phones par baqi: dost baad mein JOIN; naam aur faasla; do unglion ka zoom; dost ka nishan; GO TO (pass bhi, desert mein bhi); takkar; dost ka nikalna aur wapas aana; ek ghante ki drive
-- [ ] FREE ROAM kamzor phone par: teeno ilaqe bane hon to RAM aur FPS; dost ke aane par jhatka (us ki car ka model tab load hota hai)
-- [ ] police: pakre jana (jurmana SCORE se zyada ho to kya hota hai), officer ka card, bach nikalna, highway camera aur photo, siren
-- [ ] Redmi, GRAPHICS LOW: gaari ke neeche ka naya saaya (dhalan, chhalang, raat), darakhton ka 3D se card banna, chattan ki lakeerein
-- [ ] do phones: takkar ab kaisi lagti hai (user ne abhi raaye nahi di)
-- [ ] DESERT: user ne kaha "sahi nahi chal raha"; poocho kya: atakta hai, band hota hai, ya gaari?
-- [ ] darakht chalte hue blink ya rang to nahi badalte: valley, highway, FALCON PASS, northern road
-- [ ] darakht raat ko aur GRAPHICS LOW mein
-- [ ] race track (story chapter 5 aur 6) ke darakht
-- [ ] van ko aahista dhakka (TRAFFIC ON, gas dabaye rakho): chhoot jati hai
-- [ ] SHIKRA F6: peela rang dhoop mein, chalane ki feel, andar ka view aur paanch dial
-- [ ] 8 nayi gaariyan: garage mein aur chala kar (2026-12-27 ko sirf SHAHEEN chali, wo in 8 mein nahi)
-- [ ] FPS, TRAFFIC OFF: valley ka jangal, shehar, SHEESHA, barf wala pahar, SEHRABAD
-
-## Abhi khuli khamiyan
-- [ ] **highway, tunnel se pehle: 30-36 FPS** (Pixel, HIGH). Wajah nahi maloom: darakht, traffic ya police. Pehle wahi hissa TRAFFIC OFF par naapo (police bhi hat jati hai)
-- [ ] northern road ke shuru mein atkao (chalte hue 30 FPS): 2026-12-27 ko numbers mein nahi aaya (43-45), ek dafa aur dekho
-- [ ] northern road par draws 755, had 600 se upar
-- [ ] chhoti ghaas aur patthar door par (140-180 m) achanak aate hain
-- [ ] Antigravity ne dhund aur roshni har map par badli (`gfx.gd`, `main.gd`, `weather.gd`): user ki raaye baqi
-- [ ] GPU crash (DEVICE_LOST): wajah nahi mili. 2026-12-26 ko 22 minute ki drive mein nahi aaya; ye theek hone ka saboot nahi
+## Commands
+- Tests: `docs/PENDING_TESTS.md`.
+- APK (kaam wale folder se, har dafa naya naam): `flock /tmp/godot.lock env ANDROID_ADB_SERVER_PORT=5039 godot --headless --path . --export-debug Android /home/fahad/games/my-game/build/<naam>.apk`. Port na do to wireless adb band ho jata hai.
+- Install: phone par HOME dabao, saves ka backup `adb exec-out run-as com.example.mygame tar c files > <folder>/files.tar`, phir `adb install --no-incremental -r <apk>`. Kabhi uninstall ya clear mat karo.
+- Phone wireless: `adb connect 192.168.18.121:5555` (phone restart ho to USB se `adb tcpip 5555` dobara).
+- FPS: `adb shell dumpsys SurfaceFlinger --timestats -enable -clear`, phir `-dump`, `SurfaceView[com.example.mygame` layer ka `averageFPS`. TRAFFIC OFF aur phone ki ek hi had (45, 60, 90) par muqabla karo.
+- Laptop par game: `flock /tmp/godot.lock godot --path /home/fahad/games/my-game-naran`.

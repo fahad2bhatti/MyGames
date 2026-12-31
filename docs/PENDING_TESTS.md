@@ -1,8 +1,25 @@
-# Baqi tests (8 nayi cars, 2026-12-26)
+# Laptop ke baqi tests
 
 Jo test PASS ho jaye, us ki line yahan se hata do. FAIL ho to line rehne do aur wajah saath likho.
-Sab ek sath: `VERBOSE=1 GODOT=$(which godot) bash tests/run_all.sh` (laptop par ek waqt mein ek hi Godot).
-Test ki limit dheeli mat karo (CLAUDE.md).
+Sab ek sath: `GODOT=$(which godot) bash tests/run_all.sh`, kaam wale folder se (`GAME_TEST.md` "Kahan kaam karna hai"), 250 ke qareeb tests, ek ghante se zyada.
+`car.gd` ya takkar badle to poora suite, warna sirf wo test jin ko tabdeeli chhooti hai. Test ki limit dheeli mat karo (CLAUDE.md).
+
+## Abhi ka haal (2027-01-01, `1c58b23`)
+
+PASS: menu, settings, straight on after a bend (sab gaariyan), upgrades, bikes, the feel of every car, long drive car aur bend, sab gaariyon ki drive.
+
+- [ ] Poora suite 02:03 par shuru hua; ye likhte waqt 69 PASS, 0 FAIL, baqi chal rahe the. Ye line ab bhi yahan hai to suite adhoora raha: dobara chalao.
+
+## Purane FAIL (sab se pehle wale code par bhi hote hain, user ko maloom hain)
+
+| Test | Kyun |
+|---|---|
+| city walls (car 17) | SHAHANSHAH GT 216 km/h par fawware ke island par ulat jati hai; car 0 PASS |
+| traffic to the north: murree cross | `SEED=7` par 50 s mein ek hi gaari tunnel se guzarti hai; SEED 1, 2, 3 par PASS |
+| multiplayer room | 3 mein se 1-2 dafa FAIL, phir PASS: dobara chalao |
+| from region to region: desert, home | sab se lamba frame 33-37 ms, had 33 ms: laptop par bojh ho to |
+
+Is list se bahar har FAIL naya bug hai.
 
 ## Har naam kaise chalta hai
 
@@ -24,61 +41,13 @@ Akela test chalane se pehle alag user folder do, warna asli save badlegi:
 | delivery / weather / guardrails / ground under road | `$T res://tests/{delivery,weather,barrier,ground}_test.gd` |
 | road clear of grass | `$T res://tests/road_clear.gd` |
 | selftest M | `printf '[map]\n\nname="M"\n' > "$U/map.cfg"; flock /tmp/godot.lock godot --headless --fixed-fps 60 --path . -- --selftest` |
+| highway/drive ke ilawa gaari: the feel of every car / straight on after a bend, every car / bikes / lights and indicators | `$T res://tests/{feel,straight,bikes,lamps}_test.gd` |
+| inside of the car / cabins of all the cars | `$T res://tests/cockpit_test.gd`, `-- cars` |
+| police X / islamabad X | `$T res://tests/{police,islamabad}_test.gd -- X` |
+| northern places: X / motorway: X | `$T res://tests/pak_test.gd -- road X` (`drive X 1`, `cross X 1`, `exit X`, `rest X`, `toll motorway`) |
+| long drive: X / the road: X / over the border: X | `$T res://tests/long_test.gd -- X` (`road X`, `cross X 1`) |
+| beside the streets: X / traffic to the north: X | `$T res://tests/{town_look,way_traffic}_test.gd -- X` |
+| map of the world / free roam from every place / free roam together | `$T res://tests/map_test.gd -- open`, `roam_places_test.gd -- 0 4`, `bash tests/roam_test.sh` |
 
-`N` = `CARS` ka number (nayi gaariyan 13-20; naam `GAME_TEST.md` mein). Sirf kuch cars: `CARS="13 14" bash tests/run_all.sh` (baqi tests phir bhi chalte hain).
-"Pehle" ke jo 40 test PASS ho chuke, un ke numbers `build/cars/before_3d4f82c.log` mein hain (git mein nahi); nayi cars ke khuli sarak wale `build/cars/open_new_cars.log` mein. CLAUDE.md: `car.gd` badlane par pehle/baad ke numbers user ko dikhane hain.
-
-## Baad (nayi cars wala code, main)
-
-2026-12-26, a0adeb7 + city traffic fix: poora suite 107 PASS, 0 FAIL (`build/cars/all_fix_city_traffic.log`).
-
-## Pehle (commit 3d4f82c, sirf numbers ka muqabla karne ke liye)
-
-`git worktree add --detach ../my-game-before 3d4f82c` mein chalao, phir worktree hata do.
-
-- [ ] city tour
-- [ ] highway flat out, cars 0 3 4
-- [ ] highway flat out, cars 5 6 7
-- [ ] highway flat out, cars 8 9 10
-- [ ] highway flat out, cars 11 12
-- [ ] city traffic
-- [ ] mountain rest
-- [ ] mountain walls
-- [ ] mountain north
-- [ ] mountain south
-- [ ] mountain trail
-- [ ] desert land
-- [ ] desert walls
-- [ ] desert lost
-- [ ] desert weather
-- [ ] desert town
-- [ ] desert streets
-- [ ] desert folk
-- [ ] desert things
-- [ ] desert body 11
-- [ ] desert body 12
-- [ ] desert lap
-- [ ] desert lap 7
-- [ ] desert lap 11
-- [ ] desert lap 12
-- [ ] north south
-- [ ] north 0 up
-- [ ] north 0 down
-- [ ] north 1 up
-- [ ] north 1 down
-- [ ] north 2 up
-- [ ] north 2 down
-- [ ] north dry
-- [ ] north far
-- [ ] north stops
-- [ ] north life
-- [ ] from region to region: north
-- [ ] from region to region: desert
-- [ ] from region to region: home
-- [ ] delivery
-- [ ] weather
-- [ ] guardrails
-- [ ] ground under road
-- [ ] road clear of grass
-- [ ] selftest circuit
-- [ ] selftest open
+`N` = `CARS` ka number (`car.gd`; 3, 4, 5, 7, 8 khaali hain). Sirf kuch cars: `CARS="13 14" bash tests/run_all.sh` (baqi tests phir bhi chalte hain).
+CLAUDE.md: `car.gd` badlane par pehle/baad ke numbers user ko dikhane hain (`VERBOSE=1`).
