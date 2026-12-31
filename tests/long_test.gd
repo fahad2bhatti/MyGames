@@ -7,10 +7,12 @@ extends "res://tests/pak_test.gd"
 #   ... -- drive l05 1 | exit l04 | rest l05 | toll l04
 #   ... -- menu          (stop, go on from there)
 #   ... -- car           (how the SUV drives here: 0-100, brakes, bends)
+#   ... -- bend          (no car of the garage loses its tail when a steering key is held)
 const Long := preload("res://scripts/long.gd")
+const Car := preload("res://scripts/car.gd")
 
 func _initialize() -> void:
-	if part.is_empty() or part[0] in ["all", "menu", "car"]:
+	if part.is_empty() or part[0] in ["all", "menu", "car", "bend"]:
 		part = PackedStringArray([part[0] if part else "all", "l16" if part and part[0] == "menu" else "l02"])
 	Long.long = true
 	super()
@@ -191,5 +193,45 @@ func _car() -> void: # SARDAR V8, on the level straight of l02
 		lean = maxf(lean, rad_to_deg(absf(asin(car.global_basis.x.y))))
 		if k == 6:
 			soon = g
-	_check(g > 0.9 and g < 1.2 and soon < 0.7 * g, "%.2f g in a bend, %.2f after a tenth of a second" % [g, soon])
+	_check(g > 1.15 and g < 1.45 and soon < 0.7 * g, "%.2f g in a bend, %.2f after a tenth of a second" % [g, soon])
 	_check(lean > 4.0 and lean < 6.5, "it leans %.1f deg" % lean)
+
+func _bend() -> void: # on a wide flat field of asphalt over the road, or the rail would end every bend
+	var field := Node3D.new()
+	field.name = "RoadField"
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = BoxShape3D.new()
+	cs.shape.size = Vector3(4000, 4, 4000)
+	field.add_child(body)
+	body.add_child(cs)
+	root.add_child(field)
+	field.position = Vector3(0, 2000, 0)
+	main.free()
+	for i: int in Car.garage():
+		Car.set_pick(i)
+		car = Car.new()
+		car.spec = Car.real(car.spec) # before it is added, as main.gd does
+		root.add_child(car)
+		var spec: Dictionary = car.spec
+		var worst := [0.0, 0.0]
+		for kmh: float in [100.0, 150.0, 200.0]:
+			if kmh > spec.top_kmh - 10.0:
+				continue
+			for gas: float in [0.5, 1.0]:
+				car.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 2002.5, 0))
+				car.angular_velocity = Vector3.ZERO
+				car.linear_velocity = Vector3(0, 0, kmh / 3.6)
+				car.throttle_override = 0.3
+				for k in 160: # 2 s with the key held, after it has settled on its wheels
+					car.steer_override = 1.0 if k > 40 else 0.0001
+					if k == 40:
+						car.throttle_override = gas
+					await physics_frame
+					if k > 40:
+						var slide := rad_to_deg(car.global_basis.z.angle_to(car.linear_velocity))
+						worst[0] = maxf(worst[0], slide)
+						if k > 150:
+							worst[1] = maxf(worst[1], slide)
+		_check(worst[0] < 30.0 and worst[1] < 10.0, "%s slides at most %.0f deg in a bend, %.0f at its end" % [spec.name, worst[0], worst[1]])
+		car.free()

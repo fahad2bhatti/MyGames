@@ -146,16 +146,16 @@ static func spec_of(i: int) -> Dictionary:
 	var defaults := BIKE if CARS[i].get("style") == "BIKE" else ({} if CARS[i].has("model") else F1)
 	return BASE.merged(defaults, true).merged(CARS[i], true)
 # The garage lists the cars by style, and by speed inside a style. Saves and other phones keep using the CARS index.
-# The same car as one meets it on a real road (LONG DRIVE): about 1 g in bends and 0.8 g on the brakes, weight that leans, a wheel that
+# The same car as one meets it on a real road (LONG DRIVE): about 1.3 g in bends (1 g felt numb to the player) and 0.8 g on the brakes, weight that leans, a wheel that
 # takes its time, and an engine that has to work: 0-100 in 9 s for the SUV, 4.5 for MUSCLE GT, while a hypercar loses nothing.
 static func real(s: Dictionary) -> Dictionary:
 	s = s.duplicate()
 	s.go = minf(1.0, 2.0 * s.force / s.mass / 13.0)
-	s.grip_front *= 0.56
-	s.grip_rear *= 0.56
+	s.grip_front *= 0.75
+	s.grip_rear *= 0.79 # more than in front: with the same share the tail of a fast car came round in a long bend
 	s.brake *= 0.75
 	s.roll *= 1.35
-	s.calm = 3.5
+	s.calm = 2.0
 	s.awd = true # all four share the pull: on two of them the lower grip would spin the strong cars round
 	return s
 

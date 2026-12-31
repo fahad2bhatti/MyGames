@@ -67,7 +67,7 @@ run "motorway: the toll plaza" --fixed-fps 60 --script res://tests/pak_test.gd -
 for p in motorway hasan attock; do run "motorway: exit and back, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- exit $p; done
 for p in hasan attock; do run "motorway: service areas, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- rest $p; done
 run "northern places: the one behind is freed" --fixed-fps 60 --script res://tests/pak_test.gd -- free murree 1
-for p in all menu car; do run "long drive: $p" --fixed-fps 60 --script res://tests/long_test.gd -- $p; done
+for p in all menu car bend; do run "long drive: $p" --fixed-fps 60 --script res://tests/long_test.gd -- $p; done
 for p in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16; do run "long drive, the road: l$p" --fixed-fps 60 --script res://tests/long_test.gd -- road l$p; done
 for p in "l01 -1" "l03 1" "l06 1" "l11 -1" "l14 1" "l15 1" "l16 -1"; do run "long drive, over the border: $p" --fixed-fps 60 --script res://tests/long_test.gd -- cross $p; done
 for p in "drive l04 1" "drive l15 1" "drive l16 -1" "exit l04" "exit l06" "exit l11" "rest l05" "rest l10" "toll l04"; do run "long drive: $p" --fixed-fps 60 --script res://tests/long_test.gd -- $p; done
