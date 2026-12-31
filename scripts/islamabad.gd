@@ -48,8 +48,15 @@ const LINES := """	float x = abs(UV.x);
 	float one = step(UV2.y, -0.5); // one way: lines at the edges only
 	float motor = step(12.5, UV2.x) * (1.0 - one); // three lanes on either side of a barrier
 	float dash = step(mod(UV.y, 9.0), 3.0);
-	float paint = (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - UV2.x + 0.3 + 1.7 * motor))) * step(4.0, UV2.x);
-	paint = max(paint, (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - 1.3 * motor))) * max(dash, motor) * step(3.5, UV2.x) * (1.0 - one));
+	if (motor > 0.5) { // where the wheels run it is worn smooth, and dust lies on the shoulder and along the barrier
+		float in_lane = x < 5.0 ? x - 3.15 : x < 8.7 ? x - 6.85 : x - 10.5;
+		col *= 1.0 + 0.16 * (1.0 - smoothstep(0.15, 0.55, abs(abs(in_lane) - 0.8)));
+		col = mix(col, vec3(0.36, 0.29, 0.20), 0.6 * max(smoothstep(UV2.x - 2.3, UV2.x - 0.2, x + (big.g - 0.5) * 2.5), smoothstep(1.4, 0.5, x + (big.r - 0.5) * 0.8)));
+	}
+	float edge = (1.0 - smoothstep(0.07, 0.07 + aa, abs(x - UV2.x + 0.3 + 1.7 * motor))) * step(4.0, UV2.x);
+	float paint = max(edge * (1.0 - motor), (1.0 - smoothstep(0.07, 0.07 + aa, x)) * dash * step(3.5, UV2.x) * (1.0 - one) * (1.0 - motor));
+	edge = max(edge, 1.0 - smoothstep(0.07, 0.07 + aa, abs(x - 1.3))) * motor;
+	col = mix(col, vec3(0.66, 0.40, 0.05), edge * (1.0 - smoothstep(0.3, 0.7, UV2.y)) * mix(0.6, 0.95, d.g));
 	float lane = motor > 0.5 ? min(abs(x - 5.0), abs(x - 8.7)) : abs(x - UV2.x * 0.5) + 9.0 * step(UV2.x, 7.5);
 	paint = max(paint, (1.0 - smoothstep(0.07, 0.07 + aa, lane)) * dash * (1.0 - one));
 	col = mix(col, vec3(0.62), paint * (1.0 - smoothstep(0.3, 0.7, UV2.y)) * mix(0.6, 0.95, d.g));
@@ -439,8 +446,8 @@ func _gravel() -> ShaderMaterial:
 
 func _steel() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.42, 0.44, 0.46)
-	m.metallic = 0.5
+	m.albedo_color = Color(0.60, 0.59, 0.56) # galvanised, dull with dust
+	m.metallic = 0.25
 	m.roughness = 0.5
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m

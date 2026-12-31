@@ -14,15 +14,19 @@ const LAMP := Color(0.93, 0.93, 0.86)
 const TAIL := Color(0.55, 0.02, 0.02)
 const ORANGE := Color(0.80, 0.33, 0.02)
 enum {OFF, STOP, HEAD, LEFT, RIGHT} # what a lamp is for: UV2.y
+const DUSTY := """ALBEDO = mix(ALBEDO, vec3(0.24, 0.19, 0.13), 0.28 * (1.0 - smoothstep(0.15, 0.85, up))) * mix(0.5, 1.0, smoothstep(0.05, 0.55, up)); // the road's dust, and little light under the sills"""
 const SHADER := """
 shader_type spatial;
 uniform float night = 0.0;
 varying flat vec4 own; // the paint of this one; a: 1 brakes + 2 indicates left + 4 indicates right
-void vertex() { own = INSTANCE_CUSTOM; }
+varying float up; // m over the road
+void vertex() { own = INSTANCE_CUSTOM; up = VERTEX.y; }
 void fragment() { // UV2: roughness, kind of lamp
 	vec3 c = mix(own.rgb * COLOR.rgb, COLOR.rgb, COLOR.a);
 	ALBEDO = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 	ROUGHNESS = UV2.x;
+	SPECULAR = mix(1.0, 0.4, smoothstep(0.2, 0.6, UV2.x));
+	DUSTY
 	int lamp = int(UV2.y + 0.5);
 	int on = int(own.a + 0.5);
 	float lit = 0.0;
@@ -41,12 +45,20 @@ uniform sampler2D skin : filter_linear_mipmap_anisotropic;
 uniform float night = 0.0;
 uniform vec4 coat = vec4(0.0); // the paint of one that stands alone
 varying flat vec4 own;
-void vertex() { own = INSTANCE_CUSTOM + coat; }
+varying float up;
+void vertex() { own = INSTANCE_CUSTOM + coat; up = VERTEX.y; }
 void fragment() {
 	vec4 t = texture(skin, UV);
 	vec3 c = mix(own.rgb * t.rgb, t.rgb, smoothstep(0.05, 0.40, t.a));
 	ALBEDO = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
-	ROUGHNESS = mix(0.22, 0.85, smoothstep(0.55, 0.95, t.a));
+	float matt = smoothstep(0.55, 0.95, t.a);
+	float paint = 1.0 - smoothstep(0.05, 0.40, t.a);
+	ROUGHNESS = mix(mix(0.05, 0.32, paint), 0.85, matt);
+	SPECULAR = mix(1.0, 0.4, matt);
+	METALLIC = 0.35 * paint;
+	CLEARCOAT = 1.0 - matt;
+	CLEARCOAT_ROUGHNESS = 0.04;
+	DUSTY
 	int lamp = int(UV2.y + 0.5);
 	int on = int(own.a + 0.5);
 	float lit = 0.0;
@@ -59,7 +71,7 @@ void fragment() {
 
 static func material(kind: String, coat := Color(0, 0, 0, 0)) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = Kit.Gfx._shader("cars skin", SKIN) if kind in MADE else Kit.Gfx._shader("cars", SHADER)
+	m.shader = Kit.Gfx._shader("cars skin", SKIN.replace("DUSTY", DUSTY)) if kind in MADE else Kit.Gfx._shader("cars", SHADER.replace("DUSTY", DUSTY))
 	if kind in MADE:
 		m.set_shader_parameter("skin", load("res://assets/traffic/%s.png" % kind))
 		m.set_shader_parameter("coat", Vector4(coat.r, coat.g, coat.b, 0.0))

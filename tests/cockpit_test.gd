@@ -137,6 +137,8 @@ func _every_car() -> void: # a cabin of its own, with instruments that tell the 
 			bad.append("odometer " + pit._text.odo.text)
 		if pit._panes.size() != (0 if pit.told.open else 2):
 			bad.append("%d windows" % pit._panes.size())
+		if _speed_hidden(pit):
+			bad.append("the wheel hides the speed")
 		bad += _gears(pit)
 		bad += _full_lock(pit)
 		pit.weather(1.0, Color.GRAY, true)
@@ -154,6 +156,25 @@ func _every_car() -> void: # a cabin of its own, with instruments that tell the 
 		_check(pit._hidden.size() > 0 and bad.is_empty(), "%s: %s" % [car.spec.name, bad if bad else "a cabin, meters, %s" % ("a lever" if pit._lever else "paddles")])
 	_check(designs.size() == cars.size() - 2, "%d designs: only the three F1 cars share one" % designs.size())
 	await _odometer()
+
+func _speed_hidden(pit: Node3D) -> bool: # from the driver's eye, with the wheel straight: the speed panel over the road is off in here
+	var at: MeshInstance3D = pit.find_child("Screen_Cluster", true, false)
+	var h := at.get_aabb().size.y
+	var points: Array[Vector3] = []
+	if pit._text.has("speed"):
+		var l: Label3D = pit._text.speed
+		var box := l.get_aabb()
+		for k in 9:
+			points.append(l.global_transform * (box.position + box.size * Vector3(k % 3 * 0.5, (k / 3) * 0.3 + 0.2, 0.5)))
+	else:
+		var dial: Array = pit.told.g.filter(func(g: Array) -> bool: return g[3] == 1)[0] # right, up, radius
+		for v: Vector2 in [Vector2.ZERO, Vector2(-0.6, 0), Vector2(0.6, 0), Vector2(0, 0.6)]:
+			points.append(at.global_transform * (at.get_aabb().get_center() + Vector3(dial[0] + v.x * dial[2], dial[1] + v.y * dial[2], 0) * h))
+	var from: Vector3 = car.global_transform * car.body.transform * pit.eye
+	var wheel: MeshInstance3D = pit._wheel
+	var to := wheel.global_transform.affine_inverse()
+	var rim := wheel.mesh.generate_triangle_mesh()
+	return points.any(func(p: Vector3) -> bool: return not rim.intersect_segment(to * from, to * (p + (from - p).normalized() * 0.01)).is_empty())
 
 func _gears(pit: Node3D) -> Array: # 5th and reverse: a paddle or a lever moves, and no lever without the hand on it
 	var bad := []

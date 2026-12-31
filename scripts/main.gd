@@ -18,6 +18,7 @@ const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
 const WayTraffic := preload("res://scripts/way_traffic.gd")
 const Weather := preload("res://scripts/weather.gd")
+const SpeedBlur := preload("res://scripts/speed_blur.gd")
 const NetRace := preload("res://scripts/net_race.gd")
 const NetRoam := preload("res://scripts/net_roam.gd")
 const Regions := preload("res://scripts/regions.gd")
@@ -95,6 +96,7 @@ var map_ctl: Control
 var _map_t := 0.0 # s since the small map was drawn
 var world_map: CanvasLayer # the whole world, by a tap on map_ctl; null on the circuit
 var speed_fx: ColorRect
+var _blur: SpeedBlur # HIGH: the road itself runs, instead of the streaks of speed_fx
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
@@ -512,6 +514,9 @@ func _build_contact_shadow() -> void:
 # Marks are a continuous ribbon per rear tyre: every instance is a quad stretched exactly from the previous
 # contact sample to the current one, so consecutive quads share ends (one MultiMesh, one draw call).
 func _build_fx() -> void:
+	if Gfx.high():
+		_blur = SpeedBlur.new(self)
+		add_child(_blur)
 	var quad := PlaneMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	var sm := StandardMaterial3D.new()
@@ -942,14 +947,25 @@ func _show_inside(on: bool) -> void:
 		cockpit.setup(car)
 	elif cockpit:
 		cockpit.show_inside(on)
+	_speed_panel.visible = not on # the dashboard has its own, and the view ahead is free
 	if car.front_rotor:
-		_speed_panel.visible = not on
 		# Keep touch controls usable while clearing the view of the grips.
 		for b in _hud.get_children():
 			if b is Button and (b.is_in_group("steer_button") or b in [_cruise_btn, _engine_btn, _lights_btn] or b in _signal_btns.values()):
 				b.modulate.a = 0.42 if on else 1.0
 	cam.near = 0.04 if on else 0.1
 	_look_finger = -1
+
+# Built and drawn once as a drive begins: the first press of the CAM button held the game for 0.2 s, and for 1.2 s on a new phone (Pixel 7a).
+func ready_inside() -> void:
+	if cockpit or not Cockpit.has(car.spec):
+		return
+	_show_inside(true)
+	_show_inside(false)
+	cockpit.visible = true # behind the car's own body
+	for i in 2:
+		await get_tree().process_frame
+	cockpit.visible = CAM_MODES[cam_mode] == "INSIDE"
 
 func _draw_rpm() -> void:
 	var sz := rpm_bar.size
@@ -1387,6 +1403,7 @@ func _save_km() -> void:
 		weather.keep_hour()
 
 # The light of the hour: sunrise at 6, sunset at 18, then the moon. weather.gd changes it for rain, fog and the rest.
+const HAZE := Color(0.70, 0.74, 0.78) # by day, where a region's AIR has none of its own
 func daylight() -> void:
 	var a := ((0.5 if weather and weather.mode == "NIGHT" else hour) - 6.0) / 12.0 * PI
 	var up := 58.0 * sin(a) # degrees over the horizon
@@ -1396,9 +1413,9 @@ func daylight() -> void:
 	var turn := Vector3(-up, 40.0 + 75.0 * cos(a), 0.0) if day else Vector3(-40.0, 20.0, 0.0) # both are dark when they change places
 	sun_at = Basis.from_euler(turn * PI / 180.0).z
 	_sun.rotation_degrees = Vector3(minf(turn.x, -7.0), turn.y, 0.0)
-	_sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.35), dusk * dusk) if day else Color(0.55, 0.68, 1.0)
+	_sun.light_color = Color(1.0, 0.93, 0.83).lerp(Color(1.0, 0.62, 0.35), dusk * dusk) if day else Color(0.55, 0.68, 1.0)
 	_sun.light_energy = lerpf(1.25, 0.9, dusk) * smoothstep(-4.0, 4.0, up) if day else 0.3 * smoothstep(-4.0, -10.0, up)
-	_env.fog_light_color = Color(0.67, 0.74, 0.81).lerp(Color(0.95, 0.68, 0.5), dusk * dusk).lerp(Color(0.14, 0.19, 0.29), night)
+	_env.fog_light_color = (own.AIR.get("haze", HAZE) if own else HAZE).lerp(Color(0.95, 0.68, 0.5), dusk * dusk).lerp(Color(0.14, 0.19, 0.29), night)
 
 func _process(delta: float) -> void:
 	_watch_fps(delta)
@@ -1453,7 +1470,7 @@ func _process(delta: float) -> void:
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
-		speed_fx.visible = si > 0.01 and CAM_MODES[cam_mode] != "INSIDE"
+		speed_fx.visible = si > 0.01 and CAM_MODES[cam_mode] != "INSIDE" and not _blur
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
 	var seen := car.get_global_transform_interpolated() # where it is drawn
 	# keep the contact shadow projecting onto the road under the chassis

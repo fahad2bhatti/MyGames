@@ -60,7 +60,7 @@ func build(main: Node) -> void:
 	place = main.map_name
 	motor = place in ["motorway", "hasan", "attock"]
 	_d = Places.PLACES[place]
-	AIR = {fog_density = 0.00013}
+	AIR = {fog_density = 0.0017, fog_sky_affect = 0.3, haze = Color(0.80, 0.77, 0.71)} if motor else {fog_density = 0.00013} # dust over the plains, clear mountains
 	_all = FileAccess.get_file_as_bytes("res://assets/pak_%s.bin" % place).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).to_float32_array()
 	var h := _part("HILL")
 	var line := PackedVector3Array()
@@ -429,6 +429,25 @@ func _spread(nm: String, rng: RandomNumberGenerator, wide: Vector2, tall: Vector
 			Gfx.rest()
 	return out
 
+# Rows of trees behind the motorway's rails, in stretches: what goes past close by is what speed is felt by.
+func _avenue(rng: RandomNumberGenerator) -> Array[Transform3D]:
+	var out: Array[Transform3D] = []
+	for side: float in [1.0, -1.0]:
+		var i := _open[0] + 12
+		while i < _open[1] - 12:
+			i += rng.randi_range(4, 7) # 12 to 21 m
+			if sin(i * 0.021 + side) < -0.15 or _edge[int(side < 0.0)][i] != _rail[i]: # open country, a ramp
+				continue
+			var p := on(i, side * (_rail[i] + rng.randf_range(4.5, 8.0)))
+			var q := Vector2(p.x, p.z)
+			var g := land.ground(q)
+			if absf(g - p.y) > 4.0 or _beside(p) or not _side._free(q) or _busy.any(func(b: Array) -> bool: return i > b[0] and i < b[1] and (b[2] == 0 or b[2] == side)): # a bridge, a city, a board
+				continue
+			var s := rng.randf_range(1.0, 1.5)
+			out.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(1.0, 1.3), s)), Vector3(p.x, g - 0.25, p.z)))
+			Gfx.rest()
+	return out
+
 func _trees() -> void:
 	var trees := Roadside.Fantasy.new()
 	trees.name = "Trees"
@@ -440,6 +459,8 @@ func _trees() -> void:
 		trees.grove(_spread("WOODS", rng, Vector2(1.0, 1.6), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
 		trees.grove(_spread("DEEP", rng, Vector2(1.1, 1.7), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
 		trees.grove(_spread("LONE", rng, Vector2(0.9, 1.5), Vector2(1.0, 1.35)), WOODS, false, 0.0, 500.0, "Tree")
+		if motor:
+			trees.grove(_avenue(rng), WOODS, false, 0.0, 500.0, "Tree")
 	else:
 		trees.grove(_spread("WOODS", rng, Vector2(0.75, 1.3), Vector2(0.9, 1.25)), PINES, false, 0.0, 900.0, "Pine")
 		trees.grove(_spread("DEEP", rng, Vector2(0.85, 1.35), Vector2(0.9, 1.25)), PINES, false, 0.0, 900.0, "PineFar")

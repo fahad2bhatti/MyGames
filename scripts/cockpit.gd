@@ -6,8 +6,9 @@ extends Node3D
 
 const Look := preload("res://scripts/look.gd")
 const DIR := "res://assets/cockpits/"
-const PITCH := deg_to_rad(-10.0)     # the driver looks a little down
-const FOV := 66.0
+const PITCH := deg_to_rad(-13.0)     # the driver looks a little down
+const FOV := 74.0
+const LEAN := 0.16                   # m the eye is ahead of the driver's: a wide road, and the speed still shows through the wheel (from 0.24 SHAHEEN's did not)
 const TURN_MIN := deg_to_rad(55.0)   # the wheel turns at least this far for full steering: at speed the real angle is hardly seen
 const PRESS := Vector2(0.24, -0.20)  # rad the gas and the brake pedal go down (one stands on the floor, the other hangs)
 const HEAD := Vector2(2.0, 0.9)      # rad the head turns to a side and down
@@ -74,8 +75,8 @@ func setup(car: VehicleBody3D) -> void:
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF # moved every frame, not every physics step
 	var model: Node3D = load(path(car.spec)).instantiate()
 	var seat: Node3D = model.get_node("Eye")
-	eye = seat.position
 	told = JSON.parse_string(seat.get_meta("extras").cockpit)
+	eye = seat.position + Vector3(0, 0, 0.0 if told.open else LEAN)
 	var skin := {} # name of a material -> the car's own, painted as the player chose
 	for n: MeshInstance3D in car.body.find_children("*", "MeshInstance3D", true, false):
 		if told.hide.any(func(s: String): return str(n.name).trim_suffix("_001") == s.trim_suffix("$") if s.ends_with("$") else str(n.name).begins_with(s)):

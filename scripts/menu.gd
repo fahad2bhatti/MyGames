@@ -139,6 +139,7 @@ func open(p: String) -> void:
 	if p == "":
 		main.roam = main.open_world and (mode == "" or mode == "net" and Room.current.roaming())
 		main._restart()
+		main.ready_inside()
 		if mode == "net":
 			main.start_race()
 		elif mode != "":

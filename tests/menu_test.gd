@@ -210,6 +210,8 @@ func _run() -> void:
 	menu._city_btn.pressed.emit()
 	await _frames(3)
 	_check(menu.page == "" and not paused and main.story == null, "free drive: running, no story")
+	await _frames(4)
+	_check(main.cockpit != null and not main.cockpit.visible and main.cockpit._hidden.all(func(n: Node3D) -> bool: return n.layers & 1), "the inside of the car is ready before the first look, and out of sight")
 	_check(main.roam and not main._gate.visible and main.city.where(main.car.global_position).x == main.city.TOWN, "free drive starts in the city, no gates")
 	await _held_buttons(main)
 	menu._back()

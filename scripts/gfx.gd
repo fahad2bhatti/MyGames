@@ -168,6 +168,9 @@ static func apply(main: Node) -> void:
 	vp.scaling_3d_scale = scale(main.get_window().size)
 	vp.msaa_3d = Viewport.MSAA_2X if on and not fast() else Viewport.MSAA_DISABLED # 0.3 ms on a Pixel 7a
 	main._sun.shadow_enabled = on and not fast() # 64 -> 80 FPS on a Pixel 7a
+	if main._blur and not on: # AUTO, in the middle of a drive
+		main._blur.free()
+		main._blur = null
 	if not on and not fast():
 		Engine.max_fps = 30
 	elif Engine.max_fps == 30:
@@ -486,7 +489,7 @@ static func _surface_mat(base: Color, scale: float, vary: float, patch_: float, 
 static func asphalt() -> ShaderMaterial: # of every road but the desert's
 	if not high():
 		return _surface_mat(Color(0.15, 0.15, 0.153), 0.22, 0.12, 0.10, 0.2, 0.80, 0.92, 0.07, false)
-	var m := _surface_mat(Color(0.25, 0.25, 0.255), 0.22, 0.12, 0.10, 0.0, 0.72, 0.95, 0.3, false)
+	var m := _surface_mat(Color(0.30, 0.287, 0.271), 0.22, 0.12, 0.10, 0.0, 0.72, 0.95, 0.3, false)
 	m.set_shader_parameter("photo", load(TEX_DIR + "asphalt.png"))
 	m.set_shader_parameter("use_photo", 1.0)
 	m.set_shader_parameter("photo_scale", 1.0 / 2.1) # a tile is 2.1 m
@@ -622,16 +625,16 @@ static func build_backdrop(parent: Node) -> ShaderMaterial:
 	parent.add_child(mi)
 	return m
 
-# Gentle grade: a little more contrast and colour than the flat default, on HIGH also a film's: cool shadows, warm lights.
+# Gentle grade, on HIGH a film's: warm lights, and shadows that are neither blue nor quite black, as in dusty air.
 static func grade(env: Environment) -> void:
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.07
-	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.03
+	env.adjustment_saturation = 0.97
 	env.adjustment_brightness = 0.98
 	if high():
 		var film := Gradient.new() # what each of red, green and blue becomes
 		film.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
-		film.colors = PackedColorArray([Color(0.0, 0.004, 0.016), Color(0.225, 0.245, 0.265), Color(0.5, 0.5, 0.495), Color(0.78, 0.76, 0.73), Color(1.0, 0.99, 0.955)])
+		film.colors = PackedColorArray([Color(0.022, 0.02, 0.018), Color(0.27, 0.255, 0.238), Color(0.525, 0.505, 0.478), Color(0.79, 0.76, 0.715), Color(1.0, 0.98, 0.93)])
 		var strip := GradientTexture1D.new()
 		strip.gradient = film
 		env.adjustment_color_correction = strip

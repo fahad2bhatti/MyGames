@@ -380,8 +380,8 @@ func switch_lights() -> void: # the driver's own switch, until night, a tunnel o
 # The soaked road shows the car and its shade: see SURFACE_SHADER. shortcut: only the player's own car, add the nearest traffic if its lack shows
 func _mirror_car() -> void:
 	var high: bool = _main.contact_shadow is Decal
-	if high and _car_box.size == Vector3.ZERO:
-		_measure_car()
+	if high:
+		car_box()
 	var from: Transform3D = (_main.car.get_global_transform_interpolated() * Transform3D(Basis.IDENTITY, _car_box.get_center())).affine_inverse()
 	var lit := _car_paint.srgb_to_linear() * air.srgb_to_linear() * 2.0
 	for r: Array in _roads:
@@ -391,6 +391,11 @@ func _mirror_car() -> void:
 				r[0].set_shader_parameter("car_from", from)
 				r[0].set_shader_parameter("car_half", _car_box.size * 0.5)
 				r[0].set_shader_parameter("car_paint", Vector3(lit.r, lit.g, lit.b))
+
+func car_box() -> AABB: # in the car's own space
+	if _car_box.size == Vector3.ZERO:
+		_measure_car()
+	return _car_box
 
 func _measure_car() -> void:
 	var car: Node3D = _main.car
