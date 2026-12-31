@@ -32,7 +32,7 @@ Abhi game mein kya hai (2027-01-01 ko code mein dekha):
 - Landslide aur sarak ka kaam kahin nahi.
 - Barf girna (`weather.gd` SNOW) sirf NORTHERN ROAD par; Naran, Babusar aur Hunza mein barf sirf pahar ke rang mein hai (`pak.gd` `snow`).
 - Gaari se tootne ya lurhakne wali cheezein: `city_props.gd` `_meet` (cone bani hui hai), `desert_props.gd` `BREAK`. Wahi istemal karo.
-- Loader truck traffic mein bana hua hai (`models/traffic_cars.py`).
+- Bulldozer, roller aur dumper bane hue nahi: naye model chahiye. Traffic ka `loader` loader rickshaw hai, `truck` art truck (`models/traffic_cars.py`).
 - LONG DRIVE multiplayer mein nahi. FREE ROAM ki 14 jagahon mein NARAN, BABUSAR TOP, HUNZA, PASSU hain (`net_tracks.gd` `NAMES`).
 - Jo cheez sab phones par ek jaisi honi ho us ki jagah aur waqt sirf naqshe aur `main.hour` se nikalo (jaise desert ka toofan `_front()`), alag paigham nahi. Paigham badle to `Room.VERSION` barhao.
 
