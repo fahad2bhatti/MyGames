@@ -140,6 +140,7 @@ const STYLES := ["OFF-ROAD", "SUV", "SPORT", "LUXURY", "GT", "F1", "HYPERCAR", "
 const Tuning := preload("res://scripts/tuning.gd")
 const Settings := preload("res://scripts/settings.gd")
 const Lamps := preload("res://scripts/car_lamps.gd")
+const Feel := preload("res://scripts/feel.gd")
 var tune := Tuning.of(pick())   # upgrades: set it (and spec) before the car enters the tree
 var spec := Tuning.tuned(spec_of(pick()), tune)
 static func spec_of(i: int) -> Dictionary:
@@ -189,6 +190,7 @@ var _spin := 0.0
 var rough := 0.0 # how much the drawn body trembles, as on ripples of sand: desert.gd sets it, it wears off by itself. The physics know nothing of it
 var _bumps := 0.0
 var body: Node3D            # the drawn car without its wheels
+var feel := Feel.new()      # moves it on its springs
 var lamps: Lamps            # tail lights and indicators
 var _parked := false        # parking brake latched: see _integrate_forces
 var gear := 0               # selected transmission gear: -1 R, 0 N, 1..6; set by _physics_process
@@ -300,18 +302,18 @@ func _link(model: Node3D) -> void:
 			"Arm":
 				var a: Vector3 = hub[key][1] - rest.origin
 				_links.append(func():
-					var b: Vector3 = _hub(hub[key][0]) - rest.origin
+					var b: Vector3 = _hub(hub[key]) - rest.origin
 					n.basis = Basis(Vector3.BACK, Vector2(a.x, a.y).angle_to(Vector2(b.x, b.y))) * rest.basis)
 			"Coil":
 				var down := rest.basis.y # its lower end is where the wheel's hub is, but for a fixed step
 				var long := (n as MeshInstance3D).get_aabb().end.y
 				_links.append(func():
-					var b: Vector3 = down * long + Vector3.UP * (_hub(hub[key][0]).y - hub[key][1].y)
+					var b: Vector3 = down * long + Vector3.UP * (_hub(hub[key]).y - hub[key][1].y)
 					n.basis = Basis(Quaternion(down, b.normalized())) * rest.basis * Basis.from_scale(Vector3(1, b.length() / long, 1)))
 			"Axle":
 				_links.append(func():
-					var l := _hub(hub[key + "L"][0])
-					var r := _hub(hub[key + "R"][0])
+					var l := _hub(hub[key + "L"])
+					var r := _hub(hub[key + "R"])
 					n.position.y = (l.y + r.y) * 0.5
 					n.basis = Basis(Vector3.BACK, atan2(r.y - l.y, r.x - l.x)) * rest.basis)
 			"SteerWheel":
@@ -319,8 +321,8 @@ func _link(model: Node3D) -> void:
 			"Whip":
 				_links.append(func(): n.basis = Basis.from_euler(Vector3(-_whip.y, 0.0, _whip.x)) * rest.basis)
 
-func _hub(w: VehicleWheel3D) -> Vector3: # the wheel's middle, seen from the drawn body
-	return w.position - body.position
+func _hub(h: Array) -> Vector3: # [wheel, its place in the model] -> its middle now, seen from the drawn body
+	return body.transform.affine_inverse() * Vector3(h[1].x, h[0].position.y, h[1].z) # only its height moves; right after a restart the engine has it anywhere
 
 func _process(delta: float) -> void:
 	if _links.is_empty() or delta <= 0.0:
@@ -484,15 +486,20 @@ func _physics_process(delta: float) -> void:
 	_held = 0.0 if absf(s) < 0.8 else (_held + s * delta if s * _held > 0.0 else s * delta)
 	var fast := clampf((140.0 - fv * 3.6) / 30.0, 0.0, 1.0) # fades out from 110 km/h, none at 140: a slide there leaves the road
 	_loose = move_toward(_loose, fast * clampf(1.0 - slide / spec.drift, 0.0, 1.0) if spec.drift > 0.0 and absf(_held) > DRIFT_HOLD else 0.0, delta * 5.0)
-	_grip = 0.0
 	body.position.y = _lift(linear_velocity.length_squared())
+	feel.update(self, delta)
+	body.rotation.x = feel.pose.x
+	if spec.style != "BIKE": # pose_bike() leans that
+		body.position.y += feel.pose.y
+		body.rotation.z = feel.pose.z
 	if rough > 0.0 and spec.style != "BIKE":
 		rough = maxf(rough - delta * 3.0, 0.0)
 		_bumps += minf(absf(fv), 14.0) * delta # faster than that it would only be a blur
 		var shake := rough * clampf(absf(fv) / 10.0, 0.0, 1.0)
 		body.position.y += shake * (0.010 * sin(_bumps * 5.3) + 0.007 * sin(_bumps * 8.9 + 1.0))
-		body.rotation.x = shake * 0.0045 * sin(_bumps * 4.1 + 2.0)
-		body.rotation.z = shake * 0.0060 * sin(_bumps * 3.3)
+		body.rotation.x += shake * 0.0045 * sin(_bumps * 4.1 + 2.0)
+		body.rotation.z += shake * 0.0060 * sin(_bumps * 3.3)
+	_grip = 0.0
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
 			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)

@@ -11,6 +11,7 @@ var rows := {}                 # title -> [getter, {value: its button}]
 var engine := AudioStreamPlayer.new() # lets the player hear ENGINE VOLUME
 var _menu: CanvasLayer
 var _fade: Tween
+var _shake: Button             # VIBRATION
 
 func setup(menu: CanvasLayer) -> void:
 	_menu = menu
@@ -21,7 +22,13 @@ func setup(menu: CanvasLayer) -> void:
 	var col: BoxContainer = menu._stack(true, 12)
 	s[1].add_child(col)
 	var head: Array = menu.net_menu._head(col, "◀ BACK", "SETTINGS")
-	if Gfx.top_rate() > 60: # up here: a fourth row does not fit
+	_shake = menu._button("", 16) # up here: a fourth row does not fit, nor two buttons beside FRAME RATE
+	_shake.custom_minimum_size.y = menu._px(52)
+	_shake.pressed.connect(func():
+		Settings.set_vibration(not Settings.vibration())
+		_paint())
+	head[0].add_child(_shake)
+	if Gfx.top_rate() > 60:
 		_row(head[0], "FRAME RATE", {"NORMAL": false, "%d FPS" % Gfx.top_rate(): true}, Gfx.fast, func(on: bool):
 			Gfx.set_fast(on)
 			Gfx.apply(menu.main)
@@ -79,6 +86,8 @@ func _row(to: BoxContainer, title: String, choices: Dictionary, now: Callable, c
 	rows[title] = [now, buttons]
 
 func _paint() -> void:
+	_shake.text = "VIBRATION " + ("ON" if Settings.vibration() else "OFF")
+	_menu.Look.paint(_shake, Settings.vibration(), _menu._k)
 	rows["GRAPHICS"][1][null].text = "AUTO: " + ("HIGH" if Gfx.high() else "LOW") if Gfx.choice() == null else "AUTO"
 	for title: String in rows:
 		var now: Variant = rows[title][0].call()

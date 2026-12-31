@@ -78,6 +78,7 @@ run "cabins of all the cars" --script res://tests/cockpit_test.gd -- cars
 run "bikes" --script res://tests/bikes_test.gd
 run "delivery" --script res://tests/delivery_test.gd
 run "weather" --script res://tests/weather_test.gd
+run "the feel of every car" --script res://tests/feel_test.gd
 run "lights and indicators" --script res://tests/lamps_test.gd
 for p in islamabad motorway "motorway toll" hasan attock murree nathia abbott naran babusar hunza passu "islamabad cross" "motorway cross" "attock cross" "murree cross" "hunza cross"; do run "traffic to the north: $p" --script res://tests/way_traffic_test.gd -- $p; done
 run "guardrails" --script res://tests/barrier_test.gd

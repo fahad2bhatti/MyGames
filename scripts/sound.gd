@@ -40,6 +40,8 @@ const ENGINES := {
 
 const Settings := preload("res://scripts/settings.gd")
 
+signal shifted # up, with the foot on the gas
+
 var car: VehicleBody3D
 var rain := 0.0             # set by weather.gd
 var storm := 0.0            # so is this: a desert wind, however slow the car is
@@ -186,6 +188,7 @@ func update(delta: float, rpm: float, gear: int, squeal: float, dirt: bool) -> v
 		if on and gear > _gear:
 			_cut = 0.09
 			one("shift", -13.0, _rng.randf_range(0.95, 1.05))
+			shifted.emit()
 			if spec.pops > 0.3:
 				one("pop", -17.0 + 5.0 * spec.pops, _rng.randf_range(0.9, 1.15), 0.3)
 		_gear = gear

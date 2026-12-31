@@ -224,6 +224,7 @@ func _set_up() -> void:
 	sfx = Sound.new()
 	add_child(sfx)
 	sfx.setup(car, open_world)
+	sfx.shifted.connect(car.feel.shift)
 	weather = Weather.new()
 	add_child(weather)
 
@@ -552,9 +553,11 @@ func _build_fx() -> void:
 	spark_burst = _spark_emitter(22)
 	spark_burst.one_shot = true
 	spark_burst.explosiveness = 1.0
+	car.feel.joint.connect(func(hard: float): sfx.one("land", -27.0 + 7.0 * hard, 1.5, 0.3))
 	car.rail_hit.connect(func(pos: Vector3, power: float):
 		if power > 3.0:
 			sfx.rail_hit(power)
+			car.feel.hit(power)
 			if story:
 				story.hit(power * 3.0)
 			impact_dust.global_position = pos
@@ -668,6 +671,8 @@ func _update_fx(delta: float) -> void:
 	for w in car.rear_wheels:
 		if w.is_in_contact() and not _on_dirt(w):
 			screech = maxf(screech, maxf(clampf((lat - 3.0) / 9.0, 0.0, 1.0), 0.8 if hard_brake and spd > 18.0 and w.get_skidinfo() < 0.45 else 0.0))
+	if sfx.spec.has("bands"): # MUSCLE GT keeps its sound
+		screech = maxf(screech, 0.35 * car.feel.strain)
 	sfx.cabin = cockpit.closed() if CAM_MODES[cam_mode] == "INSIDE" else 0.0
 	sfx.update(delta, _rpm, _gear_n(absf(fwd_v) * 3.6), screech, dirt_n > 0)
 	dust.emitting = dirt_n > 0 and spd > 4.0
@@ -1510,7 +1515,8 @@ func _process(delta: float) -> void:
 	_turn = _turn.lerp(Vector2.ZERO, back)
 	if CAM_MODES[cam_mode] == "HOOD":
 		# Bonnet cam: rigid to the car, just above the windscreen base, looking straight down the track.
-		cam.global_position = seen * Vector3(0, car.spec.eye.x + car.body.position.y, car.spec.eye.y)
+		cb = car.body.get_global_transform_interpolated().basis
+		cam.global_position = car.body.get_global_transform_interpolated() * Vector3(0, car.spec.eye.x, car.spec.eye.y)
 		cam.look_at(cam.global_position + (cb.z * 20.0 - cb.y * 1.2).rotated(cb.x.normalized(), _turn.y).rotated(cb.y.normalized(), -_turn.x), cb.y)
 		return
 	if CAM_MODES[cam_mode] == "INSIDE":
@@ -1521,7 +1527,7 @@ func _process(delta: float) -> void:
 			var near := _roads_near(Vector2(car.global_position.x, car.global_position.z), 400.0)
 			cockpit.set_roads(near[0], near[1])
 		cam.fov = 65.0 if car.front_rotor else cockpit.FOV
-		cam.global_transform = seen * car.body.transform * cockpit.head()
+		cam.global_transform = car.body.get_global_transform_interpolated() * Transform3D(Basis(), cockpit.sway()) * cockpit.head()
 		return
 	# Low racing chase cam / high chase cam, damped, aimed a little ahead of the car so the road stays in view.
 	var high: bool = CAM_MODES[cam_mode] == "HIGH"

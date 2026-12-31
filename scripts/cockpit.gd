@@ -139,6 +139,9 @@ func turn_head(by: Vector2) -> void: # rad, as a finger moves over the screen
 func head() -> Transform3D: # on the car's body
 	return Transform3D(Basis.from_euler(Vector3(PITCH + look.y, PI + look.x, 0)), eye)
 
+func sway() -> Vector3: # m the driver's head is thrown about: forwards on the brakes, outwards in a bend
+	return Vector3(clampf(_car.feel.g.x * -0.02, -0.035, 0.035), 0.0, clampf(_car.feel.g.z * -0.03, -0.035, 0.035))
+
 func closed() -> float: # how much of the world's noise the car keeps out
 	return 0.0 if told.open else 1.0 - 0.65 * _glass
 

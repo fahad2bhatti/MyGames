@@ -8,6 +8,7 @@ static var _sensitivity: float
 static var _engine: float
 static var _effects: float
 static var _fps: bool
+static var _vibration: bool
 
 static func _static_init() -> void:
 	load_file()
@@ -18,6 +19,7 @@ static func load_file() -> void:
 	_engine = clampf(_read("engine_volume", 1.0), 0.0, 1.0)
 	_effects = clampf(_read("effects_volume", 1.0), 0.0, 1.0)
 	_fps = _read("show_fps", false)
+	_vibration = _read("vibration", true)
 
 static func _read(key: String, default: Variant) -> Variant:
 	var c := ConfigFile.new()
@@ -68,6 +70,15 @@ static func show_fps() -> bool:
 static func set_show_fps(on: bool) -> void:
 	_fps = on
 	_write("show_fps", on)
+
+static func vibration() -> bool:
+	return _vibration
+
+static func set_vibration(on: bool) -> void:
+	_vibration = on
+	_write("vibration", on)
+	if on:
+		Input.vibrate_handheld(60, 0.6) # so that one knows what one has chosen
 
 static func apply_volume() -> void: # also makes the buses; they outlive a scene reload
 	for b: Array in [[&"ENGINE", _engine, &"Master"], [&"EFFECTS", _effects, &"Master"], [&"WORLD", 1.0, &"EFFECTS"]]: # WORLD: those effects that a closed car keeps out, see sound.gd
