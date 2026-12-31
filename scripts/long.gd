@@ -1,6 +1,6 @@
 extends "res://scripts/pak.gd"
-# LONG DRIVE: the whole road from Islamabad to Abbottabad as it really is, a kilometre for a kilometre: Srinagar Highway, M-1,
-# Hazara Motorway, Karakoram Highway. tools/make_long.py cuts it into places of 7 to 11 km which regions.gd builds and frees on
+# LONG DRIVE: the whole road from Islamabad to Babusar Top as it really is, a kilometre for a kilometre: Srinagar Highway, M-1,
+# Hazara Motorway, Karakoram Highway, and from Mansehra through Balakot, Kaghan and Naran the N-15. tools/make_long.py cuts it into places of 7 to 11 km which regions.gd builds and frees on
 # the way, like those of pak.gd; but here one goes over into the next without a tunnel. Two of them know the same ground where
 # they meet, and each draws only its own squares of it (OWN).
 # So far from 0 the numbers of the graphics chip are too coarse for a view from inside a car. So each place counts from its own
@@ -9,8 +9,11 @@ extends "res://scripts/pak.gd"
 const Real := preload("res://scripts/long_data.gd")
 const FILE := "user://long.cfg" # how far one has come
 const TOWNS := [["ISLAMABAD", 0.0, true], ["TAXILA", 28400.0, true], ["HASAN ABDAL", 44500.0, true], ["BURHAN", 58600.0, false], ["HARIPUR", 87900.0, true],
-	["SHAH MAQSOOD", 119500.0, false], ["ABBOTTABAD", 130000.0, true]] # name, m from Islamabad, a city one can drive into and not a junction
-const ROADS := [["KARAKORAM HIGHWAY  N-35", 119500.0], ["HAZARA MOTORWAY  M-15", 58600.0], ["MOTORWAY  M-1", 20900.0], ["SRINAGAR HIGHWAY", -1e9]] # from where on
+	["SHAH MAQSOOD", 119500.0, false], ["ABBOTTABAD", 130000.0, true], ["QALANDARABAD", 142000.0, false], ["MANSEHRA", 154800.0, true], ["ATTAR SHISHA", 170600.0, false],
+	["BALAKOT", 190800.0, true], ["KAWAI", 210500.0, false], ["PARAS", 216500.0, false], ["MAHANDRI", 231500.0, false], ["KAGHAN", 246800.0, true], ["NARAN", 269400.0, true],
+	["BATTAKUNDI", 283400.0, false], ["BURAWAI", 298300.0, false], ["BESAL", 311700.0, false], ["LULUSAR LAKE", 317400.0, false], ["BABUSAR TOP", 331900.0, true]] # name, m from Islamabad, a place to drive to and not only one on the way
+const STARTS := ["ISLAMABAD", "ABBOTTABAD", "NARAN"] # where a drive can begin
+const ROADS := [["BABUSAR ROAD  N-15", 155700.0], ["KARAKORAM HIGHWAY  N-35", 119500.0], ["HAZARA MOTORWAY  M-15", 58600.0], ["MOTORWAY  M-1", 20900.0], ["SRINAGAR HIGHWAY", -1e9]] # from where on
 
 static var goal := "ABBOTTABAD" # where to
 static var from := -1.0         # m from Islamabad where the drive begins; below 0: in the city itself
@@ -44,7 +47,7 @@ static func kept() -> Dictionary: # what keep() wrote: {m, way, goal} or nothing
 		return {}
 	var m: Variant = cfg.get_value("long", "m", -1.0)
 	var to: Variant = cfg.get_value("long", "goal", "")
-	if not m is float or m < 0.0 or m > town("ABBOTTABAD") + 6000.0 or not TOWNS.any(func(t: Array) -> bool: return t[0] == to):
+	if not m is float or m < 0.0 or m > TOWNS[-1][1] + 6000.0 or not TOWNS.any(func(t: Array) -> bool: return t[0] == to):
 		return {}
 	return {m = m, way = -1.0 if cfg.get_value("long", "way", 1.0) == -1.0 else 1.0, goal = to}
 
@@ -163,7 +166,7 @@ func road_name() -> String:
 	return ROADS.filter(func(r: Array) -> bool: return _shift + 900.0 >= r[1])[0][0]
 
 func toward(way: int) -> String:
-	return "ABBOTTABAD" if way > 0 else "ISLAMABAD"
+	return "ISLAMABAD" if way < 0 else "ABBOTTABAD" if _shift < town("ABBOTTABAD") - 5000.0 else "BABUSAR TOP"
 
 func loading(p: Vector3) -> String:
 	var bar := super(p)
@@ -193,7 +196,7 @@ func _boards() -> void:
 			else:
 				board(i, way, ahead(i, way), GREEN, 1)
 				if (b - i) * way > 250:
-					board(i + 120 * way, way, [["SPEED LIMIT", "80"], ["KEEP RIGHT", ""]], BLUE)
+					board(i + 120 * way, way, [["SPEED LIMIT", "80" if half[i] > 5.0 else "50"], ["KEEP RIGHT", ""]], BLUE)
 			i += (390 if motor else 230) * way
 		for t: Array in TOWNS:
 			var k := roundi((t[1] - _shift) / STEP)
@@ -203,7 +206,7 @@ func _boards() -> void:
 			board(b - 105 * way, way, [["TUNNEL", "300 m"], ["TO ISLAMABAD", ""]], YELLOW, 1, Color(0.03, 0.03, 0.03))
 			board(b - 48 * way, way, [["HEADLIGHTS ON", ""]], BLUE)
 		elif way > 0 and _closed:
-			board(b - 100 * way, way, [["MANSEHRA", ""], ["ROAD CLOSED", "300 m"]], Color(0.55, 0.03, 0.02))
+			board(b - 100 * way, way, [["CHILAS", ""], ["ROAD CLOSED", "300 m"]], Color(0.55, 0.03, 0.02))
 	if not motor:
 		_bends()
 		for t in _side._places(_open[0] + 60, _open[1] - 60, 9.5, 16.0, 3.5, 3):

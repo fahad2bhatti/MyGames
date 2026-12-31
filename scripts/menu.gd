@@ -76,6 +76,9 @@ var _long_btn: Button
 var _go_on: Button # CONTINUE...
 var _go_on_sub: Label
 var _goal_btns := {} # city -> its button
+var _goal_text := {} # ...and its two labels
+var _begin := 0      # which of Long.STARTS a LONG DRIVE begins in
+var _begin_btn: Button
 var _pak_btns := {} # map -> its button
 var _garage: Control
 var _start_btn: Button
@@ -636,29 +639,38 @@ func _build_long() -> Control: # LONG DRIVE: which city to drive to, or on from 
 	s[1].add_child(col)
 	col.add_child(_label("LONG DRIVE", 34))
 	col.add_child(_label("Every kilometre is a real one. Stop anywhere and go on from there next time.", 14, SUB))
-	col.add_child(_gap())
 	var on := _card("CONTINUE", "", true)
 	_go_on = on[0]
 	_go_on_sub = on[2]
-	_go_on.custom_minimum_size = Vector2(_px(344), _px(54))
+	_go_on.custom_minimum_size = Vector2(_px(256), _px(50))
 	_go_on.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_go_on.pressed.connect(func() -> void:
 		var was := Long.kept()
 		_far_drive(was.goal, was.m, was.way))
-	col.add_child(_go_on)
-	col.add_child(_label("FROM ISLAMABAD TO", 14, AMBER))
+	var first := _stack(false, 8)
+	col.add_child(first)
+	first.add_child(_go_on)
+	_begin_btn = _button("", 16)
+	_begin_btn.custom_minimum_size = Vector2(_px(256), _px(50))
+	_begin_btn.pressed.connect(func() -> void: _begin_in((_begin + 1) % Long.STARTS.size()))
+	first.add_child(_begin_btn)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	for side in ["h_separation", "v_separation"]:
 		grid.add_theme_constant_override(side, _px(8))
 	col.add_child(grid)
 	for t: Array in Long.TOWNS:
 		if t[1] > 0.0 and t[2]:
-			var c := _card(t[0], Long.far(t[1]))
-			c[0].custom_minimum_size = Vector2(_px(168), _px(50))
-			c[0].pressed.connect(_far_drive.bind(t[0], -1.0, 1.0))
+			var c := _card(t[0], "")
+			c[0].custom_minimum_size = Vector2(_px(168), _px(45))
+			c[0].pressed.connect(func() -> void:
+				var a := Long.town(Long.STARTS[_begin])
+				var b := Long.town(_goal_text[t[0]][0].text)
+				_far_drive(_goal_text[t[0]][0].text, a if a > 0.0 else -1.0, signf(b - a)))
 			grid.add_child(c[0])
 			_goal_btns[t[0]] = c[0]
+			_goal_text[t[0]] = [c[1], c[2]]
+	_begin_in(0)
 	col.add_child(_gap())
 	var back := _button("BACK", 17)
 	back.custom_minimum_size = Vector2(_px(120), _px(44))
@@ -666,6 +678,15 @@ func _build_long() -> Control: # LONG DRIVE: which city to drive to, or on from 
 	back.pressed.connect(_back)
 	col.add_child(back)
 	return s[0]
+
+func _begin_in(k: int) -> void:
+	_begin = k
+	var here: String = Long.STARTS[k]
+	_begin_btn.text = "START IN: %s  >" % here
+	for nm: String in _goal_text: # who starts there can go back to Islamabad instead
+		var to := "ISLAMABAD" if nm == here else nm
+		_goal_text[nm][0].text = to
+		_goal_text[nm][1].text = Long.far(absf(Long.town(to) - Long.town(here)))
 
 func _far_drive(to: String, m: float, way: float) -> void: # m from Islamabad, below 0: from the city itself
 	Long.goal = to

@@ -207,6 +207,9 @@ func _run() -> void:
 	menu._long_btn.pressed.emit()
 	await _frames(3)
 	_check(menu.page == "long" and root.gui_get_focus_owner() == menu._goal_btns[menu.Long.goal] and not menu._go_on.visible, "LONG DRIVE asks how far; there is nothing to go on with yet")
+	menu._begin_btn.pressed.emit()
+	_check(menu._begin_btn.text.contains("ABBOTTABAD") and menu._goal_text.ABBOTTABAD[0].text == "ISLAMABAD" and menu._goal_text.NARAN[1].text == "139 km", "from Abbottabad it is %s to Naran, and one can go back to Islamabad" % menu._goal_text.NARAN[1].text)
+	menu._begin_in(0)
 	menu._back()
 	_check(menu.page == "menu", "back on LONG DRIVE returns to the menu")
 	main = await _settings(menu)
@@ -369,6 +372,13 @@ func _run() -> void:
 	main = current_scene
 	menu = main.menu
 	_check(main.map_name == "islamabad" and main.roam and main.lap_label.visible and main.lap_label.text.begins_with("HARIPUR  8") and main.car.spec.calm > 1.0, "LONG DRIVE to HARIPUR begins in Islamabad: %s" % main.lap_label.text)
+	menu.open("long")
+	menu._begin_in(2)
+	menu._goal_btns.BALAKOT.pressed.emit()
+	await _frames(8)
+	main = current_scene
+	menu = main.menu
+	_check(main.map_name == menu.Long.place_at(269400.0) and main.own.loading(main.car.global_position).begins_with("BALAKOT  7") and main.own.facing < 0.0, "from Naran down to Balakot: %s, %s" % [main.map_name, main.own.loading(main.car.global_position)])
 	var cfg := ConfigFile.new()
 	for k: Array in [["m", 63400.0], ["way", -1], ["goal", "HARIPUR"]]:
 		cfg.set_value("long", k[0], k[1])

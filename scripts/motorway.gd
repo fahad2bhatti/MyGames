@@ -71,10 +71,6 @@ func plan() -> void:
 		land.board(r[0] - way * 122, way, [[name_, ""], ["KEEP RIGHT", ""]], BLUE, 3)
 
 func build(of: Node3D) -> void:
-	set_physics_process(land._d.toll > 0)
-	var concrete: ShaderMaterial = Gfx._surface_mat(PALE, 0.4, 0.15, 0.10, 0.0, 0.8, 1.0, 0.1, true)
-	for d: Array in land._d.decks:
-		_bridge(of.line_of(), land._rail, d[0], d[1], 10)
 	for s: Dictionary in land._spurs:
 		var a := 0
 		while a < s.bits.size():
@@ -84,7 +80,7 @@ func build(of: Node3D) -> void:
 			if b > a:
 				_bridge(s.line, s.rail, a, b, 0)
 			a = b + 1
-	land._commit("Deck", concrete, 1800.0, null, true)
+	bridges(of)
 	_noses()
 	for i in _cross:
 		_overpass(i)
@@ -96,6 +92,12 @@ func build(of: Node3D) -> void:
 		_rest(land._d.rests[k], land._spurs[5 * land._d.exits.size() + k])
 
 # ---------------- Bridges ----------------
+func bridges(of: Node3D) -> void: # of the road itself, and whatever has been built before
+	set_physics_process(land._d.get("toll", -1) > 0)
+	for d: Array in land._d.decks:
+		_bridge(of.line_of(), land._rail, d[0], d[1], 10)
+	land._commit("Deck", Gfx._surface_mat(PALE, 0.4, 0.15, 0.10, 0.0, 0.8, 1.0, 0.1, true), 1800.0, null, true)
+
 func _bridge(line: PackedVector3Array, off: PackedFloat32Array, a: int, b: int, step: int) -> void: # off: m to its rails; piers every `step` points, 0: one in the middle
 	var g: Object = land._piece("Deck", line[(a + b) / 2].x, line[(a + b) / 2].z)
 	for s: float in [1.0, -1.0]: # a low wall under the rail, its outside, the underside

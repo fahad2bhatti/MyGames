@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-# LONG DRIVE: the real road from Islamabad to Abbottabad, every kilometre of it, north up and in one piece: Srinagar Highway, M-1, Hazara
-# Motorway (M-15), Karakoram Highway (N-35). It is cut into the places of scripts/long.gd, which lie on one map and need no tunnel
+# LONG DRIVE: the real road from Islamabad to Babusar Top, every kilometre of it, north up and in one piece: Srinagar Highway, M-1, Hazara
+# Motorway (M-15), Karakoram Highway (N-35), and the N-15 through Balakot and Naran. It is cut into the places of scripts/long.gd, which lie on one map and need no tunnel
 # between them. make_pak.py does the land, houses and woods of each, so what is new there comes to these places as well.
-# Source: tools/pak/long.npz, from the same maps as there ((c) OpenStreetMap contributors, ODbL 1.0; heights: NASA SRTM).
+# Source: tools/pak/long.npz and long_north.npz, from the same maps as there ((c) OpenStreetMap contributors, ODbL 1.0; heights: NASA SRTM).
 #   python3 tools/make_long.py          (all)
 #   python3 tools/make_long.py line     (only how the road runs and where it is cut)
-#   python3 tools/make_long.py fetch    (gets the source from the net again)
+#   python3 tools/make_long.py fetch [long_north]    (gets the source from the net again)
 import gzip, heapq, json, math, multiprocessing, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -15,9 +15,10 @@ import make_pak as mp
 from make_pak import CELL, HOME, SRC, STEP, TUBE, outlines, steer, straight, unit
 from make_islamabad import no_steeper, open_bends, radius, resample, smooth, tunnel_line
 
-FROM, TO = (33.6917, 73.0609), (34.1879, 73.2330) # Zero Point, and the north end of Abbottabad
-BOX = "(33.55,72.52,34.24,73.32)"
-COST = {"motorway": 1.0, "motorway_link": 1.2, "trunk": 2.0, "trunk_link": 2.4}
+LEGS = { # file: from, to, the box they lie in, the kinds of road
+    "long": ((33.6917, 73.0609), (34.1879, 73.2330), "(33.55,72.52,34.24,73.32)", "motorway|trunk"), # Zero Point, and the north end of Abbottabad
+    "long_north": ((34.1500, 73.2175), (35.1475, 74.0465), "(34.13,73.10,35.20,74.12)", "trunk|primary")} # Abbottabad, Babusar Top
+COST = {"motorway": 1.0, "motorway_link": 1.2, "trunk": 2.0, "trunk_link": 2.4, "primary": 2.6, "primary_link": 3.1}
 
 def metres(a, b):
     return math.hypot((a[0] - b[0]) * 110950, (a[1] - b[1]) * 92300)
@@ -38,8 +39,9 @@ def ask(q): # patiently: the server is shared, and says in a remark when it gave
         time.sleep(wait)
     raise SystemExit("the map server does not answer: try again later")
 
-def fetch():
-    ways = [e for e in ask('way[highway~"^(motorway|trunk)(_link)?$"]' + BOX) if len(e["nodes"]) > 1]
+def fetch(leg):
+    FROM, TO, BOX, kinds = LEGS[leg]
+    ways = [e for e in ask('way[highway~"^(%s)(_link)?$"]' % kinds + BOX) if len(e["nodes"]) > 1]
     at, on = {}, defaultdict(list)
     for e in ways:
         t = e["tags"]
@@ -111,14 +113,14 @@ def fetch():
         keep[max(a - 16, 0):a + 17, max(b - 18, 0):b + 19] = True
     big = np.repeat(np.repeat(keep, 4, 0), 4, 1)
     fine = np.where(big, fine, 0).astype(np.int16)
-    np.savez_compressed(SRC + "long.npz", road=road, tags=tags, dem=fine, far=far, at=np.array((35 - r0 / 3600, 72 + c0 / 3600)), house=flat(of("building", ("*",))),
+    np.savez_compressed(SRC + leg + ".npz", road=road, tags=tags, dem=fine, far=far, at=np.array((35 - r0 / 3600, 72 + c0 / 3600)), house=flat(of("building", ("*",))),
         water=flat(of("natural", ("water",))), river=flat(of("waterway", ("river", "canal"))), wood=flat(of("natural", ("wood",)) + of("landuse", ("forest",))))
-    print("%.1f MB, heights %s %d..%d" % (os.path.getsize(SRC + "long.npz") / 1e6, fine.shape, far.min(), far.max()))
+    print("%.1f MB, heights %s %d..%d" % (os.path.getsize(SRC + leg + ".npz") / 1e6, fine.shape, far.min(), far.max()))
 
 # ---------------- The road ----------------
 LAT0, LON0 = 33.95, 72.85
 KX, KY = 111320.0 * math.cos(math.radians(LAT0)), 110950.0
-WIDE, NARROW = 14.5, 6.0 # half the road: three lanes a side with a barrier, one a side
+WIDE, NARROW, SMALL = 14.5, 6.0, 4.8 # half the road: three lanes a side with a barrier, one a side, the same without a shoulder
 IN = np.array((-1.0, 0.0)) # out of the tunnel from Islamabad one drives west
 
 def flat(lat, lon): # m east and south of LAT0, LON0
@@ -136,11 +138,21 @@ def widen(p, r): # the ramps between two motorways are far tighter than the road
         p = resample(p * (1 - w) + smooth(p, 40) * w, STEP)
     return p
 
+def join(a, b): # the end of one line and the beginning of the next, without a kink where they meet
+    mid = unit(unit(a[-1] - a[-8]) + unit(b[7] - b[0]))
+    t = np.linspace(0, 1, 60)[:, None] ** 2
+    a[-60:] += t * (a[-1] - 3 * np.arange(59, -1, -1)[:, None] * mid - a[-60:])
+    b[:60] += t[::-1] * (b[0] + 3 * np.arange(60)[:, None] * mid - b[:60])
+    return np.r_[a, b[1:]]
+
 EXIT = (34.0929, 73.1601) # Shah Maqsood: here the motorway is left
+MANDIAN = (34.1720, 73.2265) # in the north of Abbottabad: from here on the second source is used, for the land as well
+N15 = (34.34196, 73.21324) # behind Mansehra: here the Karakoram Highway is left for the narrow road to Babusar Top
+TUNNEL = (34.84460, 73.55570) # south of Naran the real road goes 490 m through a spur: here it goes round it, where the river has left room
 class Run:
     def __init__(self):
-        self.src = np.load(SRC + "long.npz")
-        ll, tags = self.src["road"], self.src["tags"]
+        self.src = [np.load(SRC + leg + ".npz") for leg in LEGS]
+        ll, tags = self.src[0]["road"], self.src[0]["tags"]
         p = flat(*ll.T)
         first = np.flatnonzero(np.hypot(*(p - p[0]).T) < 450)[-1] # it turns round once before it sets off
         p, tags = p[first:], tags[first:]
@@ -150,24 +162,35 @@ class Run:
         back = [i for i in range(max(len(b) - 200, 0), len(b) - 25) if np.hypot(*(b[i + 25:] - b[i]).T).min() < 30]
         if back: # the route turns round at its end and comes back beside itself
             b = b[:back[0]]
-        mid = unit(unit(a[-1] - a[-8]) + unit(b[7] - b[0])) # no kink where the two meet
-        t = np.linspace(0, 1, 60)[:, None] ** 2
-        a[-60:] += t * (a[-1] - 3 * np.arange(59, -1, -1)[:, None] * mid - a[-60:])
-        b[:60] += t[::-1] * (b[0] + 3 * np.arange(60)[:, None] * mid - b[:60])
-        line = np.r_[a, b[1:]]
+        line = join(a, b)
         head = steer(line[0], unit(line[0] - line[3]), -IN, 300.0)
         head += straight(head[-1], -IN, 40)
         road = resample(np.r_[np.array(head[::-1]), line], STEP)
+        self.corner = road.min(0) - 600 # of the picture of the water in heights()
+        # on to Babusar Top: the same road in the other source, so all but the same line where one takes over from the other
+        q, more = flat(*self.src[1]["road"].T), self.src[1]["tags"]
+        turn = int(np.argmin(np.hypot(*(q - flat(*N15)).T)))
+        a, b = (open_bends(resample(smooth(resample(v, 1.0), sigma), STEP), r) for v, sigma, r in ((q[:turn + 1], 9, 34), (q[turn:], 5, 16)))
+        north = join(a, b)
+        t = np.gradient(north, axis=0)
+        by = np.abs(np.arange(len(north)) - np.argmin(np.hypot(*(north - flat(*TUNNEL)).T))) / 80.0
+        north = resample(north + np.c_[t[:, 1], -t[:, 0]] / np.hypot(*t.T)[:, None] * (28 * mp.ease(1 - by))[:, None], STEP)
+        i, j = (int(np.argmin(np.hypot(*(v - flat(*MANDIAN)).T))) for v in (road, north))
+        j += int(np.argmin(np.hypot(*(north[j - 5:j + 6] - road[i]).T))) - 5
+        north = north[j:]
+        north[:100] += (road[i] - north[0]) * (1 - mp.ease(np.arange(100) / 99.0))[:, None]
+        road = np.r_[road[:i], north] # what lies before it stays as it was, to the last point
         tube = tunnel_line(road[0], -IN, math.radians(-55))[::-1] # from where Islamabad's half of it ends
         self.m0, self.mouth = len(tube), road[0]
         self.road = np.r_[tube, road]
         self.n = len(self.road)
-        self.change = self.near(p[end]) # the last point of the motorway
-        self.deck = np.zeros(self.n, bool)
-        for k in np.flatnonzero(tags & 2):
-            if k + 1 < len(p):
-                self.deck[self.near(p[k]):self.near(p[k + 1]) + 1] = True
-        self.tunnels = [(self.near(p[k]), self.near(p[k + 1])) for k in np.flatnonzero(tags & 4) if k + 1 < len(p)]
+        self.change, self.narrow = self.near(p[end]), self.near(q[turn]) # the last point of the motorway, and of the Karakoram Highway
+        self.deck, self.tunnels = np.zeros(self.n, bool), []
+        for p, tags in ((p, tags), (q, more)):
+            for k in np.flatnonzero(tags & 2):
+                if k + 1 < len(p):
+                    self.deck[self.near(p[k]):self.near(p[k + 1]) + 1] = True
+            self.tunnels += [(self.near(p[k]), self.near(p[k + 1])) for k in np.flatnonzero(tags & 4) if k + 1 < len(p)]
 
     def near(self, q): # the point of the road nearest to q
         return int(np.argmin(np.hypot(*(self.road - q).T)))
@@ -177,11 +200,16 @@ class Run:
 
 # ---------------- The places it is cut into ----------------
 # km where each begins (it is cut at the straightest spot near by), its name on boards and in the menu. What stands there, in km of the whole road:
-# toll, exits [city of make_pak.py's TOWNS, km, side: 1 left], rests [km, side], towns [km, m round it, houses for every 100 m of road].
+# toll, exits [city of make_pak.py's TOWNS, km, side: 1 left], rests [km, side], towns [km, m round it, houses for every 100 m of road, kind].
 FIELDS = dict(half=WIDE, steep=0.04, side=560, snow=9000, wood=0.06, far=0.25, field=1.0, noise=0, steppe=0.35, rocky=0.0, wet=True, marks=[])
 CITY = dict(FIELDS, wood=0.10, field=0.5)
 HILLS = dict(FIELDS, wood=0.16, far=0.45, steppe=0.25)
 ABBOTT = dict(mp.PLACES["abbott"], like="abbott", side=560)
+KKH = dict(ABBOTT, marks=[], wood=0.30)
+PINES = dict(mp.PLACES["nathia"], like="nathia", side=560, marks=[], wood=0.55, far=0.6, field=0.25, steppe=0.2, wet=False) # the ridge between Mansehra and Balakot
+NARAN = dict(mp.PLACES["naran"], like="naran", side=600, marks=[])
+KUNHAR = dict(NARAN, wood=0.62, far=0.62, steppe=0.18, rocky=0.22, noise=2.5) # deep and green, the river below
+HIGH = dict(mp.PLACES["babusar"], like="babusar", side=600, marks=[]) # above the last tree
 CUTS = [
     (0.0, "SRINAGAR HIGHWAY", dict(CITY, towns=[(2, 2600, 9), (6.5, 2200, 7)])),
     (8.6, "GOLRA", dict(CITY, towns=[(10, 1800, 7), (14.5, 1600, 5)])),
@@ -199,6 +227,29 @@ CUTS = [
     (109.0, "HAVELIAN", dict(HILLS, towns=[(112.5, 800, 5), (116.2, 1300, 8), (118.5, 700, 6)])),
     (None, "KARAKORAM HIGHWAY", dict(ABBOTT, marks=[], towns=[(120.6, 900, 12), (124.0, 700, 9)])), # from where the motorway ends
     (126.9, "ABBOTTABAD", ABBOTT),
+    (135.2, "QALANDARABAD", dict(KKH, towns=[(142.0, 900, 9)])),
+    (144.0, "MANSEHRA ROAD", dict(KKH, towns=[(147.5, 600, 6)])),
+    (151.0, "MANSEHRA", dict(KKH, towns=[(154.6, 1700, 15)])),
+    (159.8, "MANSEHRA HILLS", dict(PINES, towns=[(162.5, 500, 5, 1)])),
+    (167.8, "ATTAR SHISHA", dict(PINES, towns=[(170.6, 600, 9, 1)])),
+    (176.2, "BALAKOT ROAD", dict(PINES, towns=[(180.0, 350, 5, 1)])),
+    (185.0, "BALAKOT", dict(KUNHAR, towns=[(190.8, 1100, 17, 1)])),
+    (195.0, "KUNHAR VALLEY", dict(KUNHAR, towns=[(199.5, 350, 5, 1)])),
+    (204.5, "KAWAI", dict(KUNHAR, towns=[(210.5, 450, 10, 1)])),
+    (213.6, "PARAS", dict(KUNHAR, towns=[(216.5, 450, 9, 1)])),
+    (222.0, "JARED", dict(KUNHAR, towns=[(224.5, 350, 7, 1)])),
+    (230.0, "MAHANDRI", dict(KUNHAR, towns=[(231.5, 450, 10, 1)])),
+    (240.0, "KAGHAN", dict(KUNHAR, towns=[(246.8, 550, 12, 1)])),
+    (250.0, "KAGHAN VALLEY", dict(NARAN, towns=[(255.0, 300, 4, 1)])),
+    (258.0, "NARAN ROAD", dict(NARAN, towns=[(261.5, 250, 4, 1)])),
+    (265.5, "NARAN", dict(NARAN, towns=[(269.4, 900, 20, 1), (272.5, 300, 6, 1)])),
+    (275.0, "UPPER KUNHAR", dict(NARAN, wood=0.30, towns=[(278.5, 250, 4, 1)])),
+    (283.0, "BATTAKUNDI", dict(NARAN, wood=0.22, towns=[(283.8, 400, 9, 1)])),
+    (292.0, "BURAWAI", dict(NARAN, wood=0.08, far=0.0, steppe=0.4, towns=[(298.3, 350, 7, 2)])),
+    (301.0, "JALKHAD", dict(HIGH, towns=[(303.5, 250, 5, 2)])),
+    (309.5, "BESAL", dict(HIGH, towns=[(311.7, 300, 7, 2)])),
+    (316.0, "LULUSAR", dict(HIGH, towns=[(322.5, 200, 3, 2)])),
+    (325.0, "BABUSAR TOP", dict(HIGH, towns=[(331.9, 320, 10, 2)])),
 ]
 BLOCK = 10000.0 # m: each place counts its metres from the nearest corner of such squares, see scripts/long.gd
 MARGIN = 500    # points of the road beyond a place's ends that its land knows of
@@ -211,29 +262,36 @@ def bilinear(g, r, c):
 
 class Land: # what the map knows of the ground
     def __init__(self, run):
-        src = run.src
-        self.top, self.left = src["at"]
-        far = src["far"].astype(np.float32)
-        dem = src["dem"].astype(np.float32)
-        self.dem = np.where(dem == 0, np.repeat(np.repeat(far, 4, 0), 4, 1)[:dem.shape[0], :dem.shape[1]], dem)
-        low = self.dem.copy() # the lowest within 90 m
-        for ax in (0, 1):
-            low = np.minimum.reduce([np.roll(low, k, ax) for k in range(-3, 4)])
-        self.low = low
-        self.lines = {}
-        for key in ("water", "river", "wood", "house"):
-            d = src[key]
-            cut = np.flatnonzero(np.isnan(d[:, 0]))
-            self.lines[key] = [flat(*d[a:b].T) for a, b in zip(np.r_[0, cut + 1].astype(int), cut)]
+        self.dem, self.low, self.corner = [], [], [src["at"] for src in run.src] # one of each source
+        self.lines = defaultdict(list)
+        for src in run.src:
+            far = src["far"].astype(np.float32)
+            dem = src["dem"].astype(np.float32)
+            self.dem.append(np.where(dem == 0, np.repeat(np.repeat(far, 4, 0), 4, 1)[:dem.shape[0], :dem.shape[1]], dem))
+            low = self.dem[-1].copy() # the lowest within 90 m
+            for ax in (0, 1):
+                all_ = low
+                for k in (-3, -2, -1, 1, 2, 3):
+                    low = np.minimum(low, np.roll(all_, k, ax))
+            self.low.append(low)
+            for key in ("water", "river", "wood", "house"):
+                d = src[key]
+                cut = np.flatnonzero(np.isnan(d[:, 0]))
+                some = [flat(*d[a:b].T) for a, b in zip(np.r_[0, cut + 1].astype(int), cut)]
+                self.lines[key] += [p for p in some if (p[:, 1].mean() < self.SPLIT) == (src is run.src[1])] # both know Abbottabad
+
+    SPLIT = float(flat(*MANDIAN)[1]) # south of it the first source, north of it the second
 
     def at(self, g, x, z):
-        return bilinear(g, (self.top - LAT0 + np.asarray(z) / KY) * 3600, (LON0 + np.asarray(x) / KX - self.left) * 3600)
+        x, z = np.asarray(x), np.asarray(z)
+        a, b = (bilinear(v, (top - LAT0 + z / KY) * 3600, (LON0 + x / KX - left) * 3600) for v, (top, left) in zip(g, self.corner))
+        return np.where(z < self.SPLIT, b, a)
 
 def heights(run, land): # of the road, and where it is on a bridge
     road, n, c = run.road, run.n, run.change
     t = np.gradient(road, axis=0)
     l = np.c_[t[:, 1], -t[:, 0]] / np.hypot(*t.T)[:, None]
-    lo = road.min(0) - 600
+    lo = run.corner + np.floor((road.min(0) - 600 - run.corner) / 10) * 10
     size = ((road.max(0) - lo + 600) / 10).astype(int)
     im = mp.Image.new("L", tuple(int(v) for v in size))
     g = mp.ImageDraw.Draw(im)
@@ -262,18 +320,25 @@ def heights(run, land): # of the road, and where it is on a bridge
         w = slice(max(a - 12, 0), b + 12)
         y[w] = np.maximum(y[w], np.percentile(side[:, w], 30) + 7.0)
     y = np.where(near & (np.arange(n) < c), np.maximum(y, side.min(0) + 5.0), y)
-    for a, b, most, wide in ((0, c + 1, 0.035, 141), (c, n, 0.09, 43)):
-        kern = np.hanning(wide) / np.hanning(wide).sum()
+    # the bridges of the smaller road: from bank to bank, and nowhere in the flood of a river beside it
+    y = np.where(hit(30) & (np.arange(n) >= run.narrow), np.maximum(y, side.min(0) + 4.0), y)
+    for a, b in runs(run.deck & (np.arange(n) >= run.narrow)):
+        if b - a >= 8:
+            over[a:b] = True
+            a, b = max(a - 4, 0), min(b + 4, n - 1)
+            y[a:b] = np.maximum(y[a:b], np.linspace(y[a], y[b], b - a))
+    for a, b, most, wide in ((0, c + 1, 0.035, 141), (c, run.narrow + 1, 0.09, 43), (run.narrow, n, 0.09, 121)):
+        kern, soft = np.hanning(wide) / np.hanning(wide).sum(), 14 if a == c else 60
         h = y[a:b].copy()
         for _ in range(3):
             if a:
-                h[:14] = y[a]
+                h[:soft] = y[a]
             else:
                 h[:run.m0 + 30] = h[run.m0 + 30]
             h = no_steeper(h, STEP, most)
             h = np.convolve(np.pad(h, wide // 2, mode="edge"), kern, "valid")
         if a:
-            h[:14] = y[a] + (h[14] - y[a]) * mp.ease(np.arange(14) / 14.0)
+            h[:soft] = y[a] + (h[soft] - y[a]) * mp.ease(np.arange(soft) / soft)
         else:
             h[:run.m0 + 1] = h[run.m0]
         y[a:b] = h
@@ -281,7 +346,8 @@ def heights(run, land): # of the road, and where it is on a bridge
 
 def widths(run):
     i, c = np.arange(run.n), run.change
-    half = np.where(i < c, WIDE, NARROW)
+    t = np.clip((i - run.narrow) * STEP / 100, 0, 1)
+    half = np.where(i < c, WIDE, NARROW + (SMALL - NARROW) * mp.ease(t))
     for m, way, far in ((run.m0, 1, 260), (c, -1, 260), (c, 1, 100)): # as wide as a tunnel where another kind of road begins
         t = mp.ease(((i - m) * way * STEP - 15) / far)
         half = np.where((i - m) * way >= 0, half * t + TUBE * (1 - t), half) if way > 0 or m == c else half
@@ -298,7 +364,7 @@ class Piece: # as make_pak.py's Place
             c["toll"] = m(c["toll"])
         c["exits"] = [(nm, m(km), side) for nm, km, side in c.get("exits", [])]
         c["rests"] = [(m(km), side) for km, side in c.get("rests", [])]
-        c["towns"] = [(*self.back(run.road[run.m0 + int(t[0] * 1e3 / STEP)]), t[1], t[2], 0) if len(t) == 3 else t for t in c["towns"]]
+        c["towns"] = [(*self.back(run.road[run.m0 + int(t[0] * 1e3 / STEP)]), t[1], t[2], t[3] if len(t) > 3 else 0) if len(t) < 5 else t for t in c["towns"]]
         self.road, self.half, self.hy, self.over = (v[a:b + 1] for v in (run.road, half, hy, over))
         self.mouths, self.last = (run.m0 if no == 0 else 0, b - a), b == run.n - 1
         self.inn = IN
@@ -386,6 +452,8 @@ def make(no):
     d["go"], d["world"] = pl.shift - pl.origin, pl.shift
     d["up"] = pl.up
     d["more"] = "\t\torigin = Vector2(%.0f, %.0f), along = %.1f, motor = %s,\n" % (*pl.origin, run.km(pl.a) * 1e3, str("like" not in pl.c).lower())
+    if "like" in pl.c:
+        d["more"] += '\t\tlike = "%s",%s\n' % (pl.c["like"], " decks = [%s]," % ", ".join("[%d, %d]" % tuple(t) for t in d["decks"]) if len(d["decks"]) else "")
     pl.run = pl.land = pl.beyond = pl.allhy = None # it goes back through a pipe
     return d
 
@@ -403,7 +471,7 @@ def meet(a, b): # two neighbours know the same 120 m of ground where they meet: 
 
 def show(run):
     r = radius(run.road, 5)
-    print("%.1f km, motorway until km %.1f, tightest there %.0f m, behind it %.0f m" % (run.km(run.n), run.km(run.change), r[:run.change - 20].min(), r[run.change + 20:].min()))
+    print("%.1f km, motorway until km %.1f, tightest there %.0f m, behind it %.0f m, from km %.1f on %.0f m" % (run.km(run.n), run.km(run.change), r[:run.change - 20].min(), r[run.change + 20:run.narrow - 20].min(), run.km(run.narrow), r[run.narrow + 20:].min()))
     print("reach: x %.0f..%.0f, z %.0f..%.0f" % (*np.sort(run.road[:, 0])[[0, -1]], *np.sort(run.road[:, 1])[[0, -1]]))
     print("tunnels at km", [round(run.km(a), 1) for a, b in run.tunnels])
     gaps = np.flatnonzero(np.diff(np.r_[False, run.deck, False].astype(int))).reshape(-1, 2)
@@ -418,8 +486,9 @@ def show(run):
         print("  km %5.1f  x %7.0f z %7.0f  heading %4.0f" % (run.km(k), *run.road[k], math.degrees(t[k]) % 360), end="\n" if k // 1000 % 3 == 2 else "  |")
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["fetch"]:
-        fetch()
+    if sys.argv[1:2] == ["fetch"]:
+        for leg in sys.argv[2:] or LEGS:
+            fetch(leg)
         sys.exit()
     run = Run()
     if sys.argv[1:] == ["line"]:

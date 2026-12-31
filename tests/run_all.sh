@@ -62,15 +62,15 @@ for p in land walls lost map up down exit; do run "islamabad $p" --script res://
 for p in motorway hasan attock murree nathia abbott naran babusar hunza passu; do run "northern places: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- road $p; done
 for p in "motorway 1" "hasan -1" "attock 1" "murree -1" "nathia 1" "abbott -1" "naran 1" "babusar -1" "hunza 1" "passu -1"; do run "northern places, end to end: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- drive $p; done
 for p in "motorway -1" "motorway 1" "attock 1" "nathia 1" "babusar 1" "hunza 1"; do run "northern places, through the tunnel: $p" --fixed-fps 60 --script res://tests/pak_test.gd -- cross $p; done
-for p in islamabad motorway hasan attock murree nathia abbott naran babusar hunza passu l04 l06 l11 l15 l16; do run "beside the streets: $p" --script res://tests/town_look_test.gd -- $p; done
+for p in islamabad motorway hasan attock murree nathia abbott naran babusar hunza passu l04 l06 l11 l15 l16 l19 l23 l32 l39; do run "beside the streets: $p" --script res://tests/town_look_test.gd -- $p; done
 run "motorway: the toll plaza" --fixed-fps 60 --script res://tests/pak_test.gd -- toll motorway
 for p in motorway hasan attock; do run "motorway: exit and back, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- exit $p; done
 for p in hasan attock; do run "motorway: service areas, $p" --fixed-fps 60 --script res://tests/pak_test.gd -- rest $p; done
 run "northern places: the one behind is freed" --fixed-fps 60 --script res://tests/pak_test.gd -- free murree 1
 for p in all menu car bend; do run "long drive: $p" --fixed-fps 60 --script res://tests/long_test.gd -- $p; done
-for p in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16; do run "long drive, the road: l$p" --fixed-fps 60 --script res://tests/long_test.gd -- road l$p; done
-for p in "l01 -1" "l03 1" "l06 1" "l11 -1" "l14 1" "l15 1" "l16 -1"; do run "long drive, over the border: $p" --fixed-fps 60 --script res://tests/long_test.gd -- cross $p; done
-for p in "drive l04 1" "drive l15 1" "drive l16 -1" "exit l04" "exit l06" "exit l11" "rest l05" "rest l10" "toll l04"; do run "long drive: $p" --fixed-fps 60 --script res://tests/long_test.gd -- $p; done
+for p in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39; do run "long drive, the road: l$p" --fixed-fps 60 --script res://tests/long_test.gd -- road l$p; done
+for p in "l01 -1" "l03 1" "l06 1" "l11 -1" "l14 1" "l15 1" "l16 -1" "l16 1" "l19 1" "l22 1" "l28 -1" "l32 1" "l38 1" "l39 -1"; do run "long drive, over the border: $p" --fixed-fps 60 --script res://tests/long_test.gd -- cross $p; done
+for p in "drive l04 1" "drive l15 1" "drive l16 -1" "drive l20 1" "drive l23 1" "drive l32 -1" "drive l39 1" "exit l04" "exit l06" "exit l11" "rest l05" "rest l10" "toll l04"; do run "long drive: $p" --fixed-fps 60 --script res://tests/long_test.gd -- $p; done
 printf '[car]\n\ni=0\n' > "$UD/car.cfg"; rm -f "$UD/tuning.cfg" # the highway and northern road tests leave a tuned car behind
 for p in north desert home ahead; do run "from region to region: $p" --fixed-fps 60 --script res://tests/travel_test.gd -- $p; done
 run "inside of the car" --script res://tests/cockpit_test.gd

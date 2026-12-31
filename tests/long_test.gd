@@ -1,5 +1,5 @@
 extends "res://tests/pak_test.gd"
-# LONG DRIVE (scripts/long.gd): the whole real road from Islamabad to Abbottabad. What pak_test.gd asks of its places, and that one goes
+# LONG DRIVE (scripts/long.gd): the whole real road from Islamabad to Babusar Top. What pak_test.gd asks of its places, and that one goes
 # over from one into the next at full speed without a jolt, though the world then counts from somewhere else.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/long_test.gd -- all     (what the tool made fits together)
 #   ... -- road l05      (one place)
@@ -30,7 +30,7 @@ func _all() -> void:
 	_check(bad.is_empty(), "%d places, one after the other %s" % [all.size(), bad])
 	var last: Dictionary = Long.Real.PLACES[all[-1]]
 	var length: float = last.along + (last.points - 1) * 3.0
-	_check(absf(length - 134100.0) < 500.0, "%.1f km from Islamabad to beyond Abbottabad" % (length / 1000.0)) # 134.1 km on the map
+	_check(absf(length - 332200.0) < 500.0, "%.1f km from Islamabad to Babusar Top" % (length / 1000.0)) # 342 km on the map: tight hairpins are drawn wider
 	for t: Array in Long.TOWNS: # where the exits really are
 		for nm: String in all:
 			for e: Dictionary in Long.Real.PLACES[nm].get("exits", []):

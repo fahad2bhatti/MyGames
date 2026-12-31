@@ -55,7 +55,7 @@ func setup(m: Node) -> void:
 	if m.own is ISB:
 		_world = Rect2(ISB.Data.AT, Vector2(ISB.Data.SIZE) * ISB.Data.CELL)
 		_bands = ISB_LAND
-		_places = Long.TOWNS.map(func(t: Array) -> Array: return [t[0], Long.spot(t[1])]) if ISB.long else ISB_PLACES.duplicate()
+		_places = Long.TOWNS.filter(func(t: Array) -> bool: return t[2]).map(func(t: Array) -> Array: return [t[0], Long.spot(t[1])]) if ISB.long else ISB_PLACES.duplicate()
 		var roads: Dictionary = Long.Real.ROADS if ISB.long else Pak.Places.ROADS
 		for nm: String in roads:
 			var r: Array = roads[nm]
@@ -70,8 +70,8 @@ func setup(m: Node) -> void:
 			if not exits.any(func(e: Dictionary) -> bool: return e.name == Pak.Places.PLACES[nm].title): # HASAN ABDAL and ATTOCK are cities
 				_places.append([Pak.Places.PLACES[nm].title, Vector2(r[k], r[k + 1])])
 		_world = _world.grow(600.0)
-		if ISB.long: # Abbottabad below the title
-			_world = _world.grow_side(SIDE_RIGHT, 9000.0)
+		if ISB.long: # Babusar Top below the title
+			_world = _world.grow_side(SIDE_RIGHT, 36000.0)
 	_u = m._ui_size.y / 390.0
 	layer = 9 # under the pause menu
 	visible = false

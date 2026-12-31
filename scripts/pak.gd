@@ -45,6 +45,7 @@ const GROWN := """	col = mix(col, vec3(0.27, 0.235, 0.18) * mix(0.75, 1.2, mid.g
 static var _spots := [] # [name, m along the way from Islamabad for who goes north, the same for who goes south, is it a place and not a part of one]
 
 var place := ""
+var kind := ""     # ...of ORDER whose colours, trees and shops it has: itself, or in LONG DRIVE the one it is most like
 var motor := false # a piece of the motorway
 var half := PackedFloat32Array()  # of the road, per point
 var _rail := PackedFloat32Array() # m from the middle to the face of the rail, or the wall in a tunnel
@@ -61,6 +62,7 @@ func build(main: Node) -> void:
 	place = main.map_name
 	self_mapped = false
 	_d = _data()
+	kind = _d.get("like", place)
 	AIR = {fog_density = 0.0017, fog_sky_affect = 0.3, haze = Color(0.80, 0.77, 0.71)} if motor else {fog_density = 0.00013} # dust over the plains, clear mountains
 	_all = FileAccess.get_file_as_bytes(_file("bin")).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).to_float32_array()
 	var h := _part("HILL")
@@ -82,7 +84,7 @@ func build(main: Node) -> void:
 		for i in gaps.size() / 2:
 			edge[i] = maxf(edge[i], gaps[2 * i + side])
 		_edge.append(edge)
-	_look.hills = ORDER.find(place) > 5 or place in ["murree", "nathia"]
+	_look.hills = ORDER.find(kind) > 5 or kind in ["murree", "nathia"]
 	_ground(_part("LAND"))
 	_road_north(line)
 	_side = Roadside.new()
@@ -101,8 +103,16 @@ func build(main: Node) -> void:
 		_more.build(self)
 		_beside_streets(_streets.size() - _spurs.size(), false)
 	else:
+		for b: Array in _d.get("decks", []):
+			_busy.append([b[0] - 6, b[1] + 6, 0])
 		_boards()
 		_bazaar()
+		if _d.has("decks"):
+			var over := Motorway.new()
+			over.name = "Bridges"
+			add_child(over)
+			over.begin(self, _side)
+			over.bridges(self)
 	_trees()
 	_look.finish()
 	_all.clear()
@@ -447,7 +457,7 @@ func _water() -> void:
 			g.col.append(Color.WHITE)
 		g.idx.append_array([n, n + 1, n + 2, n, n + 2, n + 3])
 	var m: ShaderMaterial = Gfx._water_mat().duplicate()
-	var tint: Array = WATER.get(place, WATER.hasan)
+	var tint: Array = WATER.get(kind, WATER.hasan)
 	m.set_shader_parameter("deep", tint[0])
 	m.set_shader_parameter("shallow", tint[1])
 	_commit("Water", m, 0.0, null)
@@ -491,7 +501,7 @@ func _trees() -> void:
 	add_child(trees)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var broad: bool = motor or place == "abbott" or long
+	var broad: bool = motor or kind == "abbott"
 	if broad:
 		trees.grove(_spread("WOODS", rng, Vector2(1.0, 1.6), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
 		trees.grove(_spread("DEEP", rng, Vector2(1.1, 1.7), Vector2(1.0, 1.35)), WOODS, false, 0.0, 800.0, "Wood")
@@ -537,7 +547,7 @@ func ahead(i: int, way: int) -> Array:
 	all.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1])
 	var out := all.slice(0, 1)
 	for s: Array in all.slice(1):
-		if s[2] and (out.size() < 2 or s[0] in ["HUNZA", "ISLAMABAD"] or long and s[0] == "ABBOTTABAD"):
+		if s[2] and (out.size() < 2 or s[0] in ["HUNZA", "ISLAMABAD"] or long and s[0] == toward(way)):
 			out.append(s)
 	return out.map(func(s: Array) -> Array: return [s[0], far(s[1])])
 
