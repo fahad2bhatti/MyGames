@@ -1,8 +1,10 @@
 extends SceneTree
 # Let go of the steering on full gas and the car drives straight on and stands level: every car, stock and with the last engine,
 # with the ordinary steering and with LONG DRIVE's. Its lean once took the grip off one side, and so it went on turning for ever.
+# And traction control: with it on, MUSCLE GT slides less in a held bend on full gas.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/straight_test.gd [-- numbers]
 const Car := preload("res://scripts/car.gd")
+const Settings := preload("res://scripts/settings.gd")
 const KMH := [60.0, 120.0, 200.0, 260.0]
 
 func _initialize() -> void:
@@ -69,5 +71,29 @@ func _run() -> void:
 				car.free()
 			print("  %s %d cars, engine stage %d, %s%s" % ["ok  " if bad == "" else "FAIL", cars.size(), stage, "LONG DRIVE" if long else "elsewhere", bad])
 			ok = ok and bad == ""
+	var slid := []
+	for on: bool in [false, true]:
+		Settings._traction = on
+		var car: VehicleBody3D = Car.new()
+		car.tune = Car.Tuning.unpack(0)
+		car.spec = Car.spec_of(6)
+		root.add_child(car)
+		car.global_position = Vector3(0, 0.6, 0)
+		for k in 40:
+			await physics_frame
+		car.linear_velocity = Vector3(0, 0, 25)
+		car._prev_h = car.linear_velocity
+		car.throttle_override = 1.0
+		car.steer_override = 1.0
+		var most := 0.0
+		for k in 150:
+			await physics_frame
+			most = maxf(most, rad_to_deg(car.global_basis.z.angle_to(car.linear_velocity)))
+		slid.append(most)
+		slid.append(car.angular_velocity.y * car.linear_velocity.length() / 9.8)
+		car.free()
+	var better: bool = slid[2] < slid[0] * 0.7 and slid[3] >= slid[1] * 0.98
+	print("  %s MUSCLE GT in a bend on full gas slides %.1f deg at %.2f g, with traction control %.1f deg at %.2f g" % (["ok  " if better else "FAIL"] + slid))
+	ok = ok and better
 	print("PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

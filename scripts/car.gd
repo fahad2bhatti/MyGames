@@ -19,6 +19,8 @@ var frozen := false # held still while the free camera inspects it
 const CRUISE_MIN := 30.0 / 3.6 # m/s: slower than this the cruise control does not switch on
 var engine_on := true
 var cruise := 0.0        # m/s held without the pedal, 0 = off
+var _cruised := 0.0      # the most it has done of that
+var _let := 1.0          # share of the gas that the traction control lets through
 var throttle := 0.0      # what the engine gets, from the driver or the cruise control: sound and dials follow it
 var foot := Vector2.ZERO # gas and brake pedal as the driver holds them, 0..1
 var rear_wheels: Array[VehicleWheel3D] = []
@@ -445,13 +447,21 @@ func _physics_process(delta: float) -> void:
 	# REV brakes until the transmission can engage R. Never drive against the brake.
 	var braking := is_braking() or (t < 0.0 and fv >= 0.5)
 	foot = Vector2(0.0 if t < 0.0 and braking else absf(t), float(braking))
+	_cruised = minf(maxf(_cruised, fv), cruise) # set higher on the way, it is not yet there
 	if cruise > 0.0:
-		if braking or t < 0.0 or not engine_on or fv < cruise * 0.6: # the driver ends it, or a crash or a hill that is too steep
+		if braking or t < 0.0 or not engine_on or fv < _cruised * 0.6: # the driver ends it, or a crash or a hill that is too steep
 			cruise = 0.0
 		elif t == 0.0:
 			t = clampf((cruise - fv) * 3.0, 0.0, 1.0)
 	if not engine_on or (t < 0.0 and braking):
 		t = 0.0
+	var slips := false
+	if t > 0.0 and Settings.traction():
+		for w: VehicleWheel3D in _hub_y:
+			slips = slips or not w.use_as_steering and w.is_in_contact() and w.get_skidinfo() < 0.9
+	_let = move_toward(_let, 0.2 if slips else 1.0, delta * (8.0 if slips else 3.0))
+	if t > 0.0:
+		t *= _let
 	throttle = t
 	# Transmission state (not signed velocity, so a spinning car sliding backwards never reads R): R is selected by
 	# pulling reverse while stopped/rolling back, D by any throttle, N once it has come to rest.

@@ -408,6 +408,30 @@ func _cruise() -> void:
 			sum += absf(fwd.call() - set_to) / roundi(k[2] * 60.0)
 		_check(set_to > 8.0 and car.cruise == set_to and sum * 3.6 < 1.0 and off * 3.6 < 4.0, "%s it holds %.0f km/h, %.1f off on average and at most %.1f" % [k[3], set_to * 3.6, sum * 3.6, off * 3.6])
 		_check(car.foot == Vector2.ZERO, "...with no foot on a pedal")
+	main._put_car(flat, -3.0, 0.0, 12.0)
+	car.cruise = 0.0
+	await _secs(0.3)
+	_check(not main._faster_btns[10].visible and not main._faster_btns[-10].visible, "+10 and -10 are away while CRUISE is off")
+	main._cruise_btn.pressed.emit()
+	var from: float = car.cruise
+	for i in 5: # faster than the car can follow
+		main._faster_btns[10].pressed.emit()
+	await _secs(3.0)
+	_check(main._faster_btns[10].visible and absf(car.cruise - from - 50.0 / 3.6) < 0.01 and absf(fwd.call() - car.cruise) < 1.0, "+10 five times: from %.0f to %.0f km/h, and it drives %.0f" % [from * 3.6, car.cruise * 3.6, fwd.call() * 3.6])
+	main._put_car(flat, -3.0, 0.0, 26.0)
+	main._faster_btns[-10].pressed.emit()
+	_check(car.cruise == 0.0, "put elsewhere the car has no cruise control, and -10 does not start it")
+	car.cruise = from + 50.0 / 3.6
+	main._faster_btns[-10].pressed.emit()
+	main._faster_btns[-10].pressed.emit()
+	await _secs(3.0)
+	_check(absf(car.cruise - from - 30.0 / 3.6) < 0.01 and absf(fwd.call() - car.cruise) < 1.0, "-10 twice: %.0f km/h, and it drives %.0f" % [car.cruise * 3.6, fwd.call() * 3.6])
+	for i in 60:
+		main._faster_btns[-10].pressed.emit()
+	_check(car.cruise == car.CRUISE_MIN, "it goes no lower than %.0f" % (car.cruise * 3.6))
+	for i in 60:
+		main._faster_btns[10].pressed.emit()
+	_check(is_equal_approx(car.cruise, car.spec.top_kmh / 3.6), "and no higher than the car's top speed")
 	car.brake_override = 1.0
 	await _secs(0.1)
 	car.brake_override = 0.0
@@ -418,11 +442,12 @@ func _places() -> void:
 		await _load(SHAHEEN, size)
 		main.cam_mode = 3
 		main._show_inside(true)
+		car.cruise = 20.0 # with its +10 and -10
 		await _frames(3)
 		var bad := []
 		var all: Array = main._hud.get_children().filter(func(c): return c is Button and c.visible)
 		for i in all.size():
-			if all[i] in [main._engine_btn, main._cruise_btn, main._window_btn] and all[i].size.x > all[i].custom_minimum_size.x + 1.0: # its words are too long
+			if all[i] in [main._engine_btn, main._cruise_btn, main._window_btn, main._traction_btn] and all[i].size.x > all[i].custom_minimum_size.x + 1.0: # its words are too long
 				bad.append(all[i].text)
 			if not Rect2(Vector2.ZERO, main._ui_size).grow(12.0).encloses(all[i].get_rect()):
 				bad.append(all[i].text)
@@ -431,4 +456,4 @@ func _places() -> void:
 			for j in i:
 				if all[i].get_rect().intersects(all[j].get_rect()):
 					bad.append(all[i].text + " on " + all[j].text)
-		_check(main._window_btn in all and bad.is_empty(), "%s: %d buttons, each in its place %s" % [main._ui_size, all.size(), bad if bad else ""])
+		_check(main._window_btn in all and main._faster_btns[10] in all and bad.is_empty(), "%s: %d buttons, each in its place %s" % [main._ui_size, all.size(), bad if bad else ""])

@@ -83,6 +83,8 @@ var _turn := Vector2.ZERO    # rad it has turned the view from its place: round 
 var _starting: Tween         # the starter motor is running
 var _engine_btn: Button
 var _cruise_btn: Button
+var _faster_btns := {} # km/h more or less for the cruise control -> its button
+var _traction_btn: Button
 var _window_btn: Button
 var _lights_btn: Button
 var _signal_btns := {} # 1: left, -1: right
@@ -810,15 +812,21 @@ func _build_touch_ui() -> void:
 	_cruise_btn.pressed.connect(func():
 		var v := car.linear_velocity.dot(car.global_basis.z)
 		car.cruise = v if car.cruise == 0.0 and v > car.CRUISE_MIN and car.engine_on else 0.0)
+	for by: int in [10, -10]: # beside the arrows, while it is on
+		_faster_btns[by] = _mk_btn("%+d" % by, Color(0.3, 0.9, 0.4), Vector2(0.285, 0.66 if by > 0 else 0.80), Vector2(0.07, 0.12), 0.045)
+		_faster_btns[by].pressed.connect(func(): car.cruise = clampf(car.cruise + by / 3.6, car.CRUISE_MIN, car.spec.top_kmh / 3.6) if car.cruise > 0.0 else 0.0)
+		ui.add_child(_faster_btns[by])
 	_window_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.47), Vector2(0.082, 0.13), small)
 	_window_btn.pressed.connect(func(): cockpit.windows_down = not cockpit.windows_down)
 	# Lights and indicators, left of the pedals: the car stays clear.
 	_lights_btn = _mk_btn("", Color(0.95, 0.95, 0.8), Vector2(0.712, 0.66), Vector2(0.122, 0.12), small)
 	_lights_btn.pressed.connect(func(): weather.switch_lights())
+	_traction_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.712, 0.52), Vector2(0.122, 0.12), small)
+	_traction_btn.pressed.connect(func(): Settings.set_traction(not Settings.traction()))
 	for way: int in [1, -1]:
 		_signal_btns[way] = _mk_btn("\u25C1" if way == 1 else "\u25B7", Color(1.0, 0.62, 0.1), Vector2(0.712 if way == 1 else 0.777, 0.80), Vector2(0.057, 0.12), 0.05)
 		_signal_btns[way].pressed.connect(func(): car.lamps.press(way))
-	for b: Button in [_engine_btn, _cruise_btn, _window_btn, _lights_btn, _signal_btns[1], _signal_btns[-1]]:
+	for b: Button in [_engine_btn, _cruise_btn, _window_btn, _lights_btn, _traction_btn, _signal_btns[1], _signal_btns[-1]]:
 		b.toggle_mode = true # lit while on, see _show_switches
 		ui.add_child(b)
 
@@ -933,6 +941,10 @@ func _show_switches() -> void:
 	_engine_btn.visible = race == null or roam # not in a race, where a slip of the thumb would cost it
 	_cruise_btn.text = "CRUISE\n" + (str(roundi(car.cruise * 3.6)) if car.cruise > 0.0 else "OFF")
 	_cruise_btn.set_pressed_no_signal(car.cruise > 0.0)
+	for b: Button in _faster_btns.values():
+		b.visible = car.cruise > 0.0
+	_traction_btn.text = "TRACTION\n" + ("ON" if Settings.traction() else "OFF")
+	_traction_btn.set_pressed_no_signal(Settings.traction())
 	_lights_btn.text = "LIGHTS\n" + ("ON" if weather.lights_on() else "OFF")
 	_lights_btn.set_pressed_no_signal(weather.lights_on())
 	for way: int in _signal_btns:
@@ -956,7 +968,7 @@ func _show_inside(on: bool) -> void:
 	if car.front_rotor:
 		# Keep touch controls usable while clearing the view of the grips.
 		for b in _hud.get_children():
-			if b is Button and (b.is_in_group("steer_button") or b in [_cruise_btn, _engine_btn, _lights_btn] or b in _signal_btns.values()):
+			if b is Button and (b.is_in_group("steer_button") or b in [_cruise_btn, _engine_btn, _lights_btn, _traction_btn] or b in _signal_btns.values() + _faster_btns.values()):
 				b.modulate.a = 0.42 if on else 1.0
 	cam.near = 0.04 if on else 0.1
 	_look_finger = -1

@@ -9,6 +9,7 @@ static var _engine: float
 static var _effects: float
 static var _fps: bool
 static var _vibration: bool
+static var _traction: bool
 
 static func _static_init() -> void:
 	load_file()
@@ -20,6 +21,7 @@ static func load_file() -> void:
 	_effects = clampf(_read("effects_volume", 1.0), 0.0, 1.0)
 	_fps = _read("show_fps", false)
 	_vibration = _read("vibration", true)
+	_traction = _read("traction", false)
 
 static func _read(key: String, default: Variant) -> Variant:
 	var c := ConfigFile.new()
@@ -77,6 +79,13 @@ static func vibration() -> bool:
 static func set_vibration(on: bool) -> void:
 	_vibration = on
 	_write("vibration", on)
+
+static func traction() -> bool: # traction control, a switch in the car
+	return _traction
+
+static func set_traction(on: bool) -> void:
+	_traction = on
+	_write("traction", on)
 	if on:
 		Input.vibrate_handheld(60, 0.6) # so that one knows what one has chosen
 
