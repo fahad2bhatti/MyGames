@@ -6,7 +6,7 @@ Likha: 2027-01-01 raat 2:30 baje. Laptop ke tests: `docs/PENDING_TESTS.md`. Poor
 
 ## Nayi session: yahan se shuru karo
 
-**Haal:** sab kuch `main` mein hai (`1c58b23` + ye file), GitHub par NAHI: `git push` user ke kehne par. GitHub par `13a265d` hai.
+**Haal:** sab kuch `main` mein hai (`1c58b23` + ye file) aur GitHub par bhi (2027-01-01 ko push hua).
 
 **Aaj `main` mein aaya** (kaam `/home/fahad/games/my-game-naran`, branch `car-feel` mein hua)
 1. LONG DRIVE ab Abbottabad se aage: Mansehra, Balakot, Kaghan, Naran, Babusar Top (kul 332 km) (`b4753c1`).
@@ -41,7 +41,7 @@ Shuru karne se pehle user se poocho:
 2. Barf par gaari phisle? Ab tak mausam sirf nazar aur awaaz hai, tyre ki pakar nahi badalta.
 3. Kaun si sarak: LONG DRIVE ka Naran-Babusar hissa, ISLAMABAD TO HUNZA, ya NORTHERN ROAD? FREE ROAM mein LONG DRIVE bhi chahiye?
 
-**Us ke baad:** LONG DRIVE ka teesra hissa (Chilas, Gilgit, Hunza, Passu); motorway par ghane darakht, asphalt ki daraarein, sarak se kachay par utarna. `git push` ka user se poocha hai, jawab baqi.
+**Us ke baad:** LONG DRIVE ka teesra hissa (Chilas, Gilgit, Hunza, Passu); motorway par ghane darakht, asphalt ki daraarein, sarak se kachay par utarna.
 
 **Kahan kaam karna hai**
 - `/home/fahad/games/my-game-naran` (branch `car-feel`, `main` ke barabar): tests, tasveerein aur APK yahin se.
