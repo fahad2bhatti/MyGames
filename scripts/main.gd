@@ -19,7 +19,6 @@ const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
 const WayTraffic := preload("res://scripts/way_traffic.gd")
 const Weather := preload("res://scripts/weather.gd")
-const SpeedBlur := preload("res://scripts/speed_blur.gd")
 const NetRace := preload("res://scripts/net_race.gd")
 const NetRoam := preload("res://scripts/net_roam.gd")
 const Regions := preload("res://scripts/regions.gd")
@@ -97,7 +96,6 @@ var map_ctl: Control
 var _map_t := 0.0 # s since the small map was drawn
 var world_map: CanvasLayer # the whole world, by a tap on map_ctl; null on the circuit
 var speed_fx: ColorRect
-var _blur: SpeedBlur # HIGH: the road itself runs, instead of the streaks of speed_fx
 var _off_t := 0.0
 var _guard_face := PackedFloat32Array() # rail offset per road sample (valley road)
 var _off_label: Label
@@ -518,9 +516,6 @@ func _build_contact_shadow() -> void:
 # Marks are a continuous ribbon per rear tyre: every instance is a quad stretched exactly from the previous
 # contact sample to the current one, so consecutive quads share ends (one MultiMesh, one draw call).
 func _build_fx() -> void:
-	if Gfx.high():
-		_blur = SpeedBlur.new(self)
-		add_child(_blur)
 	var quad := PlaneMesh.new()
 	quad.size = Vector2(1.0, 1.0)
 	var sm := StandardMaterial3D.new()
@@ -1484,7 +1479,7 @@ func _process(delta: float) -> void:
 		if car.global_position.y < road_y - FALL_DEPTH:
 			_respawn()
 		var si := smoothstep(200.0, 250.0, kmh) * (1.0 - 0.85 * smoothstep(SH_IN, SH_IN + 4.0, o)) # fast and on the road only
-		speed_fx.visible = si > 0.01 and CAM_MODES[cam_mode] != "INSIDE" and not _blur
+		speed_fx.visible = si > 0.01 and CAM_MODES[cam_mode] != "INSIDE"
 		(speed_fx.material as ShaderMaterial).set_shader_parameter("intensity", si)
 	var seen := car.get_global_transform_interpolated() # where it is drawn
 	# keep the contact shadow projecting onto the road under the chassis

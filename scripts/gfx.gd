@@ -168,9 +168,6 @@ static func apply(main: Node) -> void:
 	vp.scaling_3d_scale = scale(main.get_window().size)
 	vp.msaa_3d = Viewport.MSAA_2X if on and not fast() else Viewport.MSAA_DISABLED # 0.3 ms on a Pixel 7a
 	main._sun.shadow_enabled = on and not fast() # 64 -> 80 FPS on a Pixel 7a
-	if main._blur and not on: # AUTO, in the middle of a drive
-		main._blur.free()
-		main._blur = null
 	if not on and not fast():
 		Engine.max_fps = 30
 	elif Engine.max_fps == 30:
