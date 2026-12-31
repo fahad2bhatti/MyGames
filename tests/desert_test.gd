@@ -1,7 +1,7 @@
 extends SceneTree
 # The desert: road under the wheels and the sand below it, what is drawn is what is solid, nothing in the way, a canyon rail
 # that holds, sand that grips less, a way back from the map's edge, the pond and the heights, its own weather, and a lap.
-#   godot --headless --fixed-fps 60 --path . --script res://tests/desert_test.gd        -- land | walls | lost | weather | town | streets | folk | things | body | lap [car] runs one part
+#   godot --headless --fixed-fps 60 --path . --script res://tests/desert_test.gd        -- land | walls | lost | weather | storm | tracks | town | streets | folk | things | body | lap [car] runs one part
 var main: Node
 var car: RigidBody3D
 var land: Node3D
@@ -36,7 +36,7 @@ func _run() -> void:
 	for i in 30:
 		await physics_frame
 	var part := OS.get_cmdline_user_args()
-	for p in ["land", "walls", "lost", "weather", "town", "streets", "folk", "things", "body", "lap"]:
+	for p in ["land", "walls", "lost", "weather", "storm", "tracks", "town", "streets", "folk", "things", "body", "lap"]:
 		if part.is_empty() or p in part:
 			await call("_" + p)
 	var cfg := ConfigFile.new() # the tests after this one expect the valley
@@ -199,6 +199,71 @@ func _weather() -> void:
 	_check("its own weather", seen == ["STORM", "NIGHT", "CLEAR"], str(seen))
 
 # The town: floor under the wheels in every street, nothing solid in the way, walls that hold, a way back to the street.
+func _wait(frames: int, hour: float) -> void: # with the clock held
+	for i in frames:
+		main.hour = hour
+		await process_frame
+
+# The storm that comes by itself: none before, all of it over the car, none after, and then the sky, the haze and the lamps of before.
+func _storm() -> void:
+	var w: Node = main.weather
+	var env: Environment = main._env
+	w.apply("CLEAR")
+	main._put_car(0, -3.0, 0.0, 0.0)
+	car.brake_override = 1.0
+	await _wait(90, 11.9)
+	var was := [env.fog_density, env.fog_sky_affect, w._lamp.visible, w._look.is_empty()]
+	_check("noon, clear", land.storm_at(car.global_position) == 0.0 and w._look.is_empty() and not w._lamp.visible, "fog %.5f" % env.fog_density)
+	var begin := INF
+	var end := 0.0
+	var h := 12.0
+	while h < 20.0:
+		main.hour = h
+		if land.storm_at(car.global_position) > 0.99:
+			begin = minf(begin, h)
+			end = h
+		h += 0.02
+	_check("it passes over", end - begin > 0.8 and end - begin < 1.6, "full from %.1f to %.1f o'clock: %.0f s" % [begin, end, (end - begin) * 60.0])
+	await _wait(10, begin - 0.6)
+	_check("its front is seen coming", land._walls[0].visible and w._look.is_empty(), "%.0f m away" % absf(land._walls[0].position.x + land.AT.x - car.global_position.x))
+	await _wait(150, (begin + end) * 0.5)
+	_check("inside", land._storm > 0.99 and w._lamp.visible and land.get_meta(&"grains").visible and main.sfx.storm == 1.0 and env.fog_density > 0.01, "fog %.4f, mode still %s" % [env.fog_density, w.mode])
+	await _wait(150, 16.6)
+	_check("as before", [env.fog_density, env.fog_sky_affect, w._lamp.visible, w._look.is_empty()] == was and land._storm == 0.0 and main.sfx.storm == 0.0 and not land.get_meta(&"grains").visible, "%s, before %s" % [[env.fog_density, env.fog_sky_affect, w._lamp.visible, w._look.is_empty()], was])
+	for held: float in [10.0, 0.5]: # net_drive.gd: where the friends' clock stands still
+		await _wait(3, held)
+		var worst := 0.0
+		for x in range(-1500, 1501, 100):
+			worst = maxf(worst, land.storm_at(land.AT + Vector3(x, 0, 0)))
+		_check("none at %.1f o'clock" % held, worst == 0.0 and not land._walls[0].visible, "%.2f" % worst)
+	car.brake_override = 0.0
+
+# Every wheel presses its track into the sand, not into the road, and a storm fills all but the last of it.
+func _tracks() -> void:
+	if land.tracks == null:
+		_check("tracks", false, "this test needs GRAPHICS HIGH")
+		return
+	main.weather.apply("CLEAR")
+	main.hour = 10.0
+	main._put_car(70, 0.0, 0.0, 0.0)
+	car.throttle_override = 1.0
+	for i in 60:
+		await physics_frame
+	var on_road: int = land._pressed
+	main._put_car(70, 30.0, 0.0, 0.0)
+	for i in 240:
+		await physics_frame
+	var wheels: int = car._hub_y.size()
+	var gone := Vector2(car.global_position.x, car.global_position.z).distance_to(Vector2(_point(70, 30.0).x, _point(70, 30.0).z))
+	var n: int = land._pressed - on_road
+	_check("tracks", on_road == 0 and n > gone * wheels / 0.9 and n < gone * wheels / 0.45, "%d pieces on the road, %d on %.0f m of sand with %d wheels" % [on_road, n, gone, wheels])
+	main.weather.apply("STORM")
+	for i in 300:
+		await process_frame
+	_check("the storm fills them", land._pressed - land._buried <= 160 and land._pressed > 160, "%d left of %d" % [land._pressed - land._buried, land._pressed])
+	main.weather.apply("CLEAR")
+	car.throttle_override = 0.0
+
 func _town() -> void:
 	var bad := []
 	var shut := []
