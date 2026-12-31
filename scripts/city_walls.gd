@@ -441,17 +441,18 @@ func _bush(q: Vector2, r: float) -> void:
 	geo("Detail", q).blob(up(q, Plan.KERB + r * 0.6), r, 0.85, GREENS[0], GREENS[1], _rng, 6, 3)
 
 func _parked(kind: String, q: Vector2, d: Vector2, paint: Color) -> void: # ...nor here
-	_yards.get_or_add([kind, Vector2i((q / 75.0).floor())], []).append([Transform3D(Basis(Vector3(d.y, 0, -d.x), Vector3.UP, up(d)), up(q, Plan.KERB)), Color(paint, 0.0)])
+	_yards.get_or_add([kind, Vector2i((q / 75.0).floor())], []).append([Transform3D(Basis(Vector3(d.y, 0, -d.x), Vector3.UP, up(d)), up(q, Plan.KERB)), Cars.state(paint)])
 
 func _draw_parked() -> void: # the whole model near by, a simple one farther away
 	var models := {}
 	for key: Array in _yards:
 		var kind: String = key[0]
 		if not models.has(kind):
-			var paint := Cars.material(kind)
+			var mesh := Cars.model(kind)
+			var paint := Cars.material(kind, mesh)
 			light.shine_on(paint)
 			_mats.append(paint)
-			models[kind] = [Cars.model(kind), Cars.simple(kind, Traffic.TOWN[kind].size, Traffic.TOWN[kind].lamps), paint]
+			models[kind] = [mesh, Cars.simple(kind, Traffic.TOWN[kind].size, Traffic.TOWN[kind].lamps), paint]
 		for k in 2:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D

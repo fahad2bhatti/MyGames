@@ -2,7 +2,7 @@ extends Node3D
 # Ordinary traffic on the valley road: trucks, rickshaws and cars to dodge. A fixed set of vehicles lives in a window
 # around the player; one that leaves the window at one end comes back in at the other. They follow the centreline, keep
 # their lane and brake for whatever is in front. Once the player touches one it becomes a normal physics body.
-# The models come from city_cars.gd, only the rickshaw is built here from tapered boxes; one mesh each, so one draw call per vehicle.
+# The models come from city_cars.gd; one mesh each, so one draw call per vehicle.
 
 const Cars := preload("res://scripts/city_cars.gd")
 const COUNT := 10     # with TRAFFIC: HIGH
@@ -17,7 +17,7 @@ const CLOSE_KMH := 60.0 # slower than this is no feat
 const LAYER := 2       # the player's car is on 4, so moving traffic touches only it and not the road mesh
 const KINDS := {       # w, h, l in m; speed range in m/s; lamps: x, y, z of the front and the tail lamp, x = 0: a single one
 	truck = {size = Vector3(2.3, 3.1, 6.85), mass = 5000.0, speed = [11.0, 15.0], lamps = [Vector3(0.80, 1.17, 3.32), Vector3(0.86, 0.86, -3.48)], paint = [Color.WHITE]}, # every truck is painted alike
-	rickshaw = {size = Vector3(1.3, 1.75, 2.7), mass = 420.0, speed = [8.0, 11.0], lamps = [Vector3(0.0, 0.82, 1.24), Vector3(0.52, 0.67, -1.38)], paint = [Color(0.1, 0.5, 0.2), Color(0.1, 0.35, 0.65)]},
+	rickshaw = {size = Vector3(1.3, 1.75, 2.7), mass = 420.0, speed = [8.0, 11.0], lamps = [Vector3(0.0, 0.80, 1.28), Vector3(0.52, 0.72, -1.39)], paint = [Color(0.1, 0.5, 0.2), Color(0.1, 0.35, 0.65)]},
 	car = {size = Vector3(1.6, 1.4, 3.9), mass = 850.0, speed = [15.0, 21.0], lamps = [Vector3(0.54, 0.64, 1.97), Vector3(0.65, 0.73, -1.97)], paint = [Color(0.88, 0.88, 0.86), Color(0.50, 0.53, 0.56), Color(0.50, 0.07, 0.08), Color(0.12, 0.2, 0.4)]},
 	sedan = {size = Vector3(1.77, 1.47, 4.65), mass = 1300.0, speed = [15.0, 21.0], lamps = [Vector3(0.57, 0.68, 2.34), Vector3(0.66, 0.88, -2.37)], paint = [Color(0.88, 0.88, 0.86), Color(0.10, 0.11, 0.12), Color(0.55, 0.57, 0.60), Color(0.30, 0.25, 0.20)]},
 	fastback = {size = Vector3(1.8, 1.42, 4.7), mass = 1350.0, speed = [16.0, 22.0], lamps = [Vector3(0.60, 0.68, 2.35), Vector3(0.66, 0.86, -2.38)], paint = [Color(0.88, 0.88, 0.86), Color(0.10, 0.17, 0.33), Color(0.42, 0.06, 0.08), Color(0.10, 0.11, 0.12)]},
@@ -29,11 +29,16 @@ const KINDS := {       # w, h, l in m; speed range in m/s; lamps: x, y, z of the
 }
 const ORDER := ["truck", "", "rickshaw", "car", "truck", "", "rickshaw", "car", "", ""] # "": one of REST, others in every drive
 const REST := ["sedan", "fastback", "saloon", "hybrid", "pickup", "van", "loader"]
-const DARK := Color(0.05, 0.05, 0.06)
-const GLASS := Color(0.09, 0.13, 0.17)
-const LAMP := Color(1.0, 0.95, 0.75)
-const TAIL := Color(0.8, 0.03, 0.03)
-const STEEL := Color(0.6, 0.62, 0.65)
+const HOLD := 7.0       # m/s^2 the tyres of one that was hit give
+const STARTLED := 0.4   # s until its driver has found the brake
+const SEEN := 75.0      # m: farther away nobody sees its wheels
+const HORNS := {        # Hz of its tones: whole tens, see _horn()
+	car = [420, 510],
+	big = [150, 190, 250],
+	small = [640, 760],
+}
+const HORNS_AT_ONCE := 3
+const EARSHOT := 150.0  # m
 
 class Vehicle:
 	var body: RigidBody3D
@@ -48,6 +53,27 @@ class Vehicle:
 	var cruise: float
 	var hit := false
 	var gap := INF        # least room left while the player is alongside
+	var held := 0.0       # s it has been standing
+	var red := 0.0        # s the brake lights stay on
+	var bend := 0.0       # 1/m: how sharply it is turning left
+	var at := Vector3.INF # where it was put last: the physics engine moves it on from there
+	var felt := Vector2.ZERO # m/s^2 to its left and forwards
+	var rolled := 0.0     # m its wheels have
+	var steer := 0.0      # rad its front wheels are turned to the left
+	var tilt := Vector2.ZERO # rad its body leans to the right and dips its nose...
+	var rock := Vector2.ZERO # ...and how fast that changes
+	var locked := false   # parked: nobody in it, handbrake on
+	var loose := 0.0      # s since it was hit
+	var minds := false    # it is the player who holds it up
+	var quiet := 0        # physics frame until which its driver leaves the horn alone
+	var skin: ShaderMaterial # the valley road: each has its own
+	var paint: Color
+
+class Horn:
+	var box: AudioStreamPlayer3D
+	var v: Vehicle
+	var left := 0.0       # s
+	var beeps := false
 
 var vehicles: Array[Vehicle] = []
 var _main: Node
@@ -57,6 +83,8 @@ var _step: float         # m between road samples
 var _prev_p := Vector3.INF
 var _share: float = Cars.Kit.Gfx.crowd() # another choice makes this node anew
 var _rng := RandomNumberGenerator.new()
+var _horns: Array[Horn] = []
+static var _tones := {}
 
 func _ready() -> void:
 	_main = get_parent()
@@ -70,6 +98,7 @@ func _ready() -> void:
 
 func prepare() -> void: # the slow part; regions.gd has it done on its thread
 	_main = get_parent()
+	_add_horns()
 	_n = _main._trk.size()
 	_step = _main._trk[0].distance_to(_main._trk[1])
 	var meshes := {}
@@ -84,21 +113,20 @@ func prepare() -> void: # the slow part; regions.gd has it done on its thread
 		var k: Dictionary = KINDS[v.kind]
 		v.half = k.size.z * 0.5
 		v.wide = k.size.x
-		var paint: Color = k.paint[i % k.paint.size()]
-		if not meshes.has([v.kind, paint]):
-			meshes[[v.kind, paint]] = _model(v.kind, paint)
-		v.body = _make_body(k, meshes[[v.kind, paint]])
+		v.paint = k.paint[i % k.paint.size()]
 		if not meshes.has(v.kind):
-			meshes[v.kind] = _glow(k.lamps)
+			meshes[v.kind] = [Cars.model(v.kind), _glow(k.lamps)]
+		v.skin = Cars.material(v.kind, meshes[v.kind][0])
+		v.body = _make_body(k, meshes[v.kind][0], v.skin)
 		v.glow = MeshInstance3D.new()
-		v.glow.mesh = meshes[v.kind]
+		v.glow.mesh = meshes[v.kind][1]
 		v.glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		v.glow.visible = false
 		v.body.add_child(v.glow)
 		vehicles.append(v)
 		_respawn(v, -SPAN + (i + 0.5) * 2.0 * SPAN / many)
 
-func _make_body(k: Dictionary, mesh: Mesh) -> RigidBody3D:
+func _make_body(k: Dictionary, mesh: Mesh, skin: Material = null) -> RigidBody3D:
 	var b := RigidBody3D.new()
 	b.physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_ON # see main.gd _set_up
 	b.mass = k.mass
@@ -117,6 +145,7 @@ func _make_body(k: Dictionary, mesh: Mesh) -> RigidBody3D:
 	b.add_child(cs)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
+	mi.material_override = skin
 	b.add_child(mi)
 	add_child(b)
 	return b
@@ -125,7 +154,26 @@ func set_headlights(on: bool) -> void: # called by weather.gd
 	for v in vehicles:
 		v.glow.visible = on
 
+func _process(delta: float) -> void:
+	for v in vehicles:
+		if v.body.global_position.distance_squared_to(_car.global_position) < SEEN * SEEN:
+			_ride(v, delta)
+		v.skin.set_shader_parameter("coat", Cars.coat(Cars.state(v.paint, 1.0 if v.red > 0.0 else 0.0, v.rolled, v.steer, v.tilt)))
+
+# Its wheels and its springs as they are drawn. Nothing in here moves the vehicle.
+func _ride(v: Vehicle, delta: float) -> void:
+	var speed := v.body.linear_velocity.dot(v.body.global_basis.z)
+	if not v.locked:
+		v.rolled = fposmod(v.rolled + speed * delta, 1000.0)
+	if speed > 0.5 and not v.hit:
+		v.steer = lerpf(v.steer, clampf(atan(v.bend * v.half * 1.2), -0.6, 0.6), minf(delta * 8.0, 1.0)) # 1.2: from axle to axle
+	delta = minf(delta, 0.04)
+	var to := Vector2(clampf(v.felt.x * (0.014 if v.wide > 2.0 else 0.009), -0.07, 0.07), clampf(v.felt.y * -0.0045, -0.03, 0.03)) # a tail that rises more looks as if it flew
+	v.rock += ((to - v.tilt) * 70.0 - v.rock * 5.5) * delta # it rocks a little when it has stopped
+	v.tilt += v.rock * delta
+
 func _physics_process(delta: float) -> void:
+	_blow(delta)
 	var p := _car.global_position
 	var near: Vector2 = _main._nearest(p)
 	var moved := p.distance_to(_prev_p)
@@ -144,6 +192,7 @@ func _physics_process(delta: float) -> void:
 			v.u = at.x
 			v.off = at.y
 			v.speed = v.body.linear_velocity.dot(_dir_at(v.u)) * v.dir
+			_skid(v, delta)
 			var road_y := _point(v.u, 0.0).y
 			if absf(v.off) < _main.ROAD_HALF and v.body.global_position.y < road_y - 0.3: # a hard hit pressed it through the thin road mesh
 				v.body.global_position.y = road_y + 0.05
@@ -165,10 +214,17 @@ func _physics_process(delta: float) -> void:
 			_car._prev_h = _car.linear_velocity * Vector3(1, 0, 1) # or car.gd undoes it as a physics glitch
 			continue
 		var want := _limit(v, v.cruise, near.x, near.y, CAR_HALF, _car.linear_velocity.dot(along))
+		v.minds = want < v.cruise * 0.5
 		for o in vehicles:
 			if o != v:
 				want = _limit(v, want, o.u, o.off, o.half, o.speed * o.dir)
+		if v.minds:
+			_grumble(v, want)
+		var before := v.speed
 		v.speed = move_toward(v.speed, want, (9.0 if want < v.speed else 2.5) * delta)
+		v.held = v.held + delta if v.speed < 0.3 else 0.0
+		v.red = 0.3 if want < before - 0.3 or v.speed < 0.3 else v.red - delta
+		v.felt = Vector2(v.bend * v.speed * v.speed, (v.speed - before) / delta)
 		v.u = fposmod(v.u + v.dir * v.speed * delta / _step, _n)
 		var room := GIVE_WAY if absf(rel) < 80.0 and absf(near.y) < 2.0 else 0.0
 		v.off = move_toward(v.off, -(LANE + room) * v.dir, 1.5 * delta)
@@ -182,6 +238,8 @@ func _score_pass(v: Vehicle, rel: float, player_off: float) -> void:
 		return
 	var kmh := _car.linear_velocity.length() * 3.6
 	if rel < 0.0 and v.gap < CLOSE and kmh > CLOSE_KMH:
+		if v.gap < 0.8:
+			_honk(v, 0.35)
 		_main.close_pass(int((1.5 - maxf(v.gap, 0.0) / CLOSE) * kmh * (0.5 if v.dir > 0.0 else 1.0) / 10.0) * 10)
 	v.gap = INF
 
@@ -208,6 +266,7 @@ func _place(v: Vehicle) -> void:
 	var a := _point(v.u - 0.3, v.off) # the two axles, so it follows bends and slopes
 	var b := _point(v.u + 0.3, v.off)
 	var z := (b - a).normalized() * v.dir
+	_turned(v, z, (a + b) * 0.5)
 	var x := Vector3.UP.cross(z).normalized()
 	v.body.transform = Transform3D(Basis(x, z.cross(x), z), (a + b) * 0.5) # this node stands at 0, 0, 0
 	v.body.linear_velocity = z * v.speed
@@ -222,7 +281,7 @@ func _respawn(v: Vehicle, rel: float) -> void:
 			return o != v and absf(o.off - v.off) < 2.5 and absf(_ahead(me + side * at / _step, o.u)) < 25.0):
 		at -= 10.0
 	v.u = fposmod(me + side * at / _step, _n)
-	v.hit = false
+	_settle(v)
 	v.gap = INF
 	v.off = -LANE * v.dir
 	var k: Dictionary = KINDS[v.kind]
@@ -238,6 +297,10 @@ func _on_hit(b: Node, knock := -1.0) -> void:
 	for v in vehicles:
 		if v.body == b and not v.hit:
 			v.hit = true
+			v.loose = 0.0
+			v.red = 1e9
+			v.quiet = 0
+			_honk(v, 1.2)
 			if knock < 0.0:
 				knock = (_car.linear_velocity * Vector3(1, 0, 1)).distance_to(_car._prev_h)
 			if _main.story:
@@ -245,22 +308,119 @@ func _on_hit(b: Node, knock := -1.0) -> void:
 			v.body.gravity_scale = 1.0
 			v.body.collision_mask = 1 | LAYER | 4
 
-# ---------------- models (forward = +Z, wheels on y = 0) ----------------
-# A box whose top is scaled by `top` (x, z) and moved `lean` m along z: cabs, windscreens, canopies.
-func _block(st: SurfaceTool, at: Vector3, size: Vector3, col: Color, top := Vector2.ONE, lean := 0.0) -> void:
-	var c: Array[Vector3] = []
-	for y in 2:
-		var s := Vector2.ONE if y == 0 else top
-		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-			c.append(at + Vector3(q.x * s.x * size.x * 0.5, y * size.y, q.y * s.y * size.z * 0.5 + y * lean))
-	st.set_color(col)
-	for f: Array in [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]:
-		var normal := (c[f[2]] - c[f[0]]).cross(c[f[1]] - c[f[0]]).normalized()
-		for i in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(normal)
-			st.add_vertex(c[f[i]])
+func _settle(v: Vehicle) -> void: # as if nothing had happened
+	v.hit = false
+	v.held = 0.0
+	v.red = 0.0
+	v.bend = 0.0
+	v.steer = 0.0
+	v.felt = Vector2.ZERO
+	v.tilt = Vector2.ZERO
+	v.rock = Vector2.ZERO
+	v.minds = false
+	v.body.physics_material_override.friction = 0.6
 
-# Soft additive quads just off the lamps; cheaper than real lights and still readable a long way off.
+# It is about to be put at `to`, pointing along z: how sharp is the bend that it drives?
+func _turned(v: Vehicle, z: Vector3, to: Vector3) -> void:
+	var way := v.at.distance_to(to)
+	v.at = to
+	if way > 0.02 and way < 3.0: # farther: it was not driven there
+		v.bend = lerpf(v.bend, clampf(v.body.basis.z.cross(z).y / way, -0.3, 0.3), 0.2)
+
+# One that was hit stands on its tyres: they roll on until the driver has found the brake, but hardly let it slide sideways. On its side or its
+# roof the body itself scrapes along.
+func _skid(v: Vehicle, delta: float) -> void:
+	var b := v.body
+	v.loose += delta
+	var at := b.global_position
+	var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 0.4, 1)
+	var on := b.global_basis.y.y > 0.8 and not b.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+	b.physics_material_override.friction = 0.05 if on else 0.6
+	var x := b.global_basis.x
+	var z := b.global_basis.z
+	var was := b.linear_velocity
+	if on:
+		var brake := 6.0 if v.locked or v.loose > STARTLED else 0.3
+		for k: float in [-0.6, 0.6]: # the axles
+			var arm := z * v.half * k
+			var go := was + b.angular_velocity.cross(arm)
+			var stop := Vector2(-go.dot(x), clampf(-go.dot(z), -brake * delta, brake * delta)).limit_length(HOLD * delta)
+			b.apply_impulse((x * stop.x + z * stop.y) * b.mass * 0.5, b.global_basis * b.center_of_mass + arm)
+			v.felt = v.felt.lerp(stop / delta, 0.2)
+	else:
+		v.felt = Vector2.ZERO
+
+# ---------------- The horn ----------------
+func _add_horns() -> void:
+	for nm: String in HORNS:
+		if not _tones.has(nm):
+			_tones[nm] = _horn(HORNS[nm])
+	for i in HORNS_AT_ONCE:
+		var h := Horn.new()
+		h.box = AudioStreamPlayer3D.new()
+		h.box.bus = &"WORLD"
+		h.box.unit_size = 16.0
+		h.box.max_db = -4.0
+		h.box.max_distance = EARSHOT * 1.5
+		add_child(h.box)
+		_horns.append(h)
+
+static func _horn(tones: Array) -> AudioStreamWAV: # a tenth of a second again and again: tones of whole tens of Hz close without a click
+	const MIX := 22050
+	var data := PackedByteArray()
+	data.resize(MIX / 10 * 2)
+	for i in MIX / 10:
+		var y := 0.0
+		for hz: int in tones:
+			var a := TAU * hz * i / MIX
+			y += sin(a) + 0.7 * sin(2.0 * a) + 0.6 * sin(3.0 * a) + 0.4 * sin(4.0 * a) + 0.3 * sin(5.0 * a)
+		data.encode_s16(i * 2, int(tanh(y / tones.size() * 1.6) * 26000.0)) # the plate that rattles in it
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = MIX
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = MIX / 10 - 1 # see Sound.loop()
+	w.data = data
+	return w
+
+func _honk(v: Vehicle, long: float, beeps := false) -> void: # s; beeps: a few short ones
+	if Engine.get_physics_frames() < v.quiet or v.body.global_position.distance_squared_to(_car.global_position) > EARSHOT * EARSHOT:
+		return
+	for h in _horns:
+		if h.v == null:
+			h.v = v
+			h.left = long
+			h.beeps = beeps
+			h.box.stream = _tones["small" if v.kind in ["rickshaw", "loader"] else "big" if v.wide > 2.0 else "car"]
+			h.box.position = v.body.position
+			h.box.volume_db = -60.0
+			h.box.play()
+			v.quiet = Engine.get_physics_frames() + int(60.0 * (long + randf_range(2.0, 6.0)))
+			return
+
+func _blow(delta: float) -> void:
+	for h in _horns:
+		if h.v == null:
+			continue
+		h.left -= delta
+		if h.left <= 0.0:
+			h.v = null
+			h.box.stop()
+			continue
+		h.box.position = h.v.body.position + Vector3.UP * 0.7
+		var on := h.left > 0.05 and not (h.beeps and fmod(h.left, 0.4) < 0.13)
+		h.box.volume_db = move_toward(h.box.volume_db, 0.0 if on else -60.0, delta * 1500.0)
+		var leaves := (h.v.body.linear_velocity - _car.linear_velocity).dot((h.v.body.global_position - _car.global_position).normalized())
+		h.box.pitch_scale = (0.94 + 0.12 * fposmod(h.v.cruise * 7.3, 1.0)) * 343.0 / (343.0 + clampf(leaves, -150.0, 150.0)) # no two alike
+
+# The player is in his way: he cuts in, or stands there.
+func _grumble(v: Vehicle, want: float) -> void:
+	if v.speed - want > 5.0:
+		_honk(v, 0.8)
+	elif v.held > 3.0:
+		_honk(v, 0.8, true)
+
+# ---------------- models (forward = +Z, wheels on y = 0) ----------------
 func _glow(lamps: Array) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -281,47 +441,3 @@ func _glow(lamps: Array) -> ArrayMesh:
 	m.disable_fog = true
 	st.set_material(m)
 	return st.commit()
-
-func _wheel(st: SurfaceTool, x: float, z: float, r: float, wide: float) -> void:
-	var m := CylinderMesh.new()
-	m.top_radius = r; m.bottom_radius = r; m.height = wide
-	m.radial_segments = 10; m.rings = 0
-	var flat := Basis(Vector3.BACK, PI * 0.5)
-	_main._add_part(st, m, Transform3D(flat, Vector3(x, r, z)), DARK)
-	m.top_radius = r * 0.5; m.bottom_radius = r * 0.5; m.height = wide + 0.03
-	_main._add_part(st, m, Transform3D(flat, Vector3(x, r, z)), STEEL)
-
-func _model(kind: String, paint: Color) -> ArrayMesh:
-	if kind in Cars.MADE:
-		var made: ArrayMesh = Cars.model(kind).duplicate()
-		made.surface_set_material(0, Cars.material(kind, paint))
-		return made
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_rickshaw(st, paint)
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
-	m.roughness = 0.5
-	st.set_material(m)
-	return st.commit()
-
-func _rickshaw(st: SurfaceTool, paint: Color) -> void: # three wheels, open sides, black hood
-	var yellow := Color(0.95, 0.75, 0.1)
-	_block(st, Vector3(0, 0.28, -0.35), Vector3(1.25, 0.14, 1.9), DARK)
-	_block(st, Vector3(0, 0.4, -0.85), Vector3(1.28, 0.6, 0.9), paint)
-	_block(st, Vector3(0, 0.98, -0.85), Vector3(1.3, 0.07, 0.92), yellow)
-	_block(st, Vector3(0, 1.05, -1.15), Vector3(1.24, 0.55, 0.3), DARK, Vector2(0.95, 0.8), 0.08)
-	_block(st, Vector3(0, 0.3, 0.85), Vector3(0.95, 0.72, 0.65), paint, Vector2(0.95, 0.55), -0.1)
-	_block(st, Vector3(0, 1.0, 0.72), Vector3(1.0, 0.52, 0.06), GLASS, Vector2.ONE, -0.18)
-	_block(st, Vector3(0, 1.52, -0.32), Vector3(1.28, 0.22, 1.85), DARK, Vector2(0.8, 0.85))
-	_block(st, Vector3(0, 1.48, -0.32), Vector3(1.3, 0.06, 1.88), yellow)
-	_block(st, Vector3(0, 0.55, 0.0), Vector3(0.45, 0.4, 0.4), DARK) # driver's seat
-	_block(st, Vector3(0, 0.92, 0.02), Vector3(0.42, 0.42, 0.24), Color(0.8, 0.78, 0.7)) # driver
-	_block(st, Vector3(0, 1.34, 0.04), Vector3(0.2, 0.2, 0.2), Color(0.45, 0.3, 0.2))
-	_block(st, Vector3(0, 0.72, 1.12), Vector3(0.2, 0.2, 0.1), LAMP)
-	for s in [-1.0, 1.0]:
-		_block(st, Vector3(s * 0.52, 0.6, -1.31), Vector3(0.14, 0.14, 0.04), TAIL)
-		_block(st, Vector3(s * 0.58, 1.0, 0.35), Vector3(0.05, 0.5, 0.05), DARK)
-		_wheel(st, s * 0.55, -0.85, 0.24, 0.14)
-	_wheel(st, 0.0, 1.05, 0.24, 0.14)

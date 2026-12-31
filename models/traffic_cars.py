@@ -1,7 +1,8 @@
 # The traffic: light models with everything fine on a texture, after the user's nine sheets of vehicles seen in Pakistan.
 #   env -u XDG_RUNTIME_DIR blender -b --factory-startup -P models/traffic_cars.py -- [name...] [preview <folder>]
 # Writes assets/traffic/<name>.png (traffic_art.py) and <name>.glb with two meshes: Full, and Far for a long way off.
-# scripts/city_cars.gd draws them. UV: the texture; UV2.y: what a lamp is for (OFF, STOP, HEAD, LEFT, RIGHT there).
+# scripts/city_cars.gd draws them. UV: the texture; UV2.y: what a lamp is for (OFF, STOP, HEAD, LEFT, RIGHT there); UV2.x: 2.5, 4.5...: part of the
+# first, second... wheel, which the shader turns.
 # Here x is to the left of the driver, f forward, z up; Blender gets (x, -f, z), which is Godot's +Z forward.
 import math
 import os
@@ -25,7 +26,8 @@ class Build:
     def __init__(self, name, far):
         self.l, self.far, self.name = layout(name), far, name
         self.s, self.spec = self.l.s, self.l.s.spec
-        self.v, self.f, self.uv, self.lamp, self.hard = [], [], [], [], []
+        self.v, self.f, self.uv, self.lamp, self.hard, self.turns = [], [], [], [], [], []
+        self.wheels_made = self.now = 0  # now: number of the wheel being made
         self.bvh = None
 
     # ---- faces: points (x, f, z) counter-clockwise from outside, pixels of the texture
@@ -36,6 +38,7 @@ class Build:
         self.uv.append([(x / self.l.SIZE, 1 - y / self.l.SIZE) for x, y in px])
         self.lamp.append(lamp)
         self.hard.append(hard)
+        self.turns.append(2 * self.now + .5 if self.now else 0)
 
     def seen(self, pts, view, lamp=OFF, hard=False):  # textured as seen from one side
         ab = dict(side=lambda p: (p[1], p[2]), top=lambda p: (p[1], p[0]), front=lambda p: (p[0], p[2]), rear=lambda p: (p[0], p[2]))[view]
@@ -70,6 +73,8 @@ class Build:
     def wheel(self, x, f, r, w, tile="wheel", n=None, dish=.03):  # x: middle of the tyre; outside towards x
         n = n or (8 if self.far else 14)
         s = 1 if x > 0 else -1
+        self.wheels_made += 1
+        self.now = self.wheels_made
         ring = lambda q, k: [(q, f + k * r * math.cos(i * math.tau / n) * s, r + k * r * math.sin(i * math.tau / n)) for i in range(n)]  # noqa: E731
         px = lambda k: [self.l.tile(tile, .5 + .5 * k * math.cos(i * math.tau / n), .5 + .5 * k * math.sin(i * math.tau / n)) for i in range(n)]  # noqa: E731
         a, b, c = ring(x - s * w / 2, .94), ring(x + s * (w / 2 - .025), 1.0), ring(x + s * w / 2, .92)
@@ -87,6 +92,9 @@ class Build:
                 self.face([p[i], q[i], q[j], p[j]], [u[i], v[i], v[j], u[j]])
         p, u = rings[-1]
         self.face(p[::-1], u[::-1])
+        if not self.far:  # the inside shows from behind and when it is turned
+            self.plain(a, "rubber", OFF, True)
+        self.now = 0
 
     # ---- the body
     def loft(self, half, stations, views, cabin=False, dark=0):  # half(f): half a section; views: per band; the first `dark` bands are the wheel arches
@@ -295,10 +303,10 @@ class Build:
         me = bpy.data.meshes.new(kind)
         me.from_pydata([(p.x, -p.y, p.z) for p in self.v], [], self.f)
         uv, uv2 = me.uv_layers.new(name="UVMap"), me.uv_layers.new(name="Lamp")
-        for p, u, lamp in zip(me.polygons, self.uv, self.lamp):
+        for p, u, lamp, turn in zip(me.polygons, self.uv, self.lamp, self.turns):
             for i, q in zip(p.loop_indices, u):
                 uv.data[i].uv = q
-                uv2.data[i].uv = (0, 1 - lamp)  # the exporter writes 1 - v
+                uv2.data[i].uv = (turn, 1 - lamp)  # the exporter writes 1 - v
         for p, hard in zip(me.polygons, self.hard):
             p.use_smooth = not hard
         import bmesh

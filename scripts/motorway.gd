@@ -461,15 +461,12 @@ func _rest(r: Array, s: Dictionary) -> void:
 	for j in 21:
 		parts.append([life._box(0.12, 0.02, 5.2), life._at(-30.0 + 3.0 * j, 0.012, 0), Color(0.62, 0.62, 0.60)])
 	life._one(life._baked(parts), bays, 260.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var maker := Traffic.new() # only for its models
-	maker._main = land._main
 	for c: Array in [["sedan", 1], ["car", 4], ["saloon", 5], ["pickup", 9], ["fastback", 13], ["hybrid", 14], ["van", 18]]:
 		var kind: Dictionary = Traffic.KINDS[c[0]]
 		var bay: int = (c[1] + 3 * k) % 20
 		var at: Transform3D = bays * life._at(-28.5 + 3.0 * bay, 0, 0, Vector3(0, PI if (bay + k) % 3 else 0.0, 0))
-		life._one(maker._model(c[0], kind.paint[(bay + k) % kind.paint.size()]), at, 500.0)
+		life._one(Traffic.Cars.parked(c[0], kind.paint[(bay + k) % kind.paint.size()]), at, 500.0)
 		_hard(at * life._at(0, 0.15, 0), kind.size)
-	maker.free()
 	# its name, high up, for both directions
 	var mast := _there(112.0, 33.0, s)
 	life._one(life._baked([[life._box(0.5, 15.0, 0.5), life._at(-2.6, 7.5, 0), GREY], [life._box(0.5, 15.0, 0.5), life._at(2.6, 7.5, 0), GREY]]), mast * life._at(0, 0, 0, Vector3(0, PI / 2, 0)), 1500.0).name = "Mast%d" % k

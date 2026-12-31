@@ -183,14 +183,11 @@ func station(brand: Array, k: int, spot: Callable) -> void:
 		_lamp(at * life._at(0, 8.8, 1.6), 0.4, 0.8, 700.0)
 		_hard(at, Vector3(0.4, 5.0, 0.4))
 	# who has stopped here
-	var maker := Traffic.new() # only for its models
-	maker._main = land._main
 	for c: Array in [["truck", 14.0, 15.3, 0], ["truck", -20.0 if k % 2 else 34.0, 12.0, 1], ["car", -4.0, 9.3, 2], ["car", -10.0, 15.2, 1], ["rickshaw", 21.0, 9.0, k]]:
 		var kind: Dictionary = Traffic.KINDS[c[0]]
 		var at: Transform3D = spot.call(c[1], c[2]) * life._at(0, 0, 0, Vector3(0, PI / 2 * (1.0 if c[3] % 2 else -1.0), 0))
-		life._one(maker._model(c[0], kind.paint[(c[3] + k) % kind.paint.size()]), at, 500.0)
+		life._one(Traffic.Cars.parked(c[0], kind.paint[(c[3] + k) % kind.paint.size()]), at, 500.0)
 		_hard(at * life._at(0, 0.15, 0), kind.size)
-	maker.free()
 
 # ---------------- Along the road ----------------
 func _wires() -> void:
