@@ -588,6 +588,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	# the low centre of mass the raw body leaned INTO turns. A real car leans away from the turn by an amount
 	# set by cornering force, so steer the roll toward that (yaw rate x speed = centripetal accel, + = left).
 	var a_lat := av.dot(_ground_n) * state.linear_velocity.dot(fwd)
+	# Never more than the front wheels ask for: the lean takes the load off one side, on full gas that side lets go and the other
+	# one turns the car, so with the wheel already straight it held its own bend for ever.
+	var asked := v2 * tan(absf(steering)) / _wheelbase
+	a_lat = clampf(a_lat, -asked, asked)
 	var target := clampf(a_lat / 9.8 * ROLL_PER_G * spec.roll, -ROLL_SOFT * spec.roll, ROLL_SOFT * spec.roll)
 	# Tyre impulses land after this callback, so cancel last step's measured kick (disturbance observer).
 	_roll_kick = lerpf(_roll_kick, av.dot(fwd) - _roll_set, 0.5)

@@ -38,6 +38,7 @@ func update(car: VehicleBody3D, delta: float) -> void:
 	_air = 0.0 if down else _air + delta
 	var soft: float = 70.0 / car.spec.spring * (0.45 if car.spec.style == "F1" else 1.0) # its floor nearly touches the road
 	var to := Vector3(clampf(-g.z * DIVE * soft, -DIVE_MAX, DIVE_MAX), 0.0, 0.0)
+	to.y = absf(to.x) * 0.7 # it tips about a point near the end that goes down: MUSCLE GT's nose touched the road on the brakes at 180 km/h
 	if down:
 		_way += speed * delta
 		var rough := lerpf(DIRT, ASPHALT, smoothstep(0.7, 1.0, car._grip)) * smoothstep(0.0, 6.0, speed)
