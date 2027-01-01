@@ -6,7 +6,11 @@ Likha: 2027-01-01 raat 2:30 baje. Laptop ke tests: `docs/PENDING_TESTS.md`. Poor
 
 ## Nayi session: yahan se shuru karo
 
-**Haal:** sab kuch `main` mein hai (`1c58b23` + ye file) aur GitHub par bhi (2027-01-01 ko push hua).
+**Haal (2027-01-01 raat):** naya kaam branch `mountain-road`, folder `/home/fahad/games/my-game-mountain`: commit ho gaya, `main` mein nahi mila, push nahi hua. Us mein: landslide aur safai ki machinein, kharab sarak, barf, 4X4 STAND, naye buttons, SIMULATOR, Redmi ka crash, 10 s save.
+- Redmi par `build/junoon_both7_0101.apk` (sab se nayi). Pixel par abhi `build/junoon_both5_0101.apk`.
+- **Agla:** (1) poora suite dobara (`docs/PENDING_TESTS.md`), (2) Pixel ka crash: raat ko 2-3 ghante, OpenGL / kam FPS / halki graphics naap kar (`docs/GAME_PLAN.md` 1.6), (3) nayi APK Pixel par, (4) Redmi par lambi LONG DRIVE.
+
+**Us se pehle:** sab kuch `main` mein hai (`1c58b23` + ye file) aur GitHub par bhi (2027-01-01 ko push hua).
 
 **Aaj `main` mein aaya** (kaam `/home/fahad/games/my-game-naran`, branch `car-feel` mein hua)
 1. LONG DRIVE ab Abbottabad se aage: Mansehra, Balakot, Kaghan, Naran, Babusar Top (kul 332 km) (`b4753c1`).
@@ -21,8 +25,7 @@ User ne 3 aur 4 laptop par 15 minute chalaye (85 se 142.7 km, SHAHEEN) aur commi
 Pehle 5 minute: laptop ke tests ka nateeja (`docs/PENDING_TESTS.md`), nayi APK Pixel par (saves ka backup pehle).
 
 *A. Pahari sarak, jaisi Pakistan mein aksar hoti hai*
-- [ ] **Landsliding:** pahar se gire patthar, malba aur mitti sarak par; aadhi sarak band, gaari bach kar nikle
-- [ ] **Barf:** sarak par aur kinaron par barf, barf girna
+- [x] **Kharab sarak:** khadde, kacha tukra (`scripts/bad_road.gd`; phone ki check neeche)
 - [ ] **Sarak ka kaam:** ek taraf band, cone, barrier, boards, bulldozer aur loader, mazdoor, kachi sarak ka tukra
 
 *B. Multiplayer: dost ke sath yahi sab*
@@ -54,7 +57,18 @@ Shuru karne se pehle user se poocho:
 - Purani APK, copy ya folder mat hatao jab tak user na kahe ke project mukammal hai.
 
 ## Phone par (Pixel 7a, nayi APK ke sath)
+Landslide, barf, 4X4 stand aur horn: folder `/home/fahad/games/my-game-mountain` (branch `mountain-road`, commit nahi hua), `car-feel` ka SIMULATOR aur naya HUD bhi us mein mila hua hai.
+- [ ] LONG DRIVE, Mansehra se aage: band sarak, machine ka kaam (50 s), phir ek lane khulna; samne se girte patthar; FPS. Ab har drive mein alag jagah aur kam (poore 160 km mein aam taur par 12 landslide, 3 band sarkein; toofan din mein ek; beech mein aane wali gaari ek ke baad 2-5 minute nahi): ginti theek lagti hai ya nahi?
+- [ ] Battakundi se upar barf: phislan kaisi lagti hai (SHAHEEN aur SEHRA), toofan, FPS
+- [ ] 4X4 STAND: gaari badalna aur apni wapas lena
+- [ ] Kharab sarak (Mansehra se aage): jhatka, awaaz, vibration theek lagte hain ya zyada
+- [ ] Barf ke mor: SHAHEEN aur 4x4 ab mudti hain (`SNOW_GRIP` 0.8)
+- [ ] Naye GAS/BRAKE, indicator aur HORN ki jagah: angoothe ko aasan
+- [ ] HORN: button tak ungli, awaaz, beech mein aane wali gaari ka hatna
 - [ ] arrow chhorne par gaari seedhi hoti hai: SHAHEEN, BAAZ R, MUSCLE GT, ENGINE STAGE 3
+- [ ] naye buttons (asli pedal, lever, gol nishan; GAS daayen, BRK us ke baayen, REV lever us ke baayen): har mode mein ungli pohanchti hai, bike aur INSIDE view mein nazar saaf hai
+- [ ] LONG DRIVE > SIMULATOR ON: steering wheel, GAS / BRK pedal (aadha aur poora), GEARS MANUAL ke + / -, ungliyan ek doosre se na takrayen, FPS. Pixel par `build/junoon_hud_0101.apk` lagi hai (commit nahi hua)
+- [ ] INSIDE view: switches wali button (9 khane) se LIGHTS, WIPER, WINDOW, TRACTION, ENGINE: haath ja kar dabata hai; HORN dabaye rakho; barish mein wiper khud; AUTO mein gear ki chhari par haath; FPS. APK `build/junoon_both_0101.apk`
 - [ ] CRUISE ke +10 / -10: ungli aasani se pohanchti hai, GAS ya arrow par ghalti se nahi lagti
 - [ ] TRACTION ON aur OFF ka farq mor mein (MUSCLE GT), geeli sarak aur kachay par
 - [ ] gaari ka ehsaas: brake par naak, gear ka jhatka, vibration ki taqat (SETTINGS mein VIBRATION)
@@ -72,8 +86,10 @@ Shuru karne se pehle user se poocho:
 **iPhone:** 30 December wali build hai (aaj ka kaam us mein nahi). Muft Apple ID par 7 din chalti hai: 2027-01-06 ke qareeb iloader se dobara lagani hogi, app hataye baghair.
 
 ## Abhi khuli khamiyan
-- [ ] FRAME RATE 90: app se bahar ja kar wapas aane par 60 ya 45 ho jata hai (`gfx.gd` `ask_rate`, 2026-12-29)
-- [ ] GPU crash (DEVICE_LOST, Pixel): wajah nahi mili
+- [x] **Redmi Note 9: LONG DRIVE khulte waqt game band, theek ho gaya** (2027-01-01). Wajah: GRAPHICS LOW par Islamabad 20,528 MultiMesh ka tha; engine un ke buffers ki fehrist (56 byte har ek) render thread ke 1 MB stack par rakhta hai. Ab LOW par 40 m ke khaane mein ek hi qism ke darakht (`fantasy_trees.gd` `_kind`): 10,480. HIGH waisa hi (3,866). Redmi par wahi drive (Islamabad -> ABBOTTABAD) 20:57 par khuli, 28 FPS; khari gaari, lambi drive abhi baqi. Test: `tests/pieces_test.gd`. Log `my-game/build/redmi_0101_2041.log`.
+- [ ] GPU crash, Redmi Note 9: nahi aaya (GPU TEST app, registan, 4 x 285 s, 2027-01-01 20:09-20:28). Sirf registan; baqi jagahein nahi dekhin.
+- [ ] GPU crash, **Pixel 7a: abhi khula**. Engine ki sada gendon par bhi aaya (8 mein se 1 start, 2027-01-01 20:04), yani hamari game ke baghair bhi: shak Pixel ke driver ya us khaas phone par. Sab azmaishein `docs/GAME_PLAN.md` 1.6. Aakhri game wala: 2027-01-01 16:46, `build/crash_0101_1646.log`
+- [x] Crash par LONG DRIVE ki jagah zaya nahi hoti: har 10 s save (`main.gd` `_save_drive`; pehle sirf pause aur nayi jagah par). Islamabad shehar ke andar abhi nahi: wahan crash ho to drive shuru se. Test: `tests/menu_test.gd`
 - [ ] `scripts/city_light.gd:139`: lamp ki roshni ke naqshe ke kinare par ek pixel bahar parhta hai; log mein ERROR, game nahi rukti (2027-01-01, LONG DRIVE)
 - [ ] bikes par REV asli brake se tez rokta hai (100 km/h se 17-20 m, brake 28-29 m)
 - [ ] `CARS` ki row 23 "BMW S 1000 RR" asli company ka naam hai: store par dalne se pehle badalna hoga
@@ -91,7 +107,7 @@ Redmi (Mali-G52, 60 Hz), GRAPHICS LOW, valley sample 205 se 12 s, 87 km/h, TRAFF
 | pehle | 48-55 % | nahi naapa | nahi naapa |
 | ab | 4-19 % | 31-43 % | 63 % |
 
-- [ ] **0. Redmi par nayi APK lagao:** `my-game/build/junoon_low.apk` tayyar hai, lagi nahi (phone cable se nikal gaya tha). Pehle saves ka backup. Us par abhi `junoon_fastload.apk` hai, jis mein LOW wala naya kaam nahi.
+- [x] **0. Redmi par nayi APK:** `junoon_both7_0101.apk` lagi (2027-01-01 20:55). Purani saves ka backup `my-game/build/phone_saves_redmi_0101/`.
 - [ ] **1. Phir user se poocho** ke Redmi par ab kaisa lagta hai.
 - [ ] **2. 480 par 5 % se kam.** `TONE_MAPPER_FILMIC` (ACES ki jagah, sirf LOW par) 2 ms bachata hai: khaanon wale fix se pehle is ke sath 3-5 % tha. Rang pheeka hota hai; exposure 1.1, white 2.5, contrast 1.18, saturation 1.15 ACES ke qareeb laga (sirf laptop par dekha). User ko tasveer dikha kar lagao.
 - [ ] **3. Processor ka hissa** (chalte hue har frame, ms): physics 5-9, draw 5, HUD 2-4, scripts 2-3. `Gfx.high()` har dafa file parhta hai: `_process` mein mat bulao.

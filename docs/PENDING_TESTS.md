@@ -4,31 +4,14 @@ Jo test PASS ho jaye, us ki line yahan se hata do. FAIL ho to line rehne do aur 
 Sab ek sath: `GODOT=$(which godot) bash tests/run_all.sh`, kaam wale folder se (`GAME_TEST.md` "Kahan kaam karna hai"), 281 tests, do ghante ke qareeb.
 `car.gd` ya takkar badle to poora suite, warna sirf wo test jin ko tabdeeli chhooti hai. Test ki limit dheeli mat karo (CLAUDE.md).
 
-## Abhi ka haal (2027-01-01, `1c58b23`)
+## Abhi ka haal (2027-01-01 20:15, branch `mountain-road`)
 
-Suite user ke kehne par beech mein roka gaya: 281 mein se **90 PASS, 0 FAIL**, 191 baqi. Ho chuke: sab gaariyon ki drive, upgrades, settings, menu, screens, takkar, room ke usool, free roam ki jagahein, duniya ka naqsha, opening, race maps 0-8, traffic, city traffic, police, islamabad, northern places ki sarkein.
-Alag se PASS: straight on after a bend (sab gaariyan).
+Poora suite (305 tests, 3 ek sath): 301 PASS. 4 FAIL: `from region to region` north, desert, home (waqt naapte hain; akele chalane par teeno PASS) aur `traffic to the north: murree cross` (neeche likha purana). `net_test.sh` aur `roam_test.sh` isi din PASS.
 
-Baqi, zaroori pehle (gaari ka code badla hai):
-- [ ] highway flat out: cars 0 6, 9 10, 11 12, 13 14, 15 16, 17 18, 19 20, 21
-- [ ] bikes; the feel of every car; lights and indicators; sounds
-- [ ] inside of the car (cruise ke +10 / -10 is mein hain, wo hissa akela PASS hua); cabins of all the cars
-- [ ] long drive: all, menu, car, bend
-- [ ] guardrails; road sweep; selftest circuit, open
-- [ ] race map 9; race map 0, two laps
-- [ ] mountain: rest, walls, north, south, trail
-- [ ] desert: land, walls, lost, weather, storm, tracks, town, streets, folk, things, body 11, body 12, lap, lap 7, lap 11, lap 12
-- [ ] north: south, 0 up, 0 down, 1 up, 1 down, 2 up, 2 down, dry, far, stops, life
-- [ ] city: ground, walls, lap, tour
+Us ke baad badla: `main.gd` (10 s save), `fantasy_trees.gd` (LOW). Un ke apne tests PASS (menu, long menu, gfx, pieces, islamabad land); poora suite dobara baqi.
 
-Phir:
-- [ ] long drive, the road: l01 se l39; over the border: 14; drive: 7; exit l04 l06 l11; rest l05 l10; toll l04
-- [ ] northern places, end to end: naran 1, babusar -1, hunza 1, passu -1; through the tunnel: 6; the one behind is freed
-- [ ] motorway: toll plaza; exit motorway, hasan, attock; service areas hasan, attock
-- [ ] beside the streets: 20 jagahein; traffic to the north: 17
-- [ ] from region to region: north, desert, home, ahead
-- [ ] delivery; weather; ground under road; road clear of grass
-- [ ] multiplayer room; free roam together
+Baqi:
+- [ ] `tests/budget_test.gd` (window chahiye). Engine ki tikon-ginti MultiMesh + LOD ko ek copy ginti hai (`docs/GAME_PLAN.md` 1.6), is liye us ki had abhi sach nahi batati.
 
 ## Purane FAIL (sab se pehle wale code par bhi hote hain, user ko maloom hain)
 
@@ -37,7 +20,7 @@ Phir:
 | city walls (car 17) | SHAHANSHAH GT 216 km/h par fawware ke island par ulat jati hai; car 0 PASS |
 | traffic to the north: murree cross | `SEED=7` par 50 s mein ek hi gaari tunnel se guzarti hai; SEED 1, 2, 3 par PASS |
 | multiplayer room | 3 mein se 1-2 dafa FAIL, phir PASS: dobara chalao |
-| from region to region: desert, home | sab se lamba frame 33-37 ms, had 33 ms: laptop par bojh ho to |
+| from region to region: north, desert, home | sab se lamba frame 33-37 ms, had 33 ms: laptop par bojh ho to |
 
 Is list se bahar har FAIL naya bug hai.
 
