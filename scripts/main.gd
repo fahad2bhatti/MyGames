@@ -259,6 +259,11 @@ func _set_up() -> void:
 		menu = Menu.new()
 		add_child(menu)
 		menu.setup(self)
+		var keeper := Timer.new()
+		keeper.wait_time = 10.0 # the game may be closed without a word (GPU crash, docs/GAME_PLAN.md 1.6)
+		keeper.timeout.connect(_save_drive)
+		add_child(keeper)
+		keeper.start()
 		if (city or own is Islamabad) and race == null:
 			_traffic(Gfx.traffic() > 0)
 	elif own == null:
@@ -1304,9 +1309,7 @@ func _set_paused(on: bool) -> void:
 	_pause_ui.visible = on
 	if on: # pedals held into the pause are off until pressed again; the app may not come back
 		_look_finger = -1
-		_save_km()
-		if own is Long and menu and Menu.page == "":
-			own.keep()
+		_save_drive()
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
 		_horn_down = false
 		if _horn_snd:
@@ -1554,6 +1557,11 @@ func _watch_fps(delta: float) -> void:
 
 func _exit_tree() -> void:
 	_save_km()
+
+func _save_drive() -> void:
+	_save_km()
+	if own is Long and menu and Menu.page == "":
+		own.keep()
 
 func _save_km() -> void:
 	if car:

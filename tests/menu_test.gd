@@ -383,6 +383,9 @@ func _run() -> void:
 	main = current_scene
 	menu = main.menu
 	_check(main.map_name == menu.Long.place_at(269400.0) and main.own.loading(main.car.global_position).begins_with("BALAKOT  7") and main.own.facing < 0.0, "from Naran down to Balakot: %s, %s" % [main.map_name, main.own.loading(main.car.global_position)])
+	DirAccess.remove_absolute(menu.Long.FILE)
+	await create_timer(10.5, false).timeout
+	_check(absf(menu.Long.kept().get("m", 0.0) - 269400.0) < 300.0, "ten seconds on the road and the place is kept, without a pause: %s" % menu.Long.kept())
 	var cfg := ConfigFile.new()
 	for k: Array in [["m", 63400.0], ["way", -1], ["goal", "HARIPUR"]]:
 		cfg.set_value("long", k[0], k[1])
