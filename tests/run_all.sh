@@ -45,6 +45,7 @@ run "the opening" --script res://tests/intro_test.gd
 for t in 0 1 2 3 4 5 6 7 8 9; do run "race map $t" --fixed-fps 60 --script res://tests/tracks_test.gd -- $t; done
 run "race map 0, two laps" --fixed-fps 60 --script res://tests/tracks_test.gd -- 0 2
 run "light picture on a slow phone" --script res://tests/gfx_test.gd
+run "pieces of the biggest map on LOW" --script res://tests/pieces_test.gd
 run "road sweep" --script res://tests/road_sweep.gd
 run "sounds" --script res://tests/sound_test.gd
 run "traffic" --script res://tests/traffic_test.gd

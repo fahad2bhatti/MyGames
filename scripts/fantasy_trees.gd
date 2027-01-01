@@ -354,13 +354,19 @@ func grove(at: Array[Transform3D], tints: Array[Color], bare := false, snow := 0
 						mi_bb.visibility_range_end = reach + wide
 	_turn += 1
 
+# On LOW all in one small square are of one kind, near by and far off. With three kinds in each, Islamabad was 20,500 MultiMeshes:
+# the engine lists their buffers on the stack of the phone's render thread (1 MB), and the game was gone while it loaded (Redmi, tests/pieces_test.gd)
+func _kind(i: int, p: Vector3, n: int, high: bool) -> int:
+	return (_turn + i) % n if high else absi(hash(Vector2i(floori(p.x / CHUNK_LOW), floori(p.z / CHUNK_LOW)))) % n
+
 # The trees of one grove by square and kind: Vector2i -> kind -> [Array[Transform3D], Array[Color]]
 func _split(at: Array[Transform3D], tints: Array[Color], n_kinds: int, side: float) -> Dictionary:
+	var high := Gfx.high() # reads a file
 	var chunks := {}
 	for i in at.size():
 		var t := at[i]
 		var c := Vector2i(floori(t.origin.x / side), floori(t.origin.z / side))
-		var v := (_turn + i) % n_kinds
+		var v := _kind(i, t.origin, n_kinds, high)
 		if not chunks.has(c):
 			chunks[c] = {}
 		if not chunks[c].has(v):
@@ -373,13 +379,14 @@ func _split(at: Array[Transform3D], tints: Array[Color], n_kinds: int, side: flo
 func bushes(at: Array[Transform3D], tints: Array[Color], snow := 0.0, reach := BUSH_REACH) -> void:
 	if at.is_empty():
 		return
-	var r := reach * (1.0 if Gfx.high() else 0.65)
-	var side := CHUNK if Gfx.high() else CHUNK_LOW
+	var high := Gfx.high()
+	var r := reach * (1.0 if high else 0.65)
+	var side := CHUNK if high else CHUNK_LOW
 	var chunks := {}
 	for i in at.size():
 		var t := at[i]
 		var c := Vector2i(floori(t.origin.x / side), floori(t.origin.z / side))
-		var v := (_turn + i) % BUSHES
+		var v := _kind(i, t.origin, BUSHES, high)
 		if not chunks.has(c):
 			chunks[c] = {}
 		if not chunks[c].has(v):
