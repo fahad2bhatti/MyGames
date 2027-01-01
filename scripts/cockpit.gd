@@ -18,6 +18,9 @@ const YOKE := deg_to_rad(65.0)       # a wheel that is not round turns only this
 const GRIP := deg_to_rad(8.0)        # the hands are this much above a quarter to three
 const WRIST := Vector3(0.046, -0.030, -0.112) # in the left hand, as in models/hands.py
 const SHIFT_TIME := 0.5              # s the hand is off the wheel for a gear
+const TOUCH := 0.22                  # s a hand takes from the wheel to a switch
+const GLANCE := Vector2(-0.22, -0.24)  # rad: the keys of the windows lie low on the door
+const TIP := Vector3(0.040, 0.029, 0.060) # of the left forefinger, in models/hands.py's Point_L
 const WIPE := 1.5                    # s a wiper takes there and back
 const NIGHT_LIGHT := 0.6             # of the lamp over the dashboard
 const LAYER := 2                     # no direct sun and no contact shadow of the car in here, see main.gd
@@ -55,7 +58,16 @@ var _up := false           # the last change was to a higher gear
 var _busy := 0.0           # s left of a gear change
 var _stick := Vector3.ZERO # where the lever stands: left, turned, forwards
 var _by_hand := false      # this change needs the lever
+var _nudge := false        # ...which only tips and comes back
 var _reach := 0.0          # 0 the left hand is on the wheel .. 1 on the lever
+var _points: Array[Node3D] = [] # the hands with the forefinger out
+var _jobs := [[], []]      # of each hand: [where, what it does], the first one is being done
+var _go := [0.0, 0.0]      # 0 on the wheel .. 1 on the switch
+var _spot := [Vector3.ZERO, Vector3.ZERO]
+var _window_key := Vector3.ZERO
+var horn := false          # the right hand lies on the hub
+var wiping := false        # the switch; the driver works it as rain begins and ends
+var _unwiped := 0.0        # 0..1: how far the drops have closed again over a glass that nobody wipes
 var _wipers: Array[Node3D] = []
 var _swing := 0.0          # rad, a turn is there and back; it counts on, so that no two wipes leave the same drops
 var _rain := 0.0           # outside, 0..1
@@ -130,6 +142,8 @@ func setup(car: VehicleBody3D) -> void:
 func show_inside(on: bool) -> void:
 	visible = on
 	look = Vector2.ZERO
+	if not on: # nobody sees the hands: what they were about to do is done
+		finish()
 	for n in _hidden:
 		n.layers = n.layers & ~1 | OUT if on else n.layers & ~OUT | 1
 
@@ -137,7 +151,8 @@ func turn_head(by: Vector2) -> void: # rad, as a finger moves over the screen
 	look = Vector2(clampf(look.x + by.x, -HEAD.x, HEAD.x), clampf(look.y + by.y, -HEAD.y, HEAD.y * 0.6))
 
 func head() -> Transform3D: # on the car's body
-	return Transform3D(Basis.from_euler(Vector3(PITCH + look.y, PI + look.x, 0)), eye)
+	var glance := smoothstep(0.0, 1.0, _go[1]) * GLANCE if _spot[1] == _window_key else Vector2.ZERO
+	return Transform3D(Basis.from_euler(Vector3(PITCH + look.y + glance.y, PI + look.x + glance.x, 0)), eye)
 
 func sway() -> Vector3: # m the driver's head is thrown about: forwards on the brakes, outwards in a bend
 	return Vector3(clampf(_car.feel.g.x * -0.02, -0.035, 0.035), 0.0, clampf(_car.feel.g.z * -0.03, -0.035, 0.035))
@@ -159,6 +174,73 @@ func _build_hands() -> void:
 			mi.set_surface_override_material(s, m)
 	_hands = [model.get_node("Hand_L"), model.get_node("Hand_R")]
 	_arms = [model.get_node("Arm_L"), model.get_node("Arm_R")]
+	_points = [model.get_node("Point_L"), model.get_node("Point_R")]
+	_find_window_key()
+
+# The keys on the arm rest of the driver's door carry white signs (models/cabins.py, doors()): the middle of these.
+func _find_window_key() -> void:
+	_window_key = _wheel.position + Vector3(-0.28, -0.04, 0.06) # SHAHEEN's, from models/cockpits.py
+	var signs: MeshInstance3D = get_child(0).get_node_or_null("In_Sign")
+	if signs == null or told.open:
+		return
+	var box := AABB()
+	for s in signs.mesh.get_surface_count():
+		for v: Vector3 in signs.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+			var p := signs.transform * v
+			var from := p - _wheel.position
+			if from.x < -0.2 and from.y < 0.0 and absf(from.z) < 0.08:
+				box = box.expand(p) if box.has_surface() or box.position else AABB(p, Vector3.ZERO)
+	if box.position:
+		_window_key = box.get_center()
+
+# The hand that is nearer goes to the switch, and `act` is done as it touches.
+func press(what: String, act: Callable) -> void:
+	_jobs[0 if _place(what).x > _wheel.position.x else 1].append([what, act])
+
+func finish() -> void: # without waiting for the hands
+	for jobs: Array in _jobs:
+		for job: Array in jobs:
+			if job and job[1].is_valid():
+				job[1].call()
+		jobs.clear()
+	_go = [0.0, 0.0]
+
+func _place(what: String) -> Vector3: # where the finger goes
+	var n: Vector3 = _rest[_wheel].basis.y
+	var start: Vector3 = (get_child(0).get_node("Lamp_Start") as Node3D).position
+	match what:
+		"horn":
+			return _wheel.position + n * 0.03
+		"wiper", "signal": # the stalks behind the wheel
+			return _wheel.position - n * 0.03 + Vector3.RIGHT * (told.rim + 0.02) * (1.0 if what == "wiper" else -1.0) + Vector3.UP * 0.05
+		"window": # on the driver's door
+			return _window_key
+		"lights", "traction": # two keys on the centre screen, or beside START
+			var side := 1.0 if what == "traction" else -1.0
+			var screen: MeshInstance3D = get_child(0).get_node_or_null("Screen_Centre")
+			if screen == null:
+				return start + Vector3.RIGHT * 0.045 * side
+			var size := screen.get_aabb().size
+			var h := minf(size.x, size.y)
+			return screen.transform * Vector3(-side * h * 0.17, -size.y * 0.5 + h * 0.075, 0.0)
+	return start
+
+func _work(delta: float) -> void:
+	if horn and _jobs[1].is_empty():
+		_jobs[1].append(["horn", Callable()])
+	for i in 2:
+		var jobs: Array = _jobs[i]
+		if jobs.is_empty() or jobs[0].is_empty() or (_go[i] == 0.0 and i == 0 and _reach > 0.0): # on its way back, or at the gear lever
+			_go[i] = move_toward(_go[i], 0.0, delta / TOUCH)
+			if _go[i] == 0.0 and jobs and jobs[0].is_empty():
+				jobs.pop_front()
+			continue
+		_spot[i] = _place(jobs[0][0])
+		_go[i] = move_toward(_go[i], 1.0, delta / TOUCH)
+		if _go[i] == 1.0 and not (horn and jobs[0][0] == "horn"):
+			if jobs[0][1].is_valid():
+				jobs[0][1].call()
+			jobs[0] = []
 
 func _place_hands() -> void:
 	var n: Vector3 = _rest[_wheel].basis.y # to the driver
@@ -174,6 +256,17 @@ func _place_hands() -> void:
 			at = at.interpolate_with(Transform3D(fist, top), k)
 			at.origin.y += 0.03 * sin(PI * k)
 			elbow = elbow.lerp(top + Vector3(-0.10, -0.12, -0.34), k)
+		var flat: bool = _jobs[i].size() > 0 and _jobs[i][0].size() > 0 and _jobs[i][0][0] == "horn" # the fist, not a finger
+		if _go[i] > 0.0:
+			var k := smoothstep(0.0, 1.0, _go[i])
+			var tilt := Basis(Vector3.RIGHT, 0.7 if _spot[i] == _window_key else 0.0) # those keys lie flat on the arm rest
+			var tip := Vector3.ZERO if flat else tilt * (TIP * Vector3(side, 1, 1))
+			at = at.interpolate_with(Transform3D(tilt, _spot[i] - tip), k)
+			at.origin.z -= 0.05 * sin(PI * k) # over the rim
+			elbow = elbow.lerp(_spot[i] + Vector3(-0.10 * side, -0.16, -0.40), k)
+		_points[i].visible = _go[i] > 0.4 and not flat
+		_hands[i].visible = not _points[i].visible
+		_points[i].transform = at
 		_hands[i].transform = at
 		var wrist := at * Vector3(WRIST.x * side, WRIST.y, WRIST.z)
 		_arms[i].transform = Transform3D(Basis.looking_at(elbow - wrist), wrist)
@@ -183,25 +276,27 @@ static func _at(p: Array) -> Vector3:
 
 # The paddles are pulled, a lever moves with the hand on it: through its gate (gate), back and forth (push), between R, N and D (select, knob).
 func _change_gear(gear: String, kmh: float, delta: float) -> void:
-	if gear != _gear and (not gear.is_valid_int() or not _gear.is_valid_int() or absf(kmh - _gear_kmh) > 4.0): # not at every wink of a speed that hovers there
+	if gear != _gear and (not gear.is_valid_int() or not _gear.is_valid_int() or _car.box or absf(kmh - _gear_kmh) > 4.0): # not at every wink of a speed that hovers there
 		var before := _slot()
 		_up = "RN123456".find(gear) > "RN123456".find(_gear)
 		_gear = gear
 		_gear_kmh = kmh
-		_by_hand = _slot() != before
+		_nudge = _lever != null and _car.box != null and gear.is_valid_int() and told.lever.kind in ["select", "knob"] # SIMULATOR: an automatic's lever is tipped for each gear
+		_by_hand = _slot() != before or _nudge
 		if _by_hand or not _paddles.is_empty():
 			_busy = SHIFT_TIME
-	_busy = maxf(_busy - delta, 0.0)
+	if _go[0] == 0.0: # the hand is free
+		_busy = maxf(_busy - delta, 0.0)
 	var pull := sin(PI * clampf(_busy / SHIFT_TIME * 2.0 - 1.0, 0.0, 1.0))
 	for i in _paddles.size():
-		_paddles[i].basis = _rest[_paddles[i]].basis * Basis(Vector3.UP, (0.0 if _up == (i == 1) else pull) * (i * 2 - 1) * 0.16)
+		_paddles[i].basis = _rest[_paddles[i]].basis * Basis(Vector3.UP, (0.0 if _nudge or _up == (i == 1) else pull) * (i * 2 - 1) * 0.16)
 	if not _lever:
 		return
-	_reach = move_toward(_reach, float(_busy > 0.16 and _by_hand), delta / 0.16)
+	_reach = move_toward(_reach, float(_busy > 0.16 and _by_hand and _go[0] == 0.0), delta / 0.16)
 	if _reach > 0.9 or _busy == 0.0:
 		var to := _slot()
-		if told.lever.kind == "push":
-			to = Vector3(0.0, 0.0, -1.0 if _up else 1.0) * sin(PI * clampf((_busy - 0.12) / 0.24, 0.0, 1.0))
+		if told.lever.kind == "push" or _nudge:
+			to += (Vector3.UP if told.lever.kind == "knob" else Vector3.BACK) * (-1.0 if _up else 1.0) * sin(PI * clampf((_busy - 0.12) / 0.24, 0.0, 1.0))
 		_stick = _stick.move_toward(to, delta * 14.0)
 	_lever.basis = Basis.from_euler(Vector3(_stick.z * 0.17, _stick.y * 0.35, -_stick.x * 0.20))
 
@@ -230,6 +325,7 @@ uniform vec4 wiper[2];      // where it turns, its length: metres on the plane o
 uniform vec2 arc;           // rad: where it lies, how far it swings
 uniform float swing = 0.0;  // rad, a turn is there and back
 uniform float wet = 0.0;
+uniform float unwiped = 0.0; // 0..1: the wipers stand still
 uniform float speed = 0.0;  // 0..1: the wind draws the drops out
 uniform vec3 tone : source_color = vec3(0.6);
 varying vec2 at;
@@ -272,6 +368,7 @@ vec4 drops(vec2 p, float n, float share, float age, float seed) {
 }
 void fragment() {
 	vec2 last = front ? wiped(UV) : vec2(1.0, 0.0);
+	last.x = min(last.x + unwiped, 1.0);
 	float dry = last.x < 1.0 ? last.x : 1.0;
 	float slow = last.x < 1.0 ? last.y : floor(TIME * 0.4 + hash(floor(at * 20.0)).x); // nobody wipes there: new ones now and then
 	vec4 a = drops(at, 46.0, (last.x < 1.0 ? 0.42 : front ? 0.80 : 0.50) * wet, dry * 1.3, slow);
@@ -297,6 +394,8 @@ func _rain_on(up: Array, front: bool) -> ShaderMaterial:
 
 # wet: how hard it rains on the car, 0..1; air: the light outside; dark: the lamps are needed in here
 func weather(wet: float, air: Color, dark: bool) -> void:
+	if not _wipers.is_empty() and (wet > 0.0) != (_rain > 0.0) and wiping != (wet > 0.0):
+		press("wiper", func(): wiping = _rain > 0.0)
 	_rain = wet
 	_dark = dark
 	for m in _drops:
@@ -306,13 +405,16 @@ func _wipe(delta: float) -> void:
 	_wet = move_toward(_wet, _rain, delta * 0.7)
 	if _wipers.is_empty():
 		return
-	if _rain > 0.0 and _power > 0.5 or fmod(_swing, TAU) > 0.1: # they finish their way
+	var go := wiping and _power > 0.5 or fmod(_swing, TAU) > 0.1 # they finish their way
+	_unwiped = move_toward(_unwiped, float(not go), delta / WIPE)
+	if go:
 		_swing = fmod(_swing + TAU * delta / WIPE, TAU * 64.0)
 	for w in _wipers:
 		w.basis = _rest[w].basis * Basis(Vector3.UP, told.arc[0] + told.arc[1] * (0.5 - 0.5 * cos(_swing)))
 	for m in _drops:
 		m.set_shader_parameter("wet", _wet)
 		m.set_shader_parameter("swing", _swing)
+		m.set_shader_parameter("unwiped", _unwiped)
 		m.set_shader_parameter("speed", clampf(_car.linear_velocity.length() / 45.0, 0.0, 1.0))
 	(get_child(0).get_node("Glass_Front") as Node3D).visible = _wet > 0.01
 	for p: MeshInstance3D in _panes:
@@ -614,6 +716,7 @@ func update(delta: float, rpm: float, gear: String, kmh: float, starting: bool, 
 	for p: Node3D in _panes:
 		p.position = _rest[p].origin - _rest[p].basis.y * _panes[p] * smoothstep(0.0, 1.0, _glass)
 	_power = move_toward(_power, float(_car.engine_on or starting), delta * 2.5)
+	_work(delta)
 	_change_gear(gear, kmh, delta)
 	_place_hands()
 	_wipe(delta)

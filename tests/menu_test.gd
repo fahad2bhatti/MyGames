@@ -254,6 +254,7 @@ func _run() -> void:
 	menu._delivery_btn.pressed.emit()
 	await _frames(3)
 	_check(main.story.drop > 0 and paused and main.story._card != null, "delivery: job card")
+	_check(main.cam.global_position.distance_to(main.car.global_position) < 15.0, "the camera stands behind the car under the card")
 	menu._back()
 	menu._city_btn.pressed.emit()
 	await _frames(3)

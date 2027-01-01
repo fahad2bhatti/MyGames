@@ -14,6 +14,9 @@ const Pak := preload("res://scripts/pak.gd") # an Islamabad too
 const Long := preload("res://scripts/long.gd") # and this a Pak
 const Look := preload("res://scripts/look.gd")
 const Car := preload("res://scripts/car.gd")
+const Gearbox := preload("res://scripts/gearbox.gd")
+const Hud := preload("res://scripts/hud.gd")
+const SimPad := preload("res://scripts/sim_pad.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Sound := preload("res://scripts/sound.gd")
 const Traffic := preload("res://scripts/traffic.gd")
@@ -85,8 +88,20 @@ var _engine_btn: Button
 var _cruise_btn: Button
 var _faster_btns := {} # km/h more or less for the cruise control -> its button
 var _traction_btn: Button
+var _sim_btn: Button
+var _plain_btns: Array[Button] = [] # the arrows, GAS and BRK, which SIMULATOR replaces
+var _sim_pads: Array[Control] = []  # by these: steering wheel, gas, brake
+var _gear_btns: Array[Button] = []  # AUTO / MANUAL, +, -
 var _window_btn: Button
+var _wiper_btn: Button
+var _more_btn: Button          # opens the row of switches
+var _row_used := 0             # ms: the last touch of the row
+const ROW_OPEN := 5000         # ms: then it shuts by itself, seen from INSIDE it covers the road
+var _switches: Array[Button] = [] # that row
 var _lights_btn: Button
+var _horn_btn: Button
+var _horn_down := false
+var _horn_snd: AudioStreamPlayer
 var _signal_btns := {} # 1: left, -1: right
 var _ticked := false   # the relay of the indicators
 const CHASE_FOV := Vector2(55.0, 66.0) # deg, standing and fast: a longer lens than the other views, the car is big and not stretched
@@ -614,7 +629,7 @@ func _puffs(amount: int, life: float, size: float, grow_to: float, alpha: float)
 	return p
 
 func _spark_emitter(amount: int) -> CPUParticles3D:
-	var p := _puffs(amount, 0.4, 0.09, 1.0, 1.0)
+	var p := _puffs(amount, 0.4, 0.04, 1.0, 1.0)
 	p.color = Color(1.0, 0.75, 0.3)
 	p.initial_velocity_min = 3.0
 	p.initial_velocity_max = 8.0
@@ -771,15 +786,16 @@ func _build_touch_ui() -> void:
 	ui.add_child(fps_label)
 	var white := Color(0.4, 0.8, 1.0)
 	var holds := [
-		["\u25C0", "steer", 1.0, white, Vector2(0.025, 0.66), Vector2(0.11, 0.26), 0.09],
-		["\u25B6", "steer", -1.0, white, Vector2(0.155, 0.66), Vector2(0.11, 0.26), 0.09],
-		["GAS", "throttle", 1.0, Color(0.3, 0.9, 0.4), Vector2(0.845, 0.42), Vector2(0.10, 0.16), 0.055],
-		["BRK", "brake", 1.0, Color(1.0, 0.3, 0.25), Vector2(0.845, 0.60), Vector2(0.10, 0.16), 0.055],
-		["REV", "throttle", -1.0, Color(1.0, 0.75, 0.15), Vector2(0.845, 0.78), Vector2(0.10, 0.16), 0.055],
+		["\u25C0", "steer", 1.0, white, Vector2(0.025, 0.66), Vector2(0.11, 0.26), 0.09, "push", "steer_left"],
+		["\u25B6", "steer", -1.0, white, Vector2(0.155, 0.66), Vector2(0.11, 0.26), 0.09, "push", "steer_right"],
+		["GAS", "throttle", 1.0, Color(0.3, 0.9, 0.4), Vector2(0.853, 0.47), Vector2(0.095, 0.47), 0.055, "gas", ""],
+		["BRK", "brake", 1.0, Color(1.0, 0.3, 0.25), Vector2(0.728, 0.61), Vector2(0.116, 0.33), 0.055, "brake", ""],
+		["REV", "throttle", -1.0, Color(1.0, 0.75, 0.15), Vector2(0.638, 0.76), Vector2(0.08, 0.18), 0.055, "lever", ""],
 	]
 	# The pedals stay 5 % off the edge: a palm on the edge makes Android cancel the thumb, and GAS lets go.
 	for d in holds:
 		var b := _mk_btn(d[0], d[3], d[4], d[5], d[6])
+		Hud.dress(b, d[7], d[8], "knob" if d[7] == "lever" else "plate" if d[7] in ["gas", "brake"] else "", d[3])
 		b.button_down.connect(func(): car.set(d[1] + "_override", d[2]))
 		b.button_up.connect(func(): car.set(d[1] + "_override", 0.0))
 		b.process_mode = Node.PROCESS_MODE_ALWAYS # let go on the pause screen: a button that misses it ignores the next press
@@ -787,10 +803,14 @@ func _build_touch_ui() -> void:
 		if d[1] == "steer":
 			b.add_to_group(&"steer_button") # settings.gd hides and shows them
 			b.visible = not Settings.tilt()
+		if d[0] != "REV":
+			_plain_btns.append(b)
 		ui.add_child(b)
+	_build_sim(ui)
 
 	# CAM cycles chase -> high chase -> hood -> inside.
-	var camb := _mk_btn("CHASE", Color(0.35, 0.65, 1.0), Vector2(0.885, 0.04), Vector2(0.1, 0.11), 0.045)
+	var camb := _mk_btn("CHASE", Color(0.35, 0.65, 1.0), Vector2(0.867, 0.03), Vector2(0.08, 0.14), 0.045)
+	Hud.dress(camb, "push", "camera", "under", Color(0.35, 0.65, 1.0))
 	camb.pressed.connect(func():
 		cam_mode = (cam_mode + 1) % CAM_MODES.size()
 		if CAM_MODES[cam_mode] == "INSIDE" and not Cockpit.has(car.spec):
@@ -799,34 +819,63 @@ func _build_touch_ui() -> void:
 		_show_inside(CAM_MODES[cam_mode] == "INSIDE")
 		camb.text = "RIDER" if car.front_rotor and CAM_MODES[cam_mode] == "INSIDE" else CAM_MODES[cam_mode])
 	ui.add_child(camb)
-	var pb := _mk_btn("II", Color(1.0, 1.0, 1.0), Vector2(0.775, 0.04), Vector2(0.09, 0.11), 0.05)
+	var pb := _mk_btn("II", Color(1.0, 1.0, 1.0), Vector2(0.775, 0.03), Vector2(0.08, 0.14), 0.05)
+	Hud.dress(pb, "push", "pause", "", Color.WHITE)
 	pb.pressed.connect(_set_paused.bind(true))
 	ui.add_child(pb)
 	_build_pause_ui()
 
 	# The car's own switches, between the map and the arrows.
 	var small := 0.031 * minf(_ui_size.x / _ui_size.y / 2.1, 1.0) # the words fit on a tablet too
-	_engine_btn = _mk_btn("", Color(1.0, 0.3, 0.25), Vector2(0.025, 0.47), Vector2(0.082, 0.13), small)
-	_engine_btn.pressed.connect(_switch_engine)
-	_cruise_btn = _mk_btn("", Color(0.3, 0.9, 0.4), Vector2(0.115, 0.47), Vector2(0.082, 0.13), small)
-	_cruise_btn.pressed.connect(func():
+	_engine_btn = _mk_btn("", Color(1.0, 0.3, 0.25), Vector2(0.025, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_engine_btn, "push", "", "all", Color(1.0, 0.3, 0.25))
+	_engine_btn.pressed.connect(_by_hand.bind("engine", _switch_engine))
+	_cruise_btn = _mk_btn("", Color(0.3, 0.9, 0.4), Vector2(0.115, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_cruise_btn, "push", "cruise", "under", Color(0.3, 0.9, 0.4))
+	_cruise_btn.pressed.connect(func(): # its keys are on the wheel, under the thumb
 		var v := car.linear_velocity.dot(car.global_basis.z)
 		car.cruise = v if car.cruise == 0.0 and v > car.CRUISE_MIN and car.engine_on else 0.0)
 	for by: int in [10, -10]: # beside the arrows, while it is on
 		_faster_btns[by] = _mk_btn("%+d" % by, Color(0.3, 0.9, 0.4), Vector2(0.285, 0.66 if by > 0 else 0.80), Vector2(0.07, 0.12), 0.045)
+		Hud.dress(_faster_btns[by], "paddle", "", "all", Color(0.3, 0.9, 0.4))
 		_faster_btns[by].pressed.connect(func(): car.cruise = clampf(car.cruise + by / 3.6, car.CRUISE_MIN, car.spec.top_kmh / 3.6) if car.cruise > 0.0 else 0.0)
 		ui.add_child(_faster_btns[by])
-	_window_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.47), Vector2(0.082, 0.13), small)
-	_window_btn.pressed.connect(func(): cockpit.windows_down = not cockpit.windows_down)
-	# Lights and indicators, left of the pedals: the car stays clear.
-	_lights_btn = _mk_btn("", Color(0.95, 0.95, 0.8), Vector2(0.712, 0.66), Vector2(0.122, 0.12), small)
-	_lights_btn.pressed.connect(func(): weather.switch_lights())
-	_traction_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.712, 0.52), Vector2(0.122, 0.12), small)
-	_traction_btn.pressed.connect(func(): Settings.set_traction(not Settings.traction()))
+	_window_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_window_btn, "push", "window", "under", Color(0.35, 0.65, 1.0))
+	_window_btn.pressed.connect(_by_hand.bind("window", func(): cockpit.windows_down = not cockpit.windows_down))
+	_wiper_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_wiper_btn, "push", "wiper", "under", Color(0.35, 0.65, 1.0))
+	_wiper_btn.pressed.connect(_by_hand.bind("wiper", func(): cockpit.wiping = not cockpit.wiping))
+	_more_btn = _mk_btn("", Color.WHITE, Vector2(0.025, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_more_btn, "push", "more", "", Color.WHITE)
+	_more_btn.text = "SWITCHES"
+	_more_btn.toggled.connect(func(_on: bool): _row_used = Time.get_ticks_msec())
+	_horn_btn = _mk_btn("HORN", Color(1.0, 0.8, 0.25), Vector2(0.866, 0.32), Vector2(0.082, 0.14), small)
+	Hud.dress(_horn_btn, "push", "horn", "", Color(1.0, 0.8, 0.25))
+	_horn_btn.button_down.connect(func(): _horn_down = true)
+	_horn_btn.button_up.connect(func(): _horn_down = false)
+	_horn_btn.process_mode = Node.PROCESS_MODE_ALWAYS # as GAS, see above
+	_horn_btn.visibility_changed.connect(_horn_btn.notification.bind(Control.NOTIFICATION_FOCUS_EXIT))
+	ui.add_child(_horn_btn)
+	_horn_snd = AudioStreamPlayer.new()
+	_horn_snd.bus = &"WORLD"
+	_horn_snd.volume_db = -8.0
+	_horn_snd.stream = Traffic._horn(Traffic.HORNS["small" if car.front_rotor else "car"])
+	add_child(_horn_snd)
+	_lights_btn = _mk_btn("", Color(0.95, 0.95, 0.8), Vector2(0.205, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_lights_btn, "push", "lights", "under", Color(0.3, 0.95, 0.4)) # green, as on a dashboard
+	_lights_btn.pressed.connect(_by_hand.bind("lights", func(): weather.switch_lights()))
+	_traction_btn = _mk_btn("", Color(0.35, 0.65, 1.0), Vector2(0.205, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_traction_btn, "push", "traction", "under", Color(1.0, 0.7, 0.15))
+	_traction_btn.pressed.connect(_by_hand.bind("traction", func(): Settings.set_traction(not Settings.traction())))
 	for way: int in [1, -1]:
-		_signal_btns[way] = _mk_btn("\u25C1" if way == 1 else "\u25B7", Color(1.0, 0.62, 0.1), Vector2(0.712 if way == 1 else 0.777, 0.80), Vector2(0.057, 0.12), 0.05)
-		_signal_btns[way].pressed.connect(func(): car.lamps.press(way))
-	for b: Button in [_engine_btn, _cruise_btn, _window_btn, _lights_btn, _traction_btn, _signal_btns[1], _signal_btns[-1]]:
+		_signal_btns[way] = _mk_btn("\u25C1" if way == 1 else "\u25B7", Color(1.0, 0.62, 0.1), Vector2(0.79 if way == 1 else 0.882, 0.185), Vector2(0.05, 0.12), 0.05) # out of the thumbs' way: over the brake they were hit by mistake
+		Hud.dress(_signal_btns[way], "push", "left" if way == 1 else "right", "", Color(0.2, 0.95, 0.35))
+		_signal_btns[way].pressed.connect(_by_hand.bind("signal", func(): car.lamps.press(way)))
+	_switches = [_engine_btn, _lights_btn, _wiper_btn, _window_btn, _traction_btn, _cruise_btn, _sim_btn]
+	for b: Button in _switches:
+		b.pressed.connect(func(): _row_used = Time.get_ticks_msec())
+	for b: Button in [_more_btn, _engine_btn, _cruise_btn, _window_btn, _wiper_btn, _lights_btn, _traction_btn, _signal_btns[1], _signal_btns[-1]]:
 		b.toggle_mode = true # lit while on, see _show_switches
 		ui.add_child(b)
 
@@ -897,7 +946,7 @@ func _build_touch_ui() -> void:
 	_close_label = _hud_label(0.045, HORIZONTAL_ALIGNMENT_RIGHT)
 	_close_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
 	_close_label.size = Vector2(_ui_size.x * 0.3, _ui_size.y * 0.07)
-	_close_label.position = Vector2(_ui_size.x * 0.685, _ui_size.y * 0.25) # right edge, between CHASE and GAS: the road stays clear
+	_close_label.position = Vector2(_ui_size.x * 0.48, _ui_size.y * 0.25) # up to the indicators
 	_close_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_close_label.modulate.a = 0.0
 	ui.add_child(_close_label)
@@ -905,6 +954,60 @@ func _build_touch_ui() -> void:
 	if cf.load(BEST_FILE) == OK:
 		_best_lap = cf.get_value("lap", "best", -1.0)
 	_lap_prev = 0.0 # lap fraction, not an angle
+
+# SIMULATOR, a switch on LONG DRIVE only: the finger turns a wheel and presses pedals, and the gears count.
+func _build_sim(ui: CanvasLayer) -> void:
+	var wide := minf(0.42 * _ui_size.y, 0.26 * _ui_size.x)
+	for d: Array in [ # the pedals lie where GAS and BRK are
+		["", "steer", Vector2(maxf(0.145 * _ui_size.x - wide * 0.5, 0.008 * _ui_size.x), 0.985 * _ui_size.y - wide), Vector2.ONE * wide],
+		["gas", "throttle", Vector2(0.853, 0.47) * _ui_size, Vector2(0.095, 0.47) * _ui_size],
+		["brake", "brake", Vector2(0.728, 0.61) * _ui_size, Vector2(0.116, 0.33) * _ui_size],
+	]:
+		var pad := SimPad.new()
+		pad.part = d[0]
+		pad.wheel = d[1] == "steer"
+		pad.position = d[2]
+		pad.size = d[3]
+		pad.visible = false
+		pad.moved.connect(func(v: float): car.set(d[1] + "_override", v))
+		_sim_pads.append(pad)
+		ui.add_child(pad)
+	var small := 0.031 * minf(_ui_size.x / _ui_size.y / 2.1, 1.0)
+	_sim_btn = _mk_btn("", Color(1.0, 0.8, 0.25), Vector2(0.295, 0.425), Vector2(0.075, 0.135), small)
+	Hud.dress(_sim_btn, "push", "wheel", "under", Color(1.0, 0.8, 0.25))
+	_sim_btn.toggle_mode = true
+	_sim_btn.pressed.connect(func(): Settings.set_sim(not Settings.sim()))
+	ui.add_child(_sim_btn)
+	for d: Array in [["", 0.60, small], ["+", 0.335, 0.06], ["\u2212", 0.465, 0.06]]:
+		var b := _mk_btn(d[0], Color(1.0, 0.8, 0.25), Vector2(0.638, d[1]), Vector2(0.08, 0.15 if d[0] == "" else 0.12), d[2])
+		Hud.dress(b, "lever" if d[0] == "" else "paddle", "", "knob" if d[0] == "" else "all", Color(1.0, 0.8, 0.25))
+		b.visible = false
+		b.pressed.connect(func():
+			if d[0] == "":
+				Settings.set_manual(not Settings.manual())
+			elif car.box:
+				car.box.shift(1 if d[0] == "+" else -1))
+		_gear_btns.append(b)
+		ui.add_child(b)
+
+func _show_sim() -> void:
+	var can: bool = Islamabad.long and car.front_rotor == null
+	var on := can and Settings.sim()
+	if on != (car.box != null):
+		car.box = Gearbox.new(car.spec.top_kmh, car.linear_velocity.dot(car.global_basis.z)) if on else null
+	if on:
+		car.box.manual = Settings.manual()
+	_sim_btn.visible = can
+	_sim_btn.text = "SIMULATOR\n" + ("ON" if on else "OFF")
+	_sim_btn.set_pressed_no_signal(on)
+	for k in _plain_btns.size(): # the first two are the arrows
+		_plain_btns[k].visible = not on and (k > 1 or not Settings.tilt())
+	for k in _sim_pads.size():
+		_sim_pads[k].visible = on and (k > 0 or not Settings.tilt())
+	_sim_pads[0].modulate.a = 0.3 if CAM_MODES[cam_mode] == "INSIDE" else 1.0 # the lever and the switches are behind it, and the real wheel turns
+	_gear_btns[0].text = "GEARS\n" + ("MANUAL" if Settings.manual() else "AUTO")
+	for k in _gear_btns.size():
+		_gear_btns[k].visible = on and (k == 0 or Settings.manual())
 
 const SPEED_LINES := """
 shader_type canvas_item;
@@ -921,6 +1024,12 @@ void fragment() {
 	COLOR = vec4(1.0, 1.0, 1.0, line * flow * band * step(0.4, rnd) * intensity * 0.35);
 }
 """
+
+func _by_hand(what: String, act: Callable) -> void: # seen from INSIDE, the driver's hand does it
+	if CAM_MODES[cam_mode] == "INSIDE" and not car.front_rotor:
+		cockpit.press(what, act)
+	else:
+		act.call()
 
 func _switch_engine() -> void:
 	if _starting and _starting.is_running():
@@ -943,6 +1052,9 @@ func _show_switches() -> void:
 	_cruise_btn.set_pressed_no_signal(car.cruise > 0.0)
 	for b: Button in _faster_btns.values():
 		b.visible = car.cruise > 0.0
+	_show_sim()
+	for b: Button in [_cruise_btn, _lights_btn, _traction_btn]:
+		b.visible = true
 	_traction_btn.text = "TRACTION\n" + ("ON" if Settings.traction() else "OFF")
 	_traction_btn.set_pressed_no_signal(Settings.traction())
 	_lights_btn.text = "LIGHTS\n" + ("ON" if weather.lights_on() else "OFF")
@@ -956,6 +1068,18 @@ func _show_switches() -> void:
 	if _window_btn.visible:
 		_window_btn.text = "WINDOW\n" + ("UP" if cockpit.windows_down else "DOWN") # what a press does
 		_window_btn.set_pressed_no_signal(cockpit.windows_down)
+	_wiper_btn.visible = _window_btn.visible
+	if _wiper_btn.visible:
+		_wiper_btn.text = "WIPER\n" + ("ON" if cockpit.wiping else "OFF")
+		_wiper_btn.set_pressed_no_signal(cockpit.wiping)
+	if _more_btn.button_pressed and Time.get_ticks_msec() - _row_used > ROW_OPEN:
+		_more_btn.button_pressed = false
+	var x := 0.104
+	for b in _switches: # those this car and mode have, side by side; START also while the row is shut
+		b.visible = b.visible and (_more_btn.button_pressed or b == _engine_btn and not car.engine_on)
+		if b.visible:
+			b.position.x = x * _ui_size.x
+			x += 0.077
 
 func _show_inside(on: bool) -> void:
 	if on and cockpit == null:
@@ -968,7 +1092,7 @@ func _show_inside(on: bool) -> void:
 	if car.front_rotor:
 		# Keep touch controls usable while clearing the view of the grips.
 		for b in _hud.get_children():
-			if b is Button and (b.is_in_group("steer_button") or b in [_cruise_btn, _engine_btn, _lights_btn, _traction_btn] or b in _signal_btns.values() + _faster_btns.values()):
+			if b is Button and (b.is_in_group("steer_button") or b in [_more_btn, _horn_btn, _cruise_btn, _engine_btn, _lights_btn, _traction_btn] or b in _signal_btns.values() + _faster_btns.values()):
 				b.modulate.a = 0.42 if on else 1.0
 	cam.near = 0.04 if on else 0.1
 	_look_finger = -1
@@ -1167,6 +1291,7 @@ func _build_pause_ui() -> void:
 		carsb.visible = (city != null or own is Islamabad) and menu != null and race == null
 		for b in [restart, mapb, gfxb, skyb]: # they start over or reload the scene; the sky is the host's
 			b.visible = race == null
+		mapb.visible = race == null and not Islamabad.long # it would leave the long drive for the city
 		gotob.visible = race != null and roam
 		_hud.visible = not _pause_ui.visible and not (story and story._card)
 		if _pause_ui.visible and not (menu and menu.visible): # the menu pauses too, and has its own focus
@@ -1183,6 +1308,12 @@ func _set_paused(on: bool) -> void:
 		if own is Long and menu and Menu.page == "":
 			own.keep()
 		car.throttle_override = 0.0; car.brake_override = 0.0; car.steer_override = 0.0
+		_horn_down = false
+		if _horn_snd:
+			_horn_snd.stop()
+
+func horn_on() -> bool:
+	return _horn_down or (not get_tree().paused and not (menu and menu.visible) and Input.is_key_pressed(KEY_H))
 
 func _target() -> int: # road sample of the next gate, or of the delivery
 	return story.drop if story and story.drop >= 0 else (_cp_next * CP_STEP) % _trk.size()
@@ -1259,6 +1390,8 @@ func close_pass(points: int) -> void: # called by traffic.gd
 	sfx.one("close", -12.0)
 
 func _respawn(face := Vector2.ZERO) -> void: # back onto the nearest road sample, facing along it, or the other way if that is where `face` points
+	if cockpit:
+		cockpit.finish()
 	_off_t = 0.0
 	if race and own and not roam: # roads lie over each other on those mountains: the nearest may be further on. Back to where the race got to
 		race._put_back()
@@ -1365,6 +1498,8 @@ func _shift(k: int) -> float:
 	return SPEED_SHIFTS[k] * minf(car.spec.top_kmh / SPEED_SHIFTS[-1], 1.0) * lerpf(0.45, 1.0, _push)
 
 func _gear_n(kmh: float) -> int:
+	if car.box:
+		return car.box.gear
 	var g := 1
 	for k in range(1, 6):
 		if kmh >= _shift(k):
@@ -1376,6 +1511,8 @@ func _rpm_target(kmh: float) -> float:
 	if not car.engine_on:
 		return 0.0
 	var g := _gear_n(kmh)
+	if car.box:
+		return maxf(0.98 * minf(car.box.revs, 1.0), 0.26 + (0.4 * absf(car.throttle) if g == 1 else 0.0))
 	if Islamabad.long: # as fast as the wheels turn it in that gear
 		return maxf(0.98 * kmh / _shift(g) * lerpf(0.45, 1.0, _push), 0.26 + (0.4 * absf(car.throttle) if g == 1 else 0.0))
 	var frac: float = (kmh - _shift(g - 1)) / (_shift(g) - _shift(g - 1))
@@ -1452,6 +1589,13 @@ func _process(delta: float) -> void:
 		fps_label.visible = Settings.show_fps()
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if speed_label:
+		if _horn_snd:
+			var honk := horn_on()
+			if honk != _horn_snd.playing:
+				if honk:
+					_horn_snd.play()
+				else:
+					_horn_snd.stop()
 		var fwd_v := car.linear_velocity.dot(car.global_transform.basis.z)
 		var kmh := absf(fwd_v) * 3.6
 		speed_label.text = "%d km/h" % roundi(kmh)
@@ -1534,6 +1678,7 @@ func _process(delta: float) -> void:
 	if CAM_MODES[cam_mode] == "INSIDE":
 		cockpit.look = cockpit.look.lerp(Vector2.ZERO, back) # eyes back on the road
 		cockpit.weather(weather.wet(), weather.air, weather.dark() or weather.covered())
+		cockpit.horn = horn_on()
 		cockpit.update(delta, _rpm, _gear(spd * 3.6), spd * 3.6, _starting != null and _starting.is_running(), km)
 		if cockpit.wants_roads():
 			var near := _roads_near(Vector2(car.global_position.x, car.global_position.z), 400.0)
@@ -1630,6 +1775,7 @@ func _set_car(at: Vector3, d2: Vector2, v: float, slope := 0.0) -> void:
 	car.global_transform = Transform3D(Basis(x, d.cross(x), d), at + Vector3.UP * 0.75)
 	car.reset_physics_interpolation()
 	car.linear_velocity = d * v
+	car._prev_h = Vector3(d.x, 0.0, d.z) * v # or car.gd takes the new speed for a snag and brings the old one back
 	car.angular_velocity = Vector3.ZERO
 	car.steer_override = 0.0
 	car.brake_override = 0.0

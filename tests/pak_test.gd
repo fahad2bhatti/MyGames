@@ -9,6 +9,7 @@ extends SceneTree
 #   ... -- exit hasan         (off the motorway into the city and back onto it, from both directions)
 #   ... -- rest hasan         (through the service areas)
 const Pak := preload("res://scripts/pak.gd")
+const SNOW := 5.0 # m/s^2 that the driver asks of snow
 var main: Node
 var car: RigidBody3D
 var land: Node3D
@@ -48,6 +49,11 @@ func _run() -> void:
 func _ray(a: Vector3, b: Vector3) -> Dictionary:
 	return main.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 0xffffffff, [car.get_rid()]))
 
+func _under_slide(i: int, off: float) -> bool: # LONG DRIVE: debris lies on that lane (tests/slides_test.gd looks at it) or there is no asphalt (bad_road_test.gd)
+	if land.bad and i >= land.bad.spot.from and i <= land.bad.spot.to:
+		return true
+	return land.slides != null and land.slides.list.any(func(s: Dictionary) -> bool: return i >= s.from - 4 and i <= s.to + 4 and (s.closed or off * s.side > -0.45))
+
 func _road() -> void:
 	var n: int = land.half.size()
 	_check(not land.lost(car.global_position) and absf(land.guard(car.global_position)[1]) < land.guard(car.global_position)[2], "a drive starts on the road")
@@ -55,6 +61,8 @@ func _road() -> void:
 	var open := []
 	for i in range(1, n - (8 if land._closed else 1), 2): # Passu ends at a block
 		for off: float in [-0.92, -0.5, 0.06, 0.5, 0.92]:
+			if _under_slide(i, off):
+				continue
 			var p: Vector3 = land.on(i, off * land.half[i])
 			var hit := _ray(p + Vector3(0.013, 3.0, 0.017), p + Vector3(0.013, -2.0, 0.017))
 			if hit.is_empty() or absf(hit.position.y - p.y) > 0.25 or not str(hit.collider.get_parent().name).begins_with("Road"):
@@ -134,13 +142,26 @@ func _go(way: int, on: bool) -> void:
 		for k in range(2, 40): # a bend within braking distance decides
 			var a := clampi(i + k * way, 2, m - 3)
 			var bend: float = absf((main._trk[a] - main._trk[a - 2]).angle_to(main._trk[a + 2] - main._trk[a])) / 6.0
-			limit = minf(limit, sqrt((8.5 if car.spec.calm == 1.0 else 5.0) / maxf(bend, 0.0004) + 2.0 * 5.0 * maxf(k * 3.0 - 8.0, 0.0)))
+			limit = minf(limit, sqrt(lerpf(8.5 if car.spec.calm == 1.0 else 5.0, SNOW, car.snow) / maxf(bend, 0.0004) + 2.0 * lerpf(5.0, SNOW, car.snow) * maxf(k * 3.0 - 8.0, 0.0)))
 		var j := i + (3 + int(speed * 0.16)) * way
 		var aim: Vector3 = here.on(clampi(j, 0, m - 1), -way * here.half[clampi(j, 0, m - 1)] * 0.45)
 		if here.motor and here._d.toll > 0: # keep to a lane of the plaza, and pay
 			if absi(j - here._d.toll) < 60:
 				aim = here.on(j, -way * 13.0)
 			limit = minf(limit, _pay(here._more, way, 13.0))
+		var waits := false
+		if here.slides: # a landslide: wait while the road is closed, then past it in the free lane
+			for s: int in here.slides.list.size():
+				var sl: Dictionary = here.slides.list[s]
+				var before: int = (sl.from - i) if way > 0 else (i - sl.to)
+				var beyond: int = (i - sl.to) if way > 0 else (sl.from - i)
+				if before < 45 and beyond < 5:
+					limit = minf(limit, sqrt(81.0 + 8.0 * maxf(before * 3.0 - 30.0, 0.0)))
+					if before < 9:
+						aim = here.on(j, -sl.side * here.half[j] * 0.55)
+					if here.slides.shut(s):
+						limit = minf(limit, sqrt(8.0 * maxf(before * 3.0 - 36.0, 0.0)))
+						waits = limit < 1.0
 		if j < 0 or j >= m: # into the next place
 			var e: Dictionary = (here.ends + here.seams)[-1 if way > 0 else 0]
 			aim = e.line[-1] + (e.line[-1] - e.line[-2]).normalized() * 14.0
@@ -154,7 +175,7 @@ func _go(way: int, on: bool) -> void:
 		frames += 1
 		top = maxf(top, speed)
 		hits += int(car.rail_contact)
-		stuck = stuck + 1 if speed < 1.0 and frames > 240 else 0
+		stuck = stuck + 1 if speed < 1.0 and frames > 240 and not waits else 0
 		if stuck > 300 or main._off_t > 0.5 or car.global_basis.y.y < 0.5:
 			_check(false, "stopped at point %d of %s, %s, %.0f km/h, off %.1f, up %.1f" % [i, main.map_name, car.global_position, speed * 3.6, main._off_t, car.global_basis.y.y])
 			return

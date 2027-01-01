@@ -7,6 +7,8 @@ extends "res://scripts/pak.gd"
 # origin, a multiple of 10 km (the pictures on the ground repeat evenly in that), and regions.gd moves the world at a border.
 
 const Real := preload("res://scripts/long_data.gd")
+const Winter := preload("res://scripts/winter.gd")
+const CarStand := preload("res://scripts/car_stand.gd")
 const FILE := "user://long.cfg" # how far one has come
 const TOWNS := [["ISLAMABAD", 0.0, true], ["TAXILA", 28400.0, true], ["HASAN ABDAL", 44500.0, true], ["BURHAN", 58600.0, false], ["HARIPUR", 87900.0, true],
 	["SHAH MAQSOOD", 119500.0, false], ["ABBOTTABAD", 130000.0, true], ["QALANDARABAD", 142000.0, false], ["MANSEHRA", 154800.0, true], ["ATTAR SHISHA", 170600.0, false],
@@ -19,6 +21,7 @@ static var goal := "ABBOTTABAD" # where to
 static var from := -1.0         # m from Islamabad where the drive begins; below 0: in the city itself
 static var facing := 1.0        # there: 1 north, -1 south
 
+var winter: Node3D               # null where no snow lies
 var _own: PackedFloat32Array     # per square of the land: 1 if it is this place that draws it
 var _earths: Array[ShaderMaterial] = []
 
@@ -72,6 +75,11 @@ func build(main: Node) -> void:
 	super(main)
 	if not motor:
 		AIR = {fog_density = 0.0006, fog_sky_affect = 0.2} # as the next place comes into sight 3 km away
+	if _cold():
+		winter = Winter.new()
+		winter.name = "Winter"
+		winter.land = self
+		add_child(winter)
 
 func _data() -> Dictionary:
 	var d: Dictionary = Real.PLACES[place]
@@ -133,13 +141,26 @@ func _hole(c: Vector2) -> int:
 func _earth(plain: bool) -> ShaderMaterial:
 	var m := super(plain)
 	m.set_shader_parameter("frame", Vector2(origin.x, origin.z))
+	m.set_shader_parameter("snow", minf(_d.snow, Winter.LINE + 90.0 - _d.sea))
 	_earths.append(m)
 	return m
 
 func _asphalt() -> ShaderMaterial:
 	var m := super()
 	m.set_shader_parameter("photo_scale", 0.5) # see origin
-	return m
+	return Winter.road(m, _d.sea) if _cold() else m
+
+func _gravel() -> ShaderMaterial:
+	return Winter.road(super(), _d.sea, false) if _cold() else super()
+
+func _cold() -> bool: # does it reach up to where the snow lies?
+	return not motor and _high(maxf) > Winter.LINE - 150.0
+
+func _high(pick: Callable) -> float: # m above the sea: maxf or minf of its road
+	return Array(_main._trk_y).reduce(pick) + _d.sea
+
+func _frost() -> float:
+	return Winter.lies((_high(maxf) + _high(minf)) * 0.5) if _cold() else 0.0
 
 func moved(to: Vector3, seen_from: Vector3) -> void: # regions.gd has put the nodes there, for the place that counts from seen_from
 	var by := Vector2(to.x, to.z)
@@ -169,6 +190,9 @@ func toward(way: int) -> String:
 	return "ISLAMABAD" if way < 0 else "ABBOTTABAD" if _shift < town("ABBOTTABAD") - 5000.0 else "BABUSAR TOP"
 
 func loading(p: Vector3) -> String:
+	var work: String = slides.call("loading") if slides else ""
+	if work:
+		return work
 	var bar := super(p)
 	if bar:
 		return bar
@@ -178,7 +202,37 @@ static func told(m: float) -> String: # to who is m from Islamabad
 	var left := absf(town(goal) - m)
 	return "%s  %s" % [goal, far(left)] if left > 700.0 else "WELCOME TO " + goal
 
+func _slide_boards() -> void: # first of all, and nothing else close to them
+	var slide_list: Array = slides.get("list")
+	for n in slide_list.size():
+		var slide: Dictionary = slide_list[n]
+		var labels: Array[Label3D] = []
+		for way: int in [1, -1]:
+			var edge: int = slide.from if way > 0 else slide.to
+			var before := _side.get_child_count()
+			if slide.closed:
+				board(edge - 34 * way, way, [["ROAD CLOSED", ""], ["LANDSLIDE", ""], ["PLEASE WAIT", ""]], Color(0.58, 0.04, 0.02))
+			else:
+				board(edge - 34 * way, way, [["LANDSLIDE", ""], ["KEEP RIGHT" if slide.side * way > 0.0 else "KEEP LEFT", ""]], Color(0.72, 0.34, 0.02))
+			for node: Node in _side.get_children().slice(before):
+				if node is Label3D:
+					labels.append(node)
+		slides.call("bind_board", n, labels)
+		_busy.append([slide.from - 45, slide.to + 45, 0])
+	if bad:
+		for way: int in [1, -1]:
+			board((bad.spot.from if way > 0 else bad.spot.to) - 30 * way, way, [["NO ASPHALT" if bad.spot.dirt else "POTHOLES", ""], ["GO SLOW", ""]], Color(0.72, 0.34, 0.02))
+		_busy.append([bad.spot.from - 41, bad.spot.to + 41, 0])
+
 func _boards() -> void:
+	if slides:
+		_slide_boards()
+	if place in ["l32", "l38"]:
+		var stand := CarStand.new()
+		stand.name = "CarStand"
+		add_child(stand)
+		stand.begin(self)
+		_busy.append([stand.road_i - 24, stand.road_i + 24, 0]) # no other board before its own
 	for way: int in [1, -1]:
 		var a := _open[0] if way > 0 else _open[1]
 		var b := _open[1] if way > 0 else _open[0]

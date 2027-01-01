@@ -3,7 +3,9 @@ extends SceneTree
 # a parked player or gets stuck, the motorway is fast and the mountains are slow, it goes on through the tunnel into the next
 # place, and the nearest ones are heard.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/way_traffic_test.gd -- islamabad     (or motorway, murree ...)
+#   ... -- l34 hogs          (how often an oncoming car takes the middle)
 #   ... -- murree cross      (the tunnel to the next place)
+#   ... -- l32 slide         (taking turns round a landslide)
 #   ... -- motorway toll     (between the booths, under bars that lift)
 var main: Node
 var car: RigidBody3D
@@ -15,6 +17,8 @@ var place := part[0] if part else "motorway"
 var motor := place in ["motorway", "hasan", "attock"]
 
 func _initialize() -> void:
+	if place.begins_with("l") and place.length() == 3:
+		load("res://scripts/long.gd").long = true
 	var cfg := ConfigFile.new()
 	cfg.set_value("map", "name", place)
 	cfg.save("user://map.cfg")
@@ -44,6 +48,16 @@ func _run() -> void:
 		await _cross()
 	elif "toll" in part:
 		await _toll()
+	elif "hogs" in part:
+		await _hog_count()
+	elif "slide" in part: # at a landslide with one lane open, and at one that the crew is still clearing
+		for closed: bool in [false, true]:
+			for s: Dictionary in land.slides.list:
+				if s.closed == closed:
+					if closed: # it opens after 10 s, and those who waited go on
+						land.slides._crew[land.slides.list.find(s)].time = 40.0
+					await _flow("a landslide%s" % (", road closed" if closed else ""), land.on(s.from - 8, land.half[s.from - 8] + 3.0, 1.5))
+					break
 	else:
 		_lanes()
 		if place == "islamabad":
@@ -130,6 +144,8 @@ func _lanes() -> void:
 			for aside in [Vector3.ZERO, Vector3(0.05, 0, 0.05)]: # a ray slips through the seam of two meshes
 				if hit.is_empty() or hit.position.y < p.y - 0.3:
 					hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(p + aside + Vector3.UP * 1.5, p + aside + Vector3.DOWN * 1.5, 0xffffffff, [car.get_rid()]))
+			if hit and str(hit.collider.name).begins_with("Slide"): # a landslide on it: they take turns round it
+				continue
 			if hit.is_empty() or absf(hit.position.y - p.y) > 0.3:
 				off.append([p.round(), hit.position.y - p.y if hit else INF, "%.0f of %.0f m%s" % [k * 12.0, l.length, " across" if l.from else ""], hit.collider.name if hit else &""])
 	_check(dead == 0, "every lane leads on")
@@ -254,3 +270,27 @@ func _cross() -> void: # parked in the tunnel, in front of the border
 				over[before[v] + " " + now] = over.get(before[v] + " " + now, 0) + 1
 			before[v] = now
 	_check(over.get("here there", 0) > 0 and over.get("there here", 0) > 0, "through the tunnel both ways: %s" % over)
+
+func _hog_count() -> void: # for who drives 4 minutes at 58 km/h in the usual traffic: it was 5 of 15 before they had to rest
+	main.set_traffic(2)
+	traffic = main.get_node("WayTraffic")
+	traffic._rng.seed = 7
+	var met := {}
+	var took := {}
+	var i := 200.0
+	for f in 60 * 240:
+		i += 16.0 / 60.0 / land.STEP
+		if i > land.half.size() - 200:
+			i = 200.0
+		var k := int(i)
+		var way: Vector2 = land._lane(k, 1.0)[1]
+		car.global_position = land.to_global(land.on(k, -land.half[k] * 0.5, 0.6).lerp(land.on(k + 1, -land.half[k + 1] * 0.5, 0.6), i - k))
+		car.global_basis = Basis.looking_at(-Vector3(way.x, 0, way.y))
+		car.linear_velocity = Vector3(way.x, 0, way.y) * 16.0
+		car._prev_h = car.linear_velocity
+		await physics_frame
+		for h in traffic._hogs.values():
+			met[h] = true
+			if h.shift != 0.0:
+				took[h] = true
+	_check(took.size() in [1, 2], "now and then one takes the middle: %d of %d oncoming cars in 4 minutes" % [took.size(), met.size()])

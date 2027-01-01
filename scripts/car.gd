@@ -22,6 +22,7 @@ var cruise := 0.0        # m/s held without the pedal, 0 = off
 var _cruised := 0.0      # the most it has done of that
 var _let := 1.0          # share of the gas that the traction control lets through
 var throttle := 0.0      # what the engine gets, from the driver or the cruise control: sound and dials follow it
+var box: RefCounted = null # gearbox.gd while SIMULATOR is on
 var foot := Vector2.ZERO # gas and brake pedal as the driver holds them, 0..1
 var rear_wheels: Array[VehicleWheel3D] = []
 
@@ -43,9 +44,12 @@ var _prev_h := Vector3.ZERO # horizontal velocity at the end of the last step
 var _prev_p := Vector3.ZERO
 var _wall_last := true
 const DRIFT_HOLD := 0.3      # s of held steering before the tail steps out, so quick taps keep full grip
+const SNOW_GRIP := 0.8      # of what the tyres hold on open ground: in a bend 0.75 g or more for the 4x4s, 0.6 g for the fast cars; with 0.4 they went straight on (the user, 2027-01-01)
+const SNOW_GAS := 0.6       # of that hold for the engine at most: with all of it every bend of l35 began too fast and ended on the rail
 const DRIFT_LOSS := 0.4      # share of rear grip a drift car gives up at the start of a slide
 const TURN_MAX := 78.0       # m/s^2 of cornering the steering may ask for: beyond it the outer side of the body hits the road and the turn breaks
 const STEER_WHEEL := 7.0     # turns of the steering wheel per turn of the wheels
+const SLIDES := 4.5         # deg the rear axle drifts sideways before the traction control takes gas away
 const STEER_TIME := 0.12     # s from straight to full lock: quick, for the sharp bends (the buttons are on/off)
 const TILT_FULL := 30.0      # deg the phone is turned for full lock
 const TILT_DEAD := 2.0       # deg either side of level that count as straight
@@ -189,6 +193,7 @@ var bump := Callable()      # set by net_race.gd: physics state -> [velocity cha
 var front_rotor: Node3D
 var rear_rotor: Node3D
 var _spin := 0.0
+var snow := 0.0  # on the road under it, 0..1: winter.gd sets it, it wears off by itself
 var rough := 0.0 # how much the drawn body trembles, as on ripples of sand: desert.gd sets it, it wears off by itself. The physics know nothing of it
 var _bumps := 0.0
 var body: Node3D            # the drawn car without its wheels
@@ -457,8 +462,10 @@ func _physics_process(delta: float) -> void:
 		t = 0.0
 	var slips := false
 	if t > 0.0 and Settings.traction():
-		for w: VehicleWheel3D in _hub_y:
-			slips = slips or not w.use_as_steering and w.is_in_contact() and w.get_skidinfo() < 0.9
+		var tail := linear_velocity - angular_velocity.cross(global_basis.z * _wheelbase * 0.5) # of the rear axle
+		if fv < 8.0 or rad_to_deg(global_basis.z.angle_to(tail)) > SLIDES: # in every good bend a tyre is at its limit: that alone is no reason
+			for w: VehicleWheel3D in _hub_y:
+				slips = slips or not w.use_as_steering and w.is_in_contact() and w.get_skidinfo() < 0.9
 	_let = move_toward(_let, 0.2 if slips else 1.0, delta * (8.0 if slips else 3.0))
 	if t > 0.0:
 		t *= _let
@@ -509,10 +516,14 @@ func _physics_process(delta: float) -> void:
 		body.position.y += shake * (0.010 * sin(_bumps * 5.3) + 0.007 * sin(_bumps * 8.9 + 1.0))
 		body.rotation.x += shake * 0.0045 * sin(_bumps * 4.1 + 2.0)
 		body.rotation.z += shake * 0.0060 * sin(_bumps * 3.3)
+	snow = maxf(snow - delta * 0.5, 0.0)
 	_grip = 0.0
 	for w: VehicleWheel3D in _hub_y:
 		if w.is_in_contact():
-			_wheel_grip[w] = move_toward(_wheel_grip[w], _surface(w.get_contact_body()), delta * 3.0)
+			var hold := _surface(w.get_contact_body())
+			if snow > 0.0:
+				hold = lerpf(hold, minf(hold, spec.grass_grip * SNOW_GRIP), snow)
+			_wheel_grip[w] = move_toward(_wheel_grip[w], hold, delta * 3.0)
 		w.wheel_friction_slip = (spec.grip_front if w.use_as_steering else spec.grip_rear * (1.0 - DRIFT_LOSS * _loose)) * _wheel_grip[w]
 		_grip += _wheel_grip[w] / _hub_y.size()
 	# Reverse is a gentle pull that tapers to nothing at REV_MAX; forward is full drive.
@@ -522,19 +533,29 @@ func _physics_process(delta: float) -> void:
 		# Only what is left over the air drag shrinks with speed, as in a real car: the top speed stays, the way there takes longer.
 		var hold := mass * DRAG * fv / (4.0 if spec.awd else 2.0)
 		pull = minf(pull, lerpf(hold, pull, spec.go * minf(1.0, PULL_FULL / maxf(fv, 1.0))))
+	if box:
+		box.step(delta, fv, maxf(t, 0.0))
+		if t >= 0.0:
+			pull *= box.share(fv)
 	engine_force = t * pull if t >= 0.0 else t * pull * REV_FRAC * clampf((REV_MAX + fv) / 2.0, 0.0, 1.0)
 	# Engine braking off-throttle, and a hold brake when nearly stopped, so the car doesn't roll down the grades.
-	brake = spec.brake if is_braking() else (maxf(25.0, spec.brake * REV_BRAKE) if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
+	brake = spec.brake * (brake_override if box and brake_override > 0.0 else 1.0) if is_braking() else (maxf(25.0, spec.brake * REV_BRAKE) if braking else (10.0 if t < 0.0 and fv < -REV_MAX else (0.0 if t != 0.0 else lerpf(HOLD_BRAKE, 1.5, clampf(linear_velocity.length() / 5.0, 0.0, 1.0)))))
+	if box and t == 0.0 and not braking and engine_on and fv > 2.0:
+		brake = maxf(brake, spec.brake * box.drag(fv))
 	if cruise > 0.0 and foot.x == 0.0: # downhill
 		brake = maxf(brake, clampf((fv - cruise) * 30.0, 0.0, spec.brake * 0.3))
 	# Parking brake: wheel brakes alone creep and jitter on a grade, so latch once stopped and release on throttle or a shove.
 	_parked = t == 0.0 and linear_velocity.length() < (0.6 if _parked else 0.3)
 	if _parked:
 		brake = 12.0
+	if snow > 0.0: # Godot's wheels ask how well they hold only in a bend: straight on the brakes would bite as on asphalt
+		var most: float = mass * 9.8 * 0.5 * (spec.grip_front + spec.grip_rear) * _grip / _hub_y.size() # N a wheel can pass on
+		engine_force = clampf(engine_force, -most * SNOW_GAS, most * SNOW_GAS)
+		brake = minf(brake, most / Engine.physics_ticks_per_second)
 	# Full lock asks for slightly more than the tyres can give at this speed: more only scrubs, less feels numb.
 	var spd2 := maxf(linear_velocity.length_squared(), 1.0)
 	steer_lock = minf(spec.steer, _wheelbase * minf(1.15 * spec.grip_front * _grip * (9.8 + spec.downforce * spd2 / mass), TURN_MAX) / spd2)
-	steering = move_toward(steering, s * steer_lock, delta * steer_lock / (STEER_TIME * spec.calm) * quick * (1.0 if s != 0.0 else 1.6))
+	steering = move_toward(steering, s * steer_lock, delta * steer_lock / (STEER_TIME * spec.calm) * quick * (1.0 if s != 0.0 else 1.6) * (2.0 if box else 1.0)) # SIMULATOR: the hand on the wheel is the slow part
 	if front_rotor:
 		pose_bike(fv, angular_velocity.dot(global_basis.y), steering, delta)
 	_tipped_time = _tipped_time + delta if global_transform.basis.y.dot(Vector3.UP) < 0.35 else 0.0
@@ -735,4 +756,5 @@ func _reset_upright() -> void:
 	global_transform = Transform3D(Basis(Vector3.UP.cross(f).normalized(), Vector3.UP, f), global_position + Vector3.UP * 1.5)
 	reset_physics_interpolation()
 	linear_velocity = Vector3.ZERO
+	_prev_h = Vector3.ZERO
 	angular_velocity = Vector3.ZERO

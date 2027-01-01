@@ -118,6 +118,7 @@ func _play() -> void:
 	await _fade(credit, 1.0, 0.9).finished
 	var from := Time.get_ticks_msec()
 	tree.current_scene = null # this one stays, over the game
+	load("res://scripts/islamabad.gd").drive = randi_range(1, 1 << 30) # before the place of the last drive is built, for CONTINUE
 	tree.change_scene_to_file(MAIN) # stands still for seconds: only words are on the screen
 	while tree.current_scene == null or tree.current_scene.get("menu") == null or Time.get_ticks_msec() - from < 1300:
 		await tree.process_frame

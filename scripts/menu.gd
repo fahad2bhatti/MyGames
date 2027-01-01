@@ -204,6 +204,7 @@ func _drive(what: String, map := "open", far := false) -> void: # far: LONG DRIV
 			cfg.save(Story.MAP_FILE)
 			reload = true
 	if reload:
+		Islamabad.drive = randi_range(1, 1 << 30) # only now: what stays built keeps its landslides
 		page = ""
 		get_tree().paused = false
 		get_tree().reload_current_scene()

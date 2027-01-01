@@ -8,6 +8,8 @@ extends "res://scripts/islamabad.gd"
 
 const Places := preload("res://scripts/pak_data.gd")
 const Motorway := preload("res://scripts/motorway.gd")
+const Slides := preload("res://scripts/slides.gd")
+const BadRoad := preload("res://scripts/bad_road.gd")
 const ORDER := ["motorway", "hasan", "attock", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # from south to north
 const NUMBER := {motorway = "M-1", hasan = "M-1", attock = "M-1", murree = "S-5", nathia = "S-5", abbott = "N-35", naran = "N-15", babusar = "N-15", hunza = "N-35", passu = "N-35"} # of the road
 const REF := 4.8           # m: half the road that roadside.gd is made for
@@ -47,6 +49,9 @@ static var _spots := [] # [name, m along the way from Islamabad for who goes nor
 var place := ""
 var kind := ""     # ...of ORDER whose colours, trees and shops it has: itself, or in LONG DRIVE the one it is most like
 var motor := false # a piece of the motorway
+var slides: Node3D
+var bad: Node3D    # the stretch of bad road, if there is one
+var _slid := []    # where the landslides will be
 var half := PackedFloat32Array()  # of the road, per point
 var _rail := PackedFloat32Array() # m from the middle to the face of the rail, or the wall in a tunnel
 var _edge: Array[PackedFloat32Array] = [] # ...to the left and to the right: further away where a ramp runs along
@@ -105,6 +110,12 @@ func build(main: Node) -> void:
 	else:
 		for b: Array in _d.get("decks", []):
 			_busy.append([b[0] - 6, b[1] + 6, 0])
+		if long and place >= "l22":
+			var route := Slides.new()
+			route.name = "Slides"
+			add_child(route)
+			route.lay(self, _slid)
+			slides = route
 		_boards()
 		_bazaar()
 		if _d.has("decks"):
@@ -154,10 +165,20 @@ func on(i: int, off: float, up := 0.0) -> Vector3:
 	return super.point(clampi(i, 0, half.size() - 1), off, up)
 
 func _road_north(line: PackedVector3Array) -> void:
-	_wide_road(line.slice(_open[0], _open[1] + 2), half.slice(_open[0], _open[1] + 2)) # one point into the tunnel: no gap where its road begins
-	var asphalt := _asphalt()
 	_lay_streets()
 	_branches()
+	var gap := Vector2i.ZERO
+	if long and place >= "l22":
+		_slid = Slides.plan(self)
+		var spot := BadRoad.plan(self, _slid)
+		if spot:
+			gap = Vector2i(spot.from, spot.to) - Vector2i.ONE * _open[0]
+			bad = BadRoad.new()
+			bad.name = "BadRoad"
+			add_child(bad)
+			bad.lay(self, spot)
+	_wide_road(line.slice(_open[0], _open[1] + 2), half.slice(_open[0], _open[1] + 2), PackedFloat32Array(), gap) # one point into the tunnel: no gap where its road begins
+	var asphalt := _asphalt()
 	_look.road(line, half)
 	_round_ends()
 	_commit("Road", asphalt, 2600.0, &"")
@@ -364,6 +385,10 @@ func rescue(p: Vector3, face: Vector2) -> Array:
 	return _lane(i, 1.0 if Vector2(-l.y, l.x).dot(face) >= 0.0 else -1.0)
 
 func _lane(i: int, way: float) -> Array: # in the right-hand lane
+	if slides:
+		for s: Dictionary in slides.list: # before a landslide, not in it
+			if i > s.from - 14 and i < s.to + 14:
+				i = s.from - 14 if way > 0.0 else s.to + 14
 	var l := _left(i)
 	return [on(i, -way * half[i] * 0.5), Vector2(-l.y, l.x) * way, (_main._trk_y[i + 1] - _main._trk_y[i - 1]) / (2.0 * STEP) * way]
 
@@ -509,12 +534,15 @@ func _trees() -> void:
 		if motor:
 			trees.grove(_avenue(rng), WOODS, false, 0.0, 500.0, "Tree")
 	else:
-		trees.grove(_spread("WOODS", rng, Vector2(0.75, 1.3), Vector2(0.9, 1.25)), PINES, false, 0.0, 900.0, "Pine")
-		trees.grove(_spread("DEEP", rng, Vector2(0.85, 1.35), Vector2(0.9, 1.25)), PINES, false, 0.0, 900.0, "PineFar")
-		trees.grove(_spread("LONE", rng, Vector2(0.55, 0.8), Vector2(2.0, 2.8)), GOLDEN, false, 0.0, 500.0, "Tree")
+		trees.grove(_spread("WOODS", rng, Vector2(0.75, 1.3), Vector2(0.9, 1.25)), PINES, false, _frost(), 900.0, "Pine")
+		trees.grove(_spread("DEEP", rng, Vector2(0.85, 1.35), Vector2(0.9, 1.25)), PINES, false, _frost(), 900.0, "PineFar")
+		trees.grove(_spread("LONE", rng, Vector2(0.55, 0.8), Vector2(2.0, 2.8)), GOLDEN, false, _frost(), 500.0, "Tree")
 	var rocks := _spread("ROCKS", rng, Vector2(0.5, 2.6), Vector2(0.6, 1.0))
 	if rocks:
 		_side._many(_side._stone(8, Color(0.33, 0.29, 0.25), Color(0.40, 0.35, 0.29)), rocks, 420.0, [], false)
+
+func _frost() -> float: # snow on its trees, 0..1
+	return 0.0
 
 # ---------------- Boards ----------------
 static func spots() -> Array:

@@ -147,6 +147,9 @@ static func _surface() -> Variant: # null: not Android, or older than Android 11
 	return s if s and s.has_java_method("setFrameRate") else null
 
 static func ask_rate(again := false) -> void: # again: Android has made the surface anew
+	var tree: SceneTree = Engine.get_main_loop()
+	if again: # Android says so before the new surface is there, and Swappy asks for its own rate on it with the first frame: the last one counts
+		await tree.create_timer(0.5).timeout
 	var hz := float(top_rate()) if fast() else 0.0 # 0: as the system likes
 	if hz == _asked and not (again and hz > 0.0):
 		return
@@ -155,7 +158,6 @@ static func ask_rate(again := false) -> void: # again: Android has made the surf
 		return
 	_asked = hz
 	s.setFrameRate(hz, 0)
-	var tree: SceneTree = Engine.get_main_loop()
 	await tree.create_timer(0.5).timeout
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED) # Godot's frame pacing keeps the old rate until the swapchain is made anew
 	await tree.process_frame

@@ -14,7 +14,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _all() -> Array:
-	return [Settings.tilt(), Settings.sensitivity(), Settings.engine_volume(), Settings.effects_volume(), Settings.show_fps(), Settings.vibration(), Settings.traction()]
+	return [Settings.tilt(), Settings.sensitivity(), Settings.engine_volume(), Settings.effects_volume(), Settings.show_fps(), Settings.vibration(), Settings.traction(), Settings.sim(), Settings.manual()]
 
 func _file(values: Dictionary) -> void:
 	var c := ConfigFile.new()
@@ -40,15 +40,15 @@ func _touch(b: Button, down: bool) -> void:
 
 func _run() -> void:
 	_file({})
-	_check(_all() == [false, 1.0, 1.0, 1.0, false, true, false], "defaults: %s" % [_all()])
+	_check(_all() == [false, 1.0, 1.0, 1.0, false, true, false, false, false], "defaults: %s" % [_all()])
 	_file({sensitivity = 9.0, engine_volume = -3.0, effects_volume = 7.0})
-	_check(_all() == [false, 1.5, 0.0, 1.0, false, true, false], "a file out of range is clamped: %s" % [_all()])
+	_check(_all() == [false, 1.5, 0.0, 1.0, false, true, false, false, false], "a file out of range is clamped: %s" % [_all()])
 	_file({sensitivity = "x", tilt = 3})
-	_check(_all() == [false, 1.0, 1.0, 1.0, false, true, false], "a damaged file gives the defaults: %s" % [_all()])
+	_check(_all() == [false, 1.0, 1.0, 1.0, false, true, false, false, false], "a damaged file gives the defaults: %s" % [_all()])
 	Settings.set_sensitivity(0.1)
 	Settings.set_engine_volume(2.0)
 	Settings.set_effects_volume(-1.0)
-	_check(_all() == [false, 0.5, 1.0, 0.0, false, true, false], "setters clamp: %s" % [_all()])
+	_check(_all() == [false, 0.5, 1.0, 0.0, false, true, false, false, false], "setters clamp: %s" % [_all()])
 	Settings.set_tilt(true)
 	Settings.set_sensitivity(1.25)
 	Settings.set_engine_volume(0.75)
@@ -56,8 +56,10 @@ func _run() -> void:
 	Settings.set_show_fps(true)
 	Settings.set_vibration(false)
 	Settings.set_traction(true)
+	Settings.set_sim(true)
+	Settings.set_manual(true)
 	Settings.load_file()
-	_check(_all() == [true, 1.25, 0.75, 0.5, true, false, true], "all seven read again from the file: %s" % [_all()])
+	_check(_all() == [true, 1.25, 0.75, 0.5, true, false, true, true, true], "all nine read again from the file: %s" % [_all()])
 
 	_check(Car.tilt_steer(_down(0.0), 1.0) == 0.0 and Car.tilt_steer(_down(0.0, 0.9), 1.0) == 0.0 and Car.tilt_steer(Vector3.ZERO, 1.0) == 0.0, "level, leaning back and no sensor: straight")
 	_check(Car.tilt_steer(_down(1.9), 1.0) == 0.0 and Car.tilt_steer(_down(-1.9), 1.0) == 0.0 and Car.tilt_steer(_down(2.5), 1.0) > 0.0 and Car.tilt_steer(_down(2.5), 1.0) < 0.03, "dead zone, and no jump at its edge")

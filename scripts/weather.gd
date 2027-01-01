@@ -143,7 +143,7 @@ func _saved() -> String:
 
 func _region(nodes: Array) -> void: # its roads and its air
 	for n: Node in nodes:
-		for mi: MeshInstance3D in ([n] if n is MeshInstance3D and n.name.begins_with("Road") else []) + n.find_children("Road*", "MeshInstance3D", true, false):
+		for mi: MeshInstance3D in ([n] if n is MeshInstance3D and n.name.begins_with("Road") else []) + n.find_children("Road*", "MeshInstance3D", true, false) + n.find_children("GravelRoad", "MeshInstance3D", true, false):
 			for s in mi.mesh.get_surface_count():
 				var m := mi.get_active_material(s)
 				if _roads.any(func(r: Array) -> bool: return r[0] == m): # it may be wet just now
@@ -242,14 +242,15 @@ func _climb() -> void:
 	var t := smoothstep(stages[k - 1][0], stages[k][0], at)
 	_between(stages[k - 1][1], stages[k][1], t)
 
-# The desert's own storm: how much of it is where the car is, 0..1. desert.gd asks for it in every frame of a CLEAR day.
-func dust(share: float) -> void:
+# A storm that passes by itself: how much of it is where the car is, 0..1. desert.gd and winter.gd ask for it in every frame of a CLEAR day.
+func dust(share: float, what := "STORM") -> void:
 	if share == _at or absf(share - _at) < 0.03 and share > 0.0 and share < 1.0:
 		return
 	_at = share
-	_between("CLEAR", "STORM", share)
-	if share > 0.0: # the mesas go too; the northern road keeps its mountains in any weather
-		_look.merge({dim = lerpf(1.0, LOOK.STORM.dim, share), mist = LOOK.STORM.mist * share})
+	_between("CLEAR", what, share)
+	if _look: # none of it below 1 %; the mesas go too; the northern road keeps its mountains in any weather
+		_look.merge({dim = lerpf(1.0, LOOK[what].dim, share), mist = LOOK[what].get("mist", 1.0) * share})
+	_main.sfx.storm = share
 
 func _between(one: String, other: String, t: float) -> void:
 	var a: Dictionary = LOOK.get(one, {})

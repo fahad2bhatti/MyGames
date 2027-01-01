@@ -64,6 +64,7 @@ const LINES := """	float x = abs(UV.x);
 	ALBEDO = col;"""
 
 static var long := false # LONG DRIVE: the tunnel leads to the whole real road (long.gd), not to the short one (pak.gd)
+static var drive := 0 # which LONG DRIVE this is, a new number for each: slides.gd picks its landslides by it; 0: all of them, for the tests
 
 var origin := Vector3.ZERO # where this place's 0 lies in the world; only those of long.gd have one of their own
 var seams := [] # borders in the open: {to, title, line (two points of the road, the last one is the border), bar}
@@ -286,15 +287,20 @@ func _ribbon(g: Kit.Geo, line: PackedVector3Array, half: PackedFloat32Array, a: 
 	for k in range(first, g.v.size() - 2, 2):
 		g.idx.append_array([k, k + 2, k + 3, k, k + 3, k + 1])
 
-# A road of changing width with its verge, in pieces.
-func _wide_road(line: PackedVector3Array, half: PackedFloat32Array, tags := PackedFloat32Array()) -> void:
-	for a in range(0, line.size() - 1, RUN):
+# A road of changing width with its verge, in pieces. bad: from which point to which only the verge, bad_road.gd makes the rest.
+func _wide_road(line: PackedVector3Array, half: PackedFloat32Array, tags := PackedFloat32Array(), bad := Vector2i.ZERO) -> void:
+	var a := 0
+	while a < line.size() - 1:
 		var b := mini(a + RUN, line.size() - 1)
+		if a < bad.y:
+			b = mini(b, bad.x if a < bad.x else bad.y)
 		var mid := line[(a + b) / 2]
-		_ribbon(_piece("Road", mid.x, mid.z), line, half, a, b, Vector3(1, 0, 0), Vector3(-1, 0, 0), tags)
+		if a < bad.x or a >= bad.y:
+			_ribbon(_piece("Road", mid.x, mid.z), line, half, a, b, Vector3(1, 0, 0), Vector3(-1, 0, 0), tags)
 		var g := _piece("Shoulder", mid.x, mid.z)
 		_ribbon(g, line, half, a, b, Vector3(1, 1.5, -0.42), Vector3(1, 0, -0.02))
 		_ribbon(g, line, half, a, b, Vector3(-1, 0, -0.02), Vector3(-1, -1.5, -0.42))
+		a = b
 
 # ---------------- Tunnels to the next place ----------------
 # The half of a tunnel from the mouth to the border with the place `to`, which builds the other half. Its road, walls and the bar.

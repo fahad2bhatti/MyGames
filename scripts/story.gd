@@ -120,6 +120,8 @@ func _close() -> void:
 func _show(title: String, body: String, goal: String, buttons: Array) -> void:
 	if _card:
 		_card.queue_free()
+	if not main._cam_ready: # right after the start the camera still lies under the ground, and the pause would leave it there
+		main._process(0.0)
 	get_tree().paused = true
 	var k: float = main._ui_size.y / 390.0
 	var root := ColorRect.new()

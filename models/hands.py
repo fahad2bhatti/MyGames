@@ -1,7 +1,7 @@
 # The driver's gloved hands, the same model in every cockpit: assets/cockpits/hands.glb; scripts/cockpit.gd colours them and lays them on the wheel.
 #   blender -b --factory-startup -P models/hands.py [-- preview <folder>]
 # Built for the left hand round a rim that stands upright in the origin: x away from the hub, y to the driver, z along the rim to the thumb.
-# Hand_L, Hand_R: closed fists. Arm_L, Arm_R: fore-arms from the wrist (WRIST in cockpit.gd) along their own y, which the game points at the elbow.
+# Hand_L, Hand_R: closed fists. Point_L, Point_R: the same with the forefinger stretched out, for buttons. Arm_L, Arm_R: fore-arms from the wrist (WRIST in cockpit.gd) along their own y, which the game points at the elbow.
 import math
 import os
 import sys
@@ -34,7 +34,7 @@ def tube(bm, pts, radii, seg=14, flat=1.0):  # through points, with a round end
     loft(bm, rings)
 
 
-def hand():
+def hand(point=False):
     det = {k: bmesh.new() for k in ("glove", "accent")}
     # the back of the hand: from the wrist to the knuckles; x, y, thickness, width, height of the middle
     spine = [(.046, .128, .022, .030, -.036), (.046, .118, .036, .048, -.032), (.047, .100, .038, .058, -.025), (.050, .076, .037, .072, -.015), (.050, .052, .034, .083, -.005), (.045, .030, .030, .086, .000), (.037, .012, .025, .083, .002), (.034, .003, .018, .076, .002)]
@@ -53,6 +53,9 @@ def hand():
             a = math.radians(a)
             pts.append((q * math.cos(a), -q * math.sin(a), z * (1 - .10 * i / 7) - .0010 * i))
             radii.append(r * (1.06 if i in (1, 4) else .96) * (1 - .014 * i))
+        if point and z > .03:  # the forefinger, away from the driver
+            tube(det["glove"], [(.043, .030, z), (.043, .008, z + .002), (.042, -.018, z + .002), (.041, -.040, z), (.040, -.054, z - .002)], [.0112, .0108, .0106, .0098, .0092])
+            continue
         tube(det["glove"], pts, radii)
         for a, q, k in ((-6, .0400, 1.0), (30, .0375, .8)):  # pads over the knuckles
             a = math.radians(a)
@@ -105,6 +108,8 @@ def main():
     for s, flip in (("L", False), ("R", True)):
         emit("Hand_" + s, hand(), M, flip)
         emit("Arm_" + s, arm(), M, flip)
+        if "preview" not in sys.argv:
+            emit("Point_" + s, hand(True), M, flip)
     if "preview" in sys.argv:
         return look(sys.argv[sys.argv.index("preview") + 1])
     places = {}

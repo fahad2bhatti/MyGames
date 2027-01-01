@@ -93,6 +93,7 @@ func _run() -> void:
 	_check(pit._hidden.all(func(n): return n.visible and n.layers & 0xFFFFF), "...but a police camera sees the whole car")
 	await _wheel_and_pedals(pit)
 	await _windows(pit)
+	await _switches(pit)
 	await _outside(pit)
 	await _head(pit)
 	await _engine()
@@ -146,6 +147,8 @@ func _every_car() -> void: # a cabin of its own, with instruments that tell the 
 		var glass: Node3D = pit.find_child("Glass_Front", true, false)
 		if pit._wipers.size() != (0 if pit.told.open else 2) or (glass != null and glass.visible) == pit.told.open:
 			bad.append("rain on the windscreen")
+		await _frames(2)
+		main._more_btn.button_pressed = true
 		await _frames(2)
 		if main._window_btn.visible == pit.told.open:
 			bad.append("WINDOW button")
@@ -273,6 +276,41 @@ func _windows(pit: Node3D) -> void:
 	await _secs(1.7)
 	_check(range(2).all(func(i): return absf(tops.call()[i] - up[i]) < 0.001), "...and up again")
 
+func _switches(pit: Node3D) -> void: # a hand goes to each switch, and it works as the finger touches
+	main._more_btn.button_pressed = true
+	await _frames(2)
+	for k: Array in [["LIGHTS", "lights", func(): return main.weather.lights_on()], ["TRACTION", "traction", func(): return main.Settings.traction()], ["WIPER", "wiper", func(): return pit.wiping], ["WINDOW", "window", func(): return pit.windows_down]]:
+		for turn in 2: # and back
+			var was: bool = k[2].call()
+			_button(k[0]).pressed.emit()
+			var early: bool = k[2].call() != was
+			var near := INF
+			for i in 90:
+				await process_frame
+				for h in 2:
+					if pit._points[h].visible:
+						near = minf(near, (pit._points[h].transform * (pit.TIP * Vector3(1 - 2 * h, 1, 1))).distance_to(pit._place(k[1])))
+			_check(not early and k[2].call() != was and near < 0.005 and pit._go == [0.0, 0.0] and pit._hands[0].visible and pit._hands[1].visible, "%s: the finger comes to %.1f mm, it switches, the hand goes back" % [k[0], near * 1000.0])
+	var horn := _button("HORN")
+	horn.button_down.emit()
+	await _secs(0.5)
+	_check(main._horn_snd.playing and pit._hands[1].position.distance_to(pit._wheel.position) < 0.05, "HORN: it sounds, the hand lies on the hub")
+	horn.button_up.emit()
+	await _secs(0.5)
+	_check(not main._horn_snd.playing and pit._go[1] == 0.0, "...until it is let go")
+	_button("TRACTION").pressed.emit()
+	var grip: bool = main.Settings.traction()
+	main._show_inside(false)
+	_check(main.Settings.traction() != grip, "another view while the hand is on its way: it still switches")
+	_button("TRACTION").pressed.emit() # still INSIDE by name
+	main._show_inside(true)
+	await _secs(1.0)
+	_check(main.Settings.traction() == grip, "...and back")
+	main._row_used -= 60000
+	await _frames(2)
+	_check(not main._more_btn.button_pressed, "nobody has touched the row for a while: it shuts by itself")
+	_check(not main._lights_btn.visible and not main._engine_btn.visible and not main._window_btn.visible, "SWITCHES puts the row away")
+
 func _outside(pit: Node3D) -> void: # what is left of the noise, the rain and the light
 	var engine := AudioServer.get_bus_index(&"ENGINE")
 	var world := AudioServer.get_bus_index(&"WORLD")
@@ -291,7 +329,12 @@ func _outside(pit: Node3D) -> void: # what is left of the noise, the rain and th
 	for i in 20:
 		await _secs(0.1)
 		swing = maxf(swing, rad_to_deg((pit._wipers[0].basis * parked.inverse()).get_rotation_quaternion().get_angle()))
-	_check(glass.visible and swing > 85.0, "RAIN: drops on the glass, the wipers swing %.0f deg" % swing)
+	_check(glass.visible and swing > 85.0 and pit.wiping, "RAIN: drops on the glass, the wipers swing %.0f deg" % swing)
+	_button("WIPER").pressed.emit()
+	await _secs(4.0)
+	_check(not pit.wiping and glass.visible and pit._unwiped == 1.0, "WIPER off in the rain: the drops stay")
+	_button("WIPER").pressed.emit()
+	await _secs(1.0)
 	var tone: Color = pit._drops[0].get_shader_parameter("tone")
 	_check(tone.is_equal_approx(main._env.fog_light_color) and tone.b > tone.r, "at sunset too the drops are as grey as the rain: %s, the air %s" % [tone, main._env.fog_light_color])
 	main.weather.apply("NIGHT")
@@ -325,6 +368,7 @@ func _head(pit: Node3D) -> void:
 
 func _swipe() -> void: # the views from outside turn too, and the car obeys in all of them
 	var free := Vector2(root.size) * Vector2(0.55, 0.6)
+	main.roam = true # no gates: TIME UP puts the car back at the start
 	for mode: String in ["CHASE", "HIGH", "HOOD"]:
 		main.cam_mode = main.CAM_MODES.find(mode)
 		main._put_car(200, -3.0, 0.0, 0.0)
@@ -377,8 +421,15 @@ func _engine() -> void:
 	await _secs(1.6)
 	_check(car.engine_on and car.linear_velocity.length() > 3.0 and main._rpm > 0.26, "then it runs and pulls (%.0f km/h)" % (car.linear_velocity.length() * 3.6))
 	main._engine_btn.pressed.emit()
+	car.throttle_override = 0.0
 	main._respawn()
-	_check(car.engine_on, "RESET CAR gives a running car")
+	await _secs(0.5)
+	car._prev_h = car.global_basis.z * 20.0
+	car.linear_velocity = car._prev_h
+	await physics_frame
+	main._respawn() # less than 4 m away
+	await _secs(0.1)
+	_check(car.engine_on and absf(car.linear_velocity.dot(car.global_basis.z)) < 1.0, "RESET CAR gives a running car that stands, %.0f km/h" % (car.linear_velocity.dot(car.global_basis.z) * 3.6))
 	car.throttle_override = 0.0
 
 func _cruise() -> void:
@@ -443,6 +494,7 @@ func _places() -> void:
 		main.cam_mode = 3
 		main._show_inside(true)
 		car.cruise = 20.0 # with its +10 and -10
+		main._more_btn.button_pressed = true
 		await _frames(3)
 		var bad := []
 		var all: Array = main._hud.get_children().filter(func(c): return c is Button and c.visible)
@@ -456,4 +508,4 @@ func _places() -> void:
 			for j in i:
 				if all[i].get_rect().intersects(all[j].get_rect()):
 					bad.append(all[i].text + " on " + all[j].text)
-		_check(main._window_btn in all and main._faster_btns[10] in all and bad.is_empty(), "%s: %d buttons, each in its place %s" % [main._ui_size, all.size(), bad if bad else ""])
+		_check(main._window_btn in all and main._wiper_btn in all and main._faster_btns[10] in all and bad.is_empty(), "%s: %d buttons, each in its place %s" % [main._ui_size, all.size(), bad if bad else ""])

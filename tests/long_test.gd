@@ -7,12 +7,14 @@ extends "res://tests/pak_test.gd"
 #   ... -- drive l05 1 | exit l04 | rest l05 | toll l04
 #   ... -- menu          (stop, go on from there)
 #   ... -- car           (how the SUV drives here: 0-100, brakes, bends)
+#   ... -- sim           (SIMULATOR: wheel, pedals and gears)
 #   ... -- bend          (no car of the garage loses its tail when a steering key is held)
 const Long := preload("res://scripts/long.gd")
 const Car := preload("res://scripts/car.gd")
+const Box := preload("res://scripts/gearbox.gd")
 
 func _initialize() -> void:
-	if part.is_empty() or part[0] in ["all", "menu", "car", "bend"]:
+	if part.is_empty() or part[0] in ["all", "menu", "car", "bend", "sim"]:
 		part = PackedStringArray([part[0] if part else "all", "l16" if part and part[0] == "menu" else "l02"])
 	Long.long = true
 	super()
@@ -196,6 +198,142 @@ func _car() -> void: # SARDAR V8, on the level straight of l02
 	_check(g > 1.15 and g < 1.45 and soon < 0.7 * g, "%.2f g in a bend, %.2f after a tenth of a second" % [g, soon])
 	_check(lean > 4.0 and lean < 6.5, "it leans %.1f deg" % lean)
 
+func _touch(c: Control, at: Vector2, finger: int, down: bool) -> void: # at: share of its size
+	var e := InputEventScreenTouch.new()
+	e.index = finger
+	e.position = c.get_global_rect().position + at * c.size
+	e.pressed = down
+	Input.parse_input_event(e)
+	for k in 3:
+		await process_frame
+
+func _drag(c: Control, at: Vector2, finger: int) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = finger
+	e.position = c.get_global_rect().position + at * c.size
+	Input.parse_input_event(e)
+	for k in 3:
+		await process_frame
+
+func _sim() -> void: # SARDAR V8, as in _car
+	var Settings := preload("res://scripts/settings.gd")
+	main._hud.visible = true
+	await process_frame
+	_check(car.box == null and main._plain_btns.all(func(b: Button) -> bool: return b.visible) and not main._sim_pads.any(func(p: Control) -> bool: return p.visible), "off by default: the old buttons")
+	var put := func(kmh: float) -> void:
+		main._set_car(land.on(900, -7.0), land._lane(900, 1.0)[1], kmh / 3.6, 0.0)
+		car._prev_h = Vector3(car.linear_velocity.x, 0, car.linear_velocity.z)
+	var hold := func() -> void:
+		var to: Vector3 = car.global_transform.affine_inverse() * land.on(int(main._nearest(car.global_position).x) + 12, -7.0)
+		car.steer_override = clampf(atan2(to.x, to.z), -1.0, 1.0)
+	var sprint := func() -> Array: # [s from 0 to 100 km/h, highest gear]
+		put.call(0.0)
+		car.throttle_override = 1.0
+		var f := 0
+		var high := 0
+		while car.linear_velocity.length() < 100.0 / 3.6 and f < 1200:
+			await physics_frame
+			hold.call()
+			high = maxi(high, main._gear_n(car.linear_velocity.length() * 3.6))
+			f += 1
+		car.throttle_override = 0.0
+		return [f / 60.0, high]
+	var plain: Array = await sprint.call()
+	Settings.set_sim(true)
+	Settings.set_manual(false)
+	put.call(0.0)
+	for k in 90:
+		await process_frame
+	_check(car.box != null and not main._plain_btns.any(func(b: Button) -> bool: return b.visible) and main._sim_pads.all(func(p: Control) -> bool: return p.visible) and not main._gear_btns[1].visible, "on: wheel and pedals instead")
+	var auto: Array = await sprint.call()
+	_check(auto[0] >= plain[0] and auto[0] < plain[0] + 1.5 and auto[1] >= 3, "0-100 km/h in %.1f s, without it %.1f; gear %d" % [auto[0], plain[0], auto[1]])
+	Settings.set_manual(true)
+	put.call(0.0)
+	await process_frame
+	await process_frame
+	for k in 40: # the last change of AUTO is over
+		await physics_frame
+	_check(main._gear_btns[1].visible, "MANUAL has + and -")
+	car.box.gear = 1
+	main._gear_btns[1].pressed.emit()
+	_check(car.box.gear == 2 and car.box.share(5.0) == 0.0 and not car.box.shift(1), "+ changes up, without pull for a moment")
+	car.box.gear = 4
+	var slow: Array = await sprint.call()
+	_check(slow[0] > auto[0] * 1.3 and slow[1] == 4, "in 4th all the way it takes %.1f s" % slow[0])
+	car.box.gear = 1
+	put.call(0.0)
+	car.throttle_override = 1.0
+	for k in 900:
+		await physics_frame
+		hold.call()
+	var most: float = car.linear_velocity.length() * 3.6
+	_check(most > 36.0 and most < 48.0 and car.box.gear == 1, "first gear ends at %.0f km/h" % most)
+	car.box.gear = 3
+	put.call(90.0)
+	for k in 30:
+		await physics_frame
+	_check(not car.box.shift(-2) and car.box.gear == 3, "no change down that would break the engine")
+	var lost := []
+	for g: int in [2, 6]:
+		put.call(60.0)
+		car.box.gear = g
+		car.throttle_override = 0.0
+		for k in 90:
+			await physics_frame
+			hold.call()
+		lost.append(60.0 - car.linear_velocity.length() * 3.6)
+	_check(lost[0] > lost[1] + 1.5, "the engine brakes: %.1f km/h in 2nd, %.1f in 6th" % lost)
+	put.call(0.0)
+	car.steer_override = 0.0
+	for k in main._sim_pads.size(): # wherever headless has laid them out
+		main._sim_pads[k].size = Vector2(200, 200)
+		main._sim_pads[k].position = Vector2(300 + 220 * k, 400)
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	var wheel: Control = main._sim_pads[0]
+	await _touch(wheel, Vector2(0.9, 0.5), 0, true)
+	_check(car.steer_override == 0.0, "a touch alone does not steer")
+	await _drag(wheel, Vector2(0.5, 0.9), 0) # a quarter turn to the right
+	_check(is_equal_approx(car.steer_override, -pow(0.6, 1.4)), "the wheel turned to the right steers %.2f" % car.steer_override)
+	await _touch(main._sim_pads[1], Vector2(0.5, 0.5), 1, true)
+	var half: float = car.throttle_override
+	await _drag(main._sim_pads[1], Vector2(0.5, 0.1), 1)
+	_check(half > 0.4 and half < 0.75 and car.throttle_override == 1.0 and is_equal_approx(car.steer_override, -pow(0.6, 1.4)), "a second finger on the gas: %.2f, then %.2f" % [half, car.throttle_override])
+	await _touch(main._sim_pads[1], Vector2(0.5, 0.1), 1, false)
+	await _touch(wheel, Vector2(0.5, 0.9), 0, false)
+	for k in 60:
+		await process_frame
+	_check(car.throttle_override == 0.0 and car.steer_override == 0.0, "let go, both come back")
+	await _touch(main._sim_pads[2], Vector2(0.5, 0.5), 0, true)
+	await physics_frame
+	await physics_frame
+	_check(car.brake > 0.0 and car.brake < car.spec.brake * 0.8, "half a brake pedal brakes by half")
+	main._hud.visible = false
+	_check(car.brake_override == 0.0, "a pedal that is hidden lets go")
+	main._hud.visible = true
+	await _touch(main._sim_pads[2], Vector2(0.5, 0.5), 0, false)
+	Settings.set_sim(false)
+	await process_frame
+	await process_frame
+	_check(car.box == null, "and off again")
+	var bad := []
+	for i: int in Car.garage(): # every car still gets to its top speed, and the gears do not hunt
+		var top: float = Car.spec_of(i).top_kmh
+		var box := Box.new(top, 0.0)
+		for gas: float in [0.3, 0.72, 0.76, 0.8, 1.0]: # from 0.7 on it also changes down to pull harder
+			var changes := 0
+			var was: int = box.gear
+			for k in 2400:
+				var v := top / 3.6 * k / 2400.0
+				box.step(1.0 / 60.0, v, gas)
+				changes += int(box.gear != was)
+				was = box.gear
+			if changes > 6 or box.gear != 6 or box.share(top / 3.6 * 0.97) < 0.99:
+				bad.append([i, gas, changes, box.gear])
+			box.gear = 1
+	_check(bad.is_empty(), "every car goes through its gears once and keeps its top speed %s" % [bad])
+	DirAccess.remove_absolute(Settings.FILE)
+
 func _bend() -> void: # on a wide flat field of asphalt over the road, or the rail would end every bend
 	var field := Node3D.new()
 	field.name = "RoadField"
@@ -208,7 +346,10 @@ func _bend() -> void: # on a wide flat field of asphalt over the road, or the ra
 	root.add_child(field)
 	field.position = Vector3(0, 2000, 0)
 	main.free()
-	for i: int in Car.garage():
+	for n: int in Car.garage().size() * 2: # every car as it is, then with SIMULATOR
+		var i: int = Car.garage()[n / 2]
+		if n % 2 and Car.spec_of(i).style == "BIKE":
+			continue
 		Car.set_pick(i)
 		car = Car.new()
 		car.spec = Car.real(car.spec) # before it is added, as main.gd does
@@ -223,6 +364,8 @@ func _bend() -> void: # on a wide flat field of asphalt over the road, or the ra
 				car.angular_velocity = Vector3.ZERO
 				car.linear_velocity = Vector3(0, 0, kmh / 3.6)
 				car.throttle_override = 0.3
+				if n % 2:
+					car.box = Box.new(spec.top_kmh, kmh / 3.6)
 				for k in 160: # 2 s with the key held, after it has settled on its wheels
 					car.steer_override = 1.0 if k > 40 else 0.0001
 					if k == 40:

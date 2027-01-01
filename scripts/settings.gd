@@ -10,6 +10,8 @@ static var _effects: float
 static var _fps: bool
 static var _vibration: bool
 static var _traction: bool
+static var _sim: bool
+static var _manual: bool
 
 static func _static_init() -> void:
 	load_file()
@@ -22,6 +24,8 @@ static func load_file() -> void:
 	_fps = _read("show_fps", false)
 	_vibration = _read("vibration", true)
 	_traction = _read("traction", false)
+	_sim = _read("simulator", false)
+	_manual = _read("manual_gears", false)
 
 static func _read(key: String, default: Variant) -> Variant:
 	var c := ConfigFile.new()
@@ -88,6 +92,20 @@ static func set_traction(on: bool) -> void:
 	_write("traction", on)
 	if on:
 		Input.vibrate_handheld(60, 0.6) # so that one knows what one has chosen
+
+static func sim() -> bool: # LONG DRIVE: steering wheel, pedals and gears
+	return _sim
+
+static func set_sim(on: bool) -> void:
+	_sim = on
+	_write("simulator", on)
+
+static func manual() -> bool: # its gears are changed by hand
+	return _manual
+
+static func set_manual(on: bool) -> void:
+	_manual = on
+	_write("manual_gears", on)
 
 static func apply_volume() -> void: # also makes the buses; they outlive a scene reload
 	for b: Array in [[&"ENGINE", _engine, &"Master"], [&"EFFECTS", _effects, &"Master"], [&"WORLD", 1.0, &"EFFECTS"]]: # WORLD: those effects that a closed car keeps out, see sound.gd
