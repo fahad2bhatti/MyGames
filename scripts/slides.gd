@@ -1,9 +1,41 @@
 extends "res://scripts/desert_props.gd"
 # Landslides on the mountain half of LONG DRIVE: one lane under debris, rocks that fall as one comes near, and closed roads
-# that a loader and its crew clear while one waits (shut()). way_traffic.gd takes turns round them. Test: tests/slides_test.gd
+# that a bulldozer and its crew clear while one waits (shut()); models: models/road_works.py. way_traffic.gd takes turns round them. Test: tests/slides_test.gd
 
 const HILL := 30.0 # m from the middle of the road: the ground beside it is level for some 12 m
 const WORK := 50.0 # s the crew needs
+const VERGE := Vector3.DOWN * 0.16 # it slopes away from the asphalt
+const Folk := preload("res://scripts/desert_folk.gd")
+const WEIGHT := { # as in desert_props.gd: none of them stops a car
+	Cone = {r = 0.17, h = 0.72, mass = 3.0, hold = 15.0},
+	Barrier = {r = 0.5, h = 1.2, mass = 32.0, hold = 150.0},
+}
+const LOOK := """shader_type spatial;
+uniform float roll;
+varying flat float lamp;
+void vertex() {
+	float mine = float(INSTANCE_ID) * 1.7;
+	if (UV.y > 0.75) { // the arm with the flag, from the shoulder
+		float a = 0.32 * sin(TIME * 2.6 + mine);
+		vec2 p = VERTEX.xy - vec2(0.2, 1.39);
+		VERTEX.xy = vec2(0.2, 1.39) + mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * p;
+	} else if (UV.y > 0.25) { // who digs bends from the hip
+		float a = 0.16 - 0.24 * sin(TIME * 2.1 + mine);
+		vec2 p = VERTEX.yz - vec2(0.98, 0.0);
+		VERTEX.yz = vec2(0.98, 0.0) + mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * p;
+	}
+	if (UV2.y > 0.5) { // each shoe of a track moves on to where the next one was
+		VERTEX.yz += vec2(sin(UV2.x * TAU), cos(UV2.x * TAU)) * fract(roll / 0.17) * 0.17;
+	}
+	lamp = UV.x * step(0.5, fract(TIME * 1.2 + mine * 0.3));
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.65;
+	SPECULAR = 0.35;
+	EMISSION = COLOR.rgb * lamp * 2.5;
+}
+"""
 
 var land: Node3D
 var list: Array = []
@@ -17,6 +49,7 @@ var _loaders: Array[Dictionary] = []
 var _sound: AudioStreamPlayer3D
 var _rock_meshes: Array[Mesh] = []
 var _crew := []
+var _folk: Folk
 
 static func plan(land: Node) -> Array:
 	if not land.long or land.place < "l22":
@@ -103,6 +136,9 @@ func lay(road: Node3D, spots: Array) -> void:
 	_rock_meshes = [_lump(31), _lump(67), _lump(109)]
 	_crew_labels.resize(list.size())
 	_crew.resize(list.size())
+	var closed := list.any(func(s: Dictionary) -> bool: return s.closed)
+	var lib := models() if closed else {}
+	var mat := _works_paint() if closed else null
 	for n: int in list.size():
 		var s: Dictionary = list[n]
 		_heap(s, n, s.side)
@@ -114,7 +150,7 @@ func lay(road: Node3D, spots: Array) -> void:
 		var loader: Node3D
 		_crew[n] = {closed = s.closed, clear = false, clear_heap = clear_heap, loader = null, time = 0.0, step = 0}
 		if s.closed:
-			loader = _loader(s, n)
+			loader = _loader(s, n, lib, mat)
 			_crew[n].loader = loader
 		if s.falls:
 			var r := {spot = n, bodies = []}
@@ -146,7 +182,7 @@ func lay(road: Node3D, spots: Array) -> void:
 			r.multimesh = mm
 			_rocks.append(r)
 		if s.closed:
-			_machine_props(s, n)
+			_machine_props(s, lib, mat)
 		Gfx.rest(5)
 
 # A mound of earth over one lane and up the hill, or (other_lane) over the lane that the crew clears. Steep where a car meets it.
@@ -318,102 +354,93 @@ func _lump(seed_: int) -> Mesh:
 	mesh.surface_set_material(0, mat)
 	return mesh
 
-func _box(parent: Node3D, name_: String, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.88
-	mesh.material = mat
-	var node := MeshInstance3D.new()
-	node.name = name_
-	node.mesh = mesh
-	node.position = at
-	node.visibility_range_end = 400.0
-	parent.add_child(node, true)
-	return node
-
-func _loader(s: Dictionary, n: int) -> Node3D:
-	var root := StaticBody3D.new() # nobody gets past it before the lane is open
+func _loader(s: Dictionary, n: int, lib: Dictionary, mat: ShaderMaterial) -> Node3D:
+	var root := _bulldozer(lib, mat, [[Vector3(3.3, 2.8, 5.2), Vector3(0, 1.4, 0.8)]]) # nobody gets past it before the lane is open
 	root.name = "SlideLoader"
-	root.add_to_group(&"solid")
 	root.collision_layer = 0 # until it comes
-	var cs := CollisionShape3D.new()
-	cs.shape = BoxShape3D.new()
-	cs.shape.size = Vector3(3.3, 2.8, 5.2)
-	cs.position = Vector3(0, 1.4, -0.8)
-	root.add_child(cs)
 	root.visible = false
 	add_child(root, true)
-	_box(root, "SlideLoaderBody", Vector3(2.6, 1.25, 3.5), Vector3(0, 1.0, 0), Color(0.92, 0.55, 0.06))
-	for side: float in [-1.0, 1.0]:
-		_box(root, "SlideLoaderTrack", Vector3(0.46, 0.68, 3.3), Vector3(side * 1.4, 0.35, 0.1), Color(0.12, 0.12, 0.11))
-	_box(root, "SlideLoaderCab", Vector3(1.55, 1.5, 1.5), Vector3(0, 2.05, 0.65), Color(0.94, 0.60, 0.08))
-	_box(root, "SlideLoaderGlass", Vector3(1.28, 0.86, 0.06), Vector3(0, 2.16, -0.12), Color(0.12, 0.22, 0.25))
-	var arm := Node3D.new()
-	arm.name = "SlideLoaderArm"
-	arm.position = Vector3(0, 1.35, -1.1)
-	root.add_child(arm, true)
-	_box(arm, "SlideLoaderBoom", Vector3(0.5, 0.48, 2.75), Vector3(0, 0, -1.23), Color(0.95, 0.58, 0.05))
-	_box(arm, "SlideLoaderBucket", Vector3(1.1, 0.62, 0.72), Vector3(0, -0.32, -2.72), Color(0.37, 0.34, 0.28))
-	var beacon := MeshInstance3D.new()
-	var glow := SphereMesh.new()
-	glow.radius = 0.17
-	glow.height = 0.34
-	var orange := StandardMaterial3D.new()
-	orange.albedo_color = Color(1.0, 0.22, 0.02)
-	orange.emission_enabled = true
-	orange.emission = Color(1.0, 0.12, 0.01)
-	glow.material = orange
-	beacon.name = "SlideBeacon"
-	beacon.mesh = glow
-	beacon.position = Vector3(0.65, 2.9, 0.55)
-	beacon.visibility_range_end = 400.0
-	root.add_child(beacon, true)
-	_crew[n].merge({arm = arm, beacon = beacon})
+	_crew[n].blade = root.get_node("Blade")
 	return root
 
-func _machine_props(s: Dictionary, n: int) -> void:
-	var frame := _frame(s.from, s.side * 9.0)
-	for k in 2:
-		var person := CapsuleMesh.new()
-		person.radius = 0.22
-		person.height = 1.25
-		var at: Vector3 = frame.origin + frame.basis.x * (2.5 + 1.1 * k) + frame.basis.z * (1.2 if k == 0 else -1.5)
-		var body := MeshInstance3D.new()
-		body.name = "SlideWorker"
-		body.mesh = person
-		body.position = at + Vector3.UP * 0.65
-		body.visibility_range_end = 400.0
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.90, 0.36, 0.04) if k == 0 else Color(0.22, 0.34, 0.48)
-		person.material = mat
-		add_child(body, true)
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 0.28
-	cone.height = 0.65
-	var cone_mat := StandardMaterial3D.new()
-	cone_mat.albedo_color = Color(1.0, 0.31, 0.02)
-	cone.material = cone_mat
-	var transforms: Array[Transform3D] = []
-	for k in 4:
-		var i: int = roundi(lerpf(s.from - 14, s.to + 14, float(k) / 3.0))
-		for side: float in [s.side, -s.side]:
-			var p: Vector3 = land.on(i, side * (land._rail[i] + 0.5), 0.32)
-			transforms.append(Transform3D(Basis.IDENTITY, p))
+func _bulldozer(lib: Dictionary, mat: ShaderMaterial, boxes: Array) -> StaticBody3D: # boxes: [size, middle]
+	var root := StaticBody3D.new()
+	root.add_to_group(&"solid")
+	for b: Array in boxes:
+		var cs := CollisionShape3D.new()
+		cs.shape = BoxShape3D.new()
+		cs.shape.size = b[0]
+		cs.position = b[1]
+		root.add_child(cs)
+	var steel: ShaderMaterial = mat.duplicate() # its tracks turn
+	for nm: String in ["Bulldozer", "Blade"]:
+		var mi := MeshInstance3D.new()
+		mi.name = nm
+		mi.mesh = lib[nm]
+		mi.material_override = steel
+		mi.visibility_range_end = 400.0
+		root.add_child(mi)
+	root.get_node("Blade").position = Vector3(0, 0.5, 0.1)
+	return root
+
+static func models() -> Dictionary:
+	var lib := {}
+	var scene: Node = load("res://assets/road_works.glb").instantiate()
+	for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+		lib[str(mi.name)] = mi.mesh
+	scene.free()
+	return lib
+
+static func _works_paint() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = Gfx._shader("road works", LOOK)
+	return mat
+
+func _machine_props(s: Dictionary, lib: Dictionary, mat: ShaderMaterial) -> void:
+	var end: float = (s.to - s.from) * land.STEP
+	_men("Digger", lib.Digger, mat, [_by(s, -2.2, 2.3), _by(s, -2.4, 3.7), _by(s, end + 2.2, 2.9, PI)])
+	_men("Flagman", lib.Flagman, mat, [_by(s, -13.0, 5.35, PI).translated(VERGE), _by(s, end + 13.0, 5.35).translated(VERGE)])
+	var cones: Array[Transform3D] = []
+	for m: float in [-36.0, -16.0, end + 16.0, end + 36.0]:
+		for side: float in [5.1, -5.1]:
+			cones.append(_by(s, m, side).translated(VERGE * 0.6))
+	_breakable("Cone", Things.model("cone", null), _paint, cones)
+
+func _many_of(nm: String, mesh: Mesh, mat: Material, at: Array[Transform3D], far: float) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = cone
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-	var cones := MultiMeshInstance3D.new()
-	cones.name = "SlideCones"
-	cones.multimesh = mm
-	cones.visibility_range_end = 400.0
-	cones.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(cones, true)
+	mm.mesh = mesh
+	mm.instance_count = at.size()
+	for i in at.size():
+		mm.set_instance_transform(i, at[i])
+	var seen := MultiMeshInstance3D.new()
+	seen.name = nm
+	seen.multimesh = mm
+	seen.material_override = mat
+	seen.visibility_range_end = far
+	add_child(seen)
+	return mm
+
+func _breakable(kind: String, mesh: Mesh, mat: Material, at: Array[Transform3D]) -> void:
+	var mm := _many_of(kind + "s", mesh, mat, at, 400.0)
+	var them := add(kind, mesh, mat, at)
+	for i in them.size():
+		them[i].spec.merge(WEIGHT[kind], true)
+		them[i].draws.append([mm, i, at[i]])
+
+func _men(kind: String, mesh: Mesh, mat: Material, at: Array[Transform3D]) -> void:
+	if _folk == null: # only for how they jump aside
+		_folk = Folk.new()
+		_folk._main = _main
+		_folk.set_process(false)
+		add_child(_folk)
+	var mm := _many_of(kind + "s", mesh, mat, at, 250.0)
+	herd(range(at.size()).map(func(i: int) -> Array: return [mm, i, at[i]]), _folk)
+
+func _by(s: Dictionary, m: float, off: float, turn := 0.0) -> Transform3D: # m from where it begins, off m from the middle of the road towards its side
+	var x: float = s.from + m / land.STEP
+	off *= s.side
+	return _frame(floori(x), off).interpolate_with(_frame(floori(x) + 1, off), x - floorf(x)).rotated_local(Vector3.UP, turn)
 
 func _frame(i: int, off: float) -> Transform3D:
 	var p: Vector3 = land.on(i, off)
@@ -477,6 +504,7 @@ func _process(delta: float) -> void:
 		_job_line = ""
 		return
 	_cool = maxf(_cool - delta, 0.0)
+	hop(_folk, delta)
 	for j in _rocks.size():
 		var spot: Dictionary = list[_rocks[j].spot]
 		var distance := here.distance_to(land.on((spot.from + spot.to) / 2, 0.0))
@@ -548,12 +576,12 @@ func _move_loader(n: int) -> void: # from one end to the other, forth and back, 
 	var c: Dictionary = _crew[n]
 	var x := lerpf(s.from - 3.0, s.to - 2.0, clampf(c.time / WORK, 0.0, 1.0)) + sin(c.time * 0.7) * 0.9
 	var off: float = -s.side * land.half[s.from] * 0.5
-	var to := _frame(floori(x), off).interpolate_with(_frame(floori(x) + 1, off), x - floorf(x)).rotated_local(Vector3.UP, PI)
+	var to := _frame(floori(x), off).interpolate_with(_frame(floori(x) + 1, off), x - floorf(x))
 	var here: Vector3 = _main.car.global_position - global_position
 	if here.distance_to(to.origin) > 7.0 or here.distance_to(to.origin) > here.distance_to(c.loader.position): # it does not run anybody over
 		c.loader.transform = to
-	c.arm.rotation.x = sin(c.time * 1.4) * 0.34
-	c.beacon.visible = int(c.time * 3.0) % 2 == 0
+		c.blade.material_override.set_shader_parameter("roll", x * land.STEP)
+	c.blade.rotation.x = 0.1 * cos(c.time * 0.7) - 0.1 # up when it backs
 	if _sound:
 		_sound.global_position = c.loader.global_position
 

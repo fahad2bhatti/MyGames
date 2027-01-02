@@ -34,7 +34,7 @@ Pehle 5 minute: laptop ke tests ka nateeja (`docs/PENDING_TESTS.md`), nayi APK P
 Abhi game mein kya hai (2027-01-01 ko code mein dekha):
 - Barf girna (`weather.gd` SNOW) sirf NORTHERN ROAD par; Naran, Babusar aur Hunza mein barf sirf pahar ke rang mein hai (`pak.gd` `snow`).
 - Gaari se tootne ya lurhakne wali cheezein: `city_props.gd` `_meet` (cone bani hui hai), `desert_props.gd` `BREAK`. Wahi istemal karo.
-- Bulldozer bana hua hai (`models/road_works.py`); roller aur dumper nahi. Landslide ki machine aur mazdoor abhi sade dabbe hain. Traffic ka `loader` loader rickshaw hai, `truck` art truck (`models/traffic_cars.py`).
+- Bulldozer bana hua hai (`models/road_works.py`); roller aur dumper nahi. Landslide ki safai bhi ab wohi karta hai. Traffic ka `loader` loader rickshaw hai, `truck` art truck (`models/traffic_cars.py`).
 - LONG DRIVE multiplayer mein nahi. FREE ROAM ki 14 jagahon mein NARAN, BABUSAR TOP, HUNZA, PASSU hain (`net_tracks.gd` `NAMES`).
 - Jo cheez sab phones par ek jaisi honi ho us ki jagah aur waqt sirf naqshe aur `main.hour` se nikalo (jaise desert ka toofan `_front()`), alag paigham nahi. Paigham badle to `Room.VERSION` barhao.
 
@@ -57,7 +57,7 @@ Shuru karne se pehle user se poocho:
 
 ## Phone par (Pixel 7a, nayi APK ke sath)
 Landslide, barf, 4X4 stand aur horn: folder `/home/fahad/games/my-game-mountain` (branch `mountain-road`, commit nahi hua), `car-feel` ka SIMULATOR aur naya HUD bhi us mein mila hua hai.
-- [ ] LONG DRIVE, Mansehra se aage: band sarak, machine ka kaam (50 s), phir ek lane khulna; samne se girte patthar; FPS. Ab har drive mein alag jagah aur kam (poore 160 km mein aam taur par 12 landslide, 3 band sarkein; toofan din mein ek; beech mein aane wali gaari ek ke baad 2-5 minute nahi): ginti theek lagti hai ya nahi?
+- [ ] LONG DRIVE, Mansehra se aage: band sarak, bulldozer ka kaam (50 s), mazdoor, phir ek lane khulna; samne se girte patthar; FPS. Ab har drive mein alag jagah aur kam (poore 160 km mein aam taur par 12 landslide, 3 band sarkein; toofan din mein ek; beech mein aane wali gaari ek ke baad 2-5 minute nahi): ginti theek lagti hai ya nahi?
 - [ ] Battakundi se upar barf: phislan kaisi lagti hai (SHAHEEN aur SEHRA), toofan, FPS
 - [ ] 4X4 STAND: gaari badalna aur apni wapas lena
 - [ ] Sarak ka kaam (Mansehra se aage, poori drive mein aam taur par 3): door se nazar aana, khuli lane mein guzarna, traffic ka bari bari aana, cone aur barrier girana, bulldozer ki awaaz, raat, FPS
