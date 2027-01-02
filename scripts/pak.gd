@@ -10,6 +10,7 @@ const Places := preload("res://scripts/pak_data.gd")
 const Motorway := preload("res://scripts/motorway.gd")
 const Slides := preload("res://scripts/slides.gd")
 const BadRoad := preload("res://scripts/bad_road.gd")
+const RoadWorks := preload("res://scripts/road_works.gd")
 const ORDER := ["motorway", "hasan", "attock", "murree", "nathia", "abbott", "naran", "babusar", "hunza", "passu"] # from south to north
 const NUMBER := {motorway = "M-1", hasan = "M-1", attock = "M-1", murree = "S-5", nathia = "S-5", abbott = "N-35", naran = "N-15", babusar = "N-15", hunza = "N-35", passu = "N-35"} # of the road
 const REF := 4.8           # m: half the road that roadside.gd is made for
@@ -51,7 +52,7 @@ var kind := ""     # ...of ORDER whose colours, trees and shops it has: itself, 
 var motor := false # a piece of the motorway
 var slides: Node3D
 var bad: Node3D    # the stretch of bad road, if there is one
-var _slid := []    # where the landslides will be
+var _slid := []    # where the landslides will be, or the road works
 var half := PackedFloat32Array()  # of the road, per point
 var _rail := PackedFloat32Array() # m from the middle to the face of the rail, or the wall in a tunnel
 var _edge: Array[PackedFloat32Array] = [] # ...to the left and to the right: further away where a ramp runs along
@@ -111,7 +112,7 @@ func build(main: Node) -> void:
 		for b: Array in _d.get("decks", []):
 			_busy.append([b[0] - 6, b[1] + 6, 0])
 		if long and place >= "l22":
-			var route := Slides.new()
+			var route: Slides = RoadWorks.new() if _slid and _slid[0].has("work") else Slides.new()
 			route.name = "Slides"
 			add_child(route)
 			route.lay(self, _slid)
@@ -177,6 +178,8 @@ func _road_north(line: PackedVector3Array) -> void:
 			bad.name = "BadRoad"
 			add_child(bad)
 			bad.lay(self, spot)
+		if _slid.is_empty():
+			_slid = RoadWorks.plan(self, spot)
 	_wide_road(line.slice(_open[0], _open[1] + 2), half.slice(_open[0], _open[1] + 2), PackedFloat32Array(), gap) # one point into the tunnel: no gap where its road begins
 	var asphalt := _asphalt()
 	_look.road(line, half)

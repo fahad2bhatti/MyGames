@@ -213,7 +213,7 @@ func _slide_boards() -> void: # first of all, and nothing else close to them
 			if slide.closed:
 				board(edge - 34 * way, way, [["ROAD CLOSED", ""], ["LANDSLIDE", ""], ["PLEASE WAIT", ""]], Color(0.58, 0.04, 0.02))
 			else:
-				board(edge - 34 * way, way, [["LANDSLIDE", ""], ["KEEP RIGHT" if slide.side * way > 0.0 else "KEEP LEFT", ""]], Color(0.72, 0.34, 0.02))
+				board(edge - 34 * way, way, [["ROAD WORKS" if slide.has("work") else "LANDSLIDE", ""], ["KEEP RIGHT" if slide.side * way > 0.0 else "KEEP LEFT", ""]], Color(0.72, 0.34, 0.02))
 			for node: Node in _side.get_children().slice(before):
 				if node is Label3D:
 					labels.append(node)

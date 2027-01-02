@@ -26,16 +26,15 @@ Pehle 5 minute: laptop ke tests ka nateeja (`docs/PENDING_TESTS.md`), nayi APK P
 
 *A. Pahari sarak, jaisi Pakistan mein aksar hoti hai*
 - [x] **Kharab sarak:** khadde, kacha tukra (`scripts/bad_road.gd`; phone ki check neeche)
-- [ ] **Sarak ka kaam:** ek taraf band, cone, barrier, boards, bulldozer aur loader, mazdoor, kachi sarak ka tukra
+- [x] **Sarak ka kaam:** ek taraf band, cone, barrier, boards, bulldozer, mazdoor, kachi lane (`scripts/road_works.gd`, 2027-01-02; phone ki check neeche)
 
 *B. Multiplayer: dost ke sath yahi sab*
 - [ ] dost usi sarak par sath chalein, aur landslide, barf aur sarak ka kaam dono phones par ek hi jagah aur ek jaisa ho
 
 Abhi game mein kya hai (2027-01-01 ko code mein dekha):
-- Landslide aur sarak ka kaam kahin nahi.
 - Barf girna (`weather.gd` SNOW) sirf NORTHERN ROAD par; Naran, Babusar aur Hunza mein barf sirf pahar ke rang mein hai (`pak.gd` `snow`).
 - Gaari se tootne ya lurhakne wali cheezein: `city_props.gd` `_meet` (cone bani hui hai), `desert_props.gd` `BREAK`. Wahi istemal karo.
-- Bulldozer, roller aur dumper bane hue nahi: naye model chahiye. Traffic ka `loader` loader rickshaw hai, `truck` art truck (`models/traffic_cars.py`).
+- Bulldozer bana hua hai (`models/road_works.py`); roller aur dumper nahi. Landslide ki machine aur mazdoor abhi sade dabbe hain. Traffic ka `loader` loader rickshaw hai, `truck` art truck (`models/traffic_cars.py`).
 - LONG DRIVE multiplayer mein nahi. FREE ROAM ki 14 jagahon mein NARAN, BABUSAR TOP, HUNZA, PASSU hain (`net_tracks.gd` `NAMES`).
 - Jo cheez sab phones par ek jaisi honi ho us ki jagah aur waqt sirf naqshe aur `main.hour` se nikalo (jaise desert ka toofan `_front()`), alag paigham nahi. Paigham badle to `Room.VERSION` barhao.
 
@@ -61,6 +60,7 @@ Landslide, barf, 4X4 stand aur horn: folder `/home/fahad/games/my-game-mountain`
 - [ ] LONG DRIVE, Mansehra se aage: band sarak, machine ka kaam (50 s), phir ek lane khulna; samne se girte patthar; FPS. Ab har drive mein alag jagah aur kam (poore 160 km mein aam taur par 12 landslide, 3 band sarkein; toofan din mein ek; beech mein aane wali gaari ek ke baad 2-5 minute nahi): ginti theek lagti hai ya nahi?
 - [ ] Battakundi se upar barf: phislan kaisi lagti hai (SHAHEEN aur SEHRA), toofan, FPS
 - [ ] 4X4 STAND: gaari badalna aur apni wapas lena
+- [ ] Sarak ka kaam (Mansehra se aage, poori drive mein aam taur par 3): door se nazar aana, khuli lane mein guzarna, traffic ka bari bari aana, cone aur barrier girana, bulldozer ki awaaz, raat, FPS
 - [ ] Kharab sarak (Mansehra se aage): jhatka, awaaz, vibration theek lagte hain ya zyada
 - [ ] Barf ke mor: SHAHEEN aur 4x4 ab mudti hain (`SNOW_GRIP` 0.8)
 - [ ] Naye GAS/BRAKE, indicator aur HORN ki jagah: angoothe ko aasan

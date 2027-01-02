@@ -6,6 +6,7 @@ extends SceneTree
 #   ... -- l34 hogs          (how often an oncoming car takes the middle)
 #   ... -- murree cross      (the tunnel to the next place)
 #   ... -- l32 slide         (taking turns round a landslide)
+#   ... -- l32 slide 7       (the same, as drive number 7 has it: road works)
 #   ... -- motorway toll     (between the booths, under bars that lift)
 var main: Node
 var car: RigidBody3D
@@ -19,6 +20,7 @@ var motor := place in ["motorway", "hasan", "attock"]
 func _initialize() -> void:
 	if place.begins_with("l") and place.length() == 3:
 		load("res://scripts/long.gd").long = true
+		load("res://scripts/long.gd").drive = int(part[2]) if part.size() > 2 else 0
 	var cfg := ConfigFile.new()
 	cfg.set_value("map", "name", place)
 	cfg.save("user://map.cfg")
@@ -56,7 +58,7 @@ func _run() -> void:
 				if s.closed == closed:
 					if closed: # it opens after 10 s, and those who waited go on
 						land.slides._crew[land.slides.list.find(s)].time = 40.0
-					await _flow("a landslide%s" % (", road closed" if closed else ""), land.on(s.from - 8, land.half[s.from - 8] + 3.0, 1.5))
+					await _flow("%s%s" % ["road works" if s.has("work") else "a landslide", ", road closed" if closed else ""], land.on(s.from - 8, land.half[s.from - 8] + 3.0, 1.5))
 					break
 	else:
 		_lanes()

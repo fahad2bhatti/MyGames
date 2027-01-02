@@ -103,13 +103,16 @@ func lay(road: Node3D, what: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "GravelRoad" if spot.dirt else "RoadBroken" # car.gd reads the grip from it
 	mi.mesh = g.mesh()
-	var mat: ShaderMaterial = land._gravel() if spot.dirt else land._asphalt()
-	mat.shader = Gfx._shader("bad road%d%d" % [int(spot.dirt), int(land._cold())], mat.shader.code.replace("	ALBEDO = col;", LOOK))
-	mi.material_override = mat
+	mi.material_override = surface(land, spot.dirt)
 	mi.visibility_range_end = 2600.0
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	Gfx.solid(mi, g.v, g.idx)
+
+static func surface(land: Node, dirt: bool) -> ShaderMaterial: # road_works.gd too
+	var mat: ShaderMaterial = land._gravel() if dirt else land._asphalt()
+	mat.shader = Gfx._shader("bad road%d%d" % [int(dirt), int(land._cold())], mat.shader.code.replace("	ALBEDO = col;", LOOK))
+	return mat
 
 func _half(j: int) -> float:
 	var i: int = mini(spot.from + j / FINE, spot.to - 1)

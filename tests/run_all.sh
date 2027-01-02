@@ -74,8 +74,10 @@ run "long drive, on snow: l35" --fixed-fps 60 --script res://tests/long_test.gd 
 run "long drive: snowstorm" --fixed-fps 60 --script res://tests/winter_test.gd -- storm
 for c in 9 11 13 14 17 21; do run "long drive: grip on snow, car $c" --fixed-fps 60 --script res://tests/winter_test.gd -- grip $c; done
 for p in "plan l25" "plan l32" "plan l38" "plan l32 4" "often l32" "work l32" "rocks l32"; do run "long drive, landslides: $p" --fixed-fps 60 --script res://tests/slides_test.gd -- $p; done
+for p in "plan l24 2" "plan l32 7" "often l24" "crash l24 2"; do run "long drive, road works: $p" --fixed-fps 60 --script res://tests/road_works_test.gd -- $p; done
 for p in "plan l24" "plan l25" "often l24" "ride l24 9" "ride l25 13" "ride l35 9"; do run "long drive, bad road: $p" --fixed-fps 60 --script res://tests/bad_road_test.gd -- $p; done
 for p in l32 l36; do run "long drive, traffic round a landslide: $p" --fixed-fps 60 --script res://tests/way_traffic_test.gd -- $p slide; done
+run "long drive, traffic round road works" --fixed-fps 60 --script res://tests/way_traffic_test.gd -- l32 slide 7
 run "long drive, who takes the middle of the road" --fixed-fps 60 --script res://tests/way_traffic_test.gd -- l34 hogs
 run "long drive: 4x4 stand" --fixed-fps 60 --script res://tests/stand_test.gd
 for p in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39; do run "long drive, the road: l$p" --fixed-fps 60 --script res://tests/long_test.gd -- road l$p; done
