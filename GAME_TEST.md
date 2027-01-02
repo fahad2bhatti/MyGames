@@ -8,7 +8,7 @@ Likha: 2027-01-01 raat 2:30 baje. Laptop ke tests: `docs/PENDING_TESTS.md`. Poor
 
 **Haal (2027-01-01 raat):** naya kaam branch `mountain-road`, folder `/home/fahad/games/my-game-mountain`: `main` mein mil gaya aur GitHub par bhi hai. Us mein: landslide aur safai ki machinein, kharab sarak, barf, 4X4 STAND, naye buttons, SIMULATOR, Redmi ka crash, 10 s save.
 - Redmi aur Pixel dono par `build/junoon_both7_0101.apk` (sab se nayi; Pixel ki saves ka backup `build/phone_saves_junoon_both7_0101/`).
-- **Agla:** (1) poora suite dobara (`docs/PENDING_TESTS.md`), (2) Pixel ka crash: raat ko 2-3 ghante, OpenGL / kam FPS / halki graphics naap kar (`docs/GAME_PLAN.md` 1.6), (3) Redmi par lambi LONG DRIVE.
+- **Agla:** (1) Pixel ka crash abhi khula: OpenGL, kam FPS aur halki graphics naap liye (2027-01-02), koi nahi rokta (`docs/GAME_PLAN.md` 1.6); user se poochna hai ke aage kya, (2) Redmi par lambi LONG DRIVE.
 
 **Us se pehle:** sab kuch `main` mein hai (`1c58b23` + ye file) aur GitHub par bhi (2027-01-01 ko push hua).
 

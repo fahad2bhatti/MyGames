@@ -76,6 +76,13 @@ Tarteeb ki wajah: pehle physics (baqi sab is par khara hai), phir game ka flow, 
   - Kernel ka record (`kernel.sh <naam>`, crash ke ek do ghante andar): aaj ke 16 aur December ke 3 fault sab "memory is not mapped" READ hain, hamesha rangne wale hisse ke shuru mein (`plr`, `scm`, `vl`, `fsdc`, ek load/store), chip ke 6 alag core par, aur pate kachra hain. Yani chip ki apni draw list wali memory parhe jane tak badal chuki hoti hai.
   - Khronos validation (`VALID=1 build.sh`, `LAYER=... checked.sh`) phone ke driver par 2 x 60 s: drive ke dauran koi ghalti nahi. Laptop par sync check: sirf ek buffer ki frame se frame likhai (`vkidle` isay rokta hai, phir bhi crash). Android malloc checker: crash se pehle chup.
   - Engine ki tikon ginti (`RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME`, `budget_test.gd` isi par hai) LOD wale mesh ki MultiMesh ko EK copy ginti hai (`render_forward_mobile.cpp:2342`): l13 par 161-178 hazaar batati hai, asal 440-580 hazaar hain (`shim corners` / 3).
+  - 2027-01-02, 01:03-03:40, kya koi setting crash rokti hai? **Koi nahi.** Pixel, `trial.sh`, LONG DRIVE l13, har drive nayi shuruaat (`my-game/build/phone_drive/trials.txt`, `plan_0102*.sh`). Dono Vulkan apps (`drivetest14`, aur wohi `_shim` ke sath) mila kar:
+    - jaisi game hai (HIGH, 900, tez FPS): 9 drives, 960 s, 1 crash (80 s par).
+    - HIGH, 900, NORMAL FPS: 10 drives, 1055 s, 1 crash (65 s par).
+    - LOW, 720, 30 FPS: 22 drives, 3405 s, 1 crash (90 s par). Shayad kam, sabit nahi: us raat sab kuch kam gira (1 Jan ko usi app se `_shim` ke baghair har 291 s par ek), aur 3 crash se farq nahi nikalta.
+    - OpenGL (`GL=1 build.sh`, `drivetest15_gl.apk`): 18 drives, 1951 s, 1 dafa tasveer 80 s par hamesha ke liye jam (`eglSwapBuffers failed: EGL_BAD_ALLOC`). `trial.sh` ab jami hui tasveer ko `FROZEN` likhta hai.
+    - 02:09-02:33 ki `L_*` drives OpenGL par thin, naam ke ulat (app badli nahi thi). `plan_0102b.sh` ab har drive ke baad log se app pehchanta hai.
+    - Phone khud 26 Dec ko kernel panic se restart hua tha (`ro.boot.bootreason`); crash se talluq maloom nahi.
   - Agla qadam: `run.sh sky crumbs 300 s_sky`, phir `s_shadow`, `s_decal`, `s_mm`, `s_ui`, `s_smoke`, `s_resize`, `s_reload` ek ek kar ke. Jo jaldi crash kare, usay band kar ke tasdeeq.
   - Done: wajah saboot ke saath maloom ho, aur ilaaj ke baad phone par lambi drive mein crash na aaye.
 

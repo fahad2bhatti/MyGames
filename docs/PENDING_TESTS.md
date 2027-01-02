@@ -4,11 +4,9 @@ Jo test PASS ho jaye, us ki line yahan se hata do. FAIL ho to line rehne do aur 
 Sab ek sath: `GODOT=$(which godot) bash tests/run_all.sh`, kaam wale folder se (`GAME_TEST.md` "Kahan kaam karna hai"), 281 tests, do ghante ke qareeb.
 `car.gd` ya takkar badle to poora suite, warna sirf wo test jin ko tabdeeli chhooti hai. Test ki limit dheeli mat karo (CLAUDE.md).
 
-## Abhi ka haal (2027-01-01 20:15, branch `mountain-road`)
+## Abhi ka haal (2027-01-02 01:33, `97fff19`)
 
-Poora suite (305 tests, 3 ek sath): 301 PASS. 4 FAIL: `from region to region` north, desert, home (waqt naapte hain; akele chalane par teeno PASS) aur `traffic to the north: murree cross` (neeche likha purana). `net_test.sh` aur `roam_test.sh` isi din PASS.
-
-Us ke baad badla: `main.gd` (10 s save), `fantasy_trees.gd` (LOW). Un ke apne tests PASS (menu, long menu, gfx, pieces, islamabad land); poora suite dobara baqi.
+Poora suite (306 tests, 3 ek sath): 303 PASS. 3 FAIL: `from region to region` desert, home (waqt naapte hain; akele chalane par dono PASS) aur `traffic to the north: murree cross` (neeche likha purana). `net_test.sh` aur `roam_test.sh` PASS.
 
 Baqi:
 - [ ] `tests/budget_test.gd` (window chahiye). Engine ki tikon-ginti MultiMesh + LOD ko ek copy ginti hai (`docs/GAME_PLAN.md` 1.6), is liye us ki had abhi sach nahi batati.
