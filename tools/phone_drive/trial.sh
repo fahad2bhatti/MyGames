@@ -10,17 +10,20 @@ for r in $(seq "$runs"); do
 	log=$L/trial_${label}_$r.log; : > "$log"; $A shell am force-stop $P; $A logcat -c
 	printf '[long]\n\nm=%s.0\nway=1.0\ngoal="BABUSAR TOP"\n' "$from" | put long.cfg; printf '[car]\n\ni=%s\n' "${CAR:-9}" | put car.cfg; echo "$words" | put drive.txt
 	printf '[gfx]\n\nhigh=%s\nres=%s\ntraffic=0\nstarted=true\nfast=%s\n' "${HIGH:-true}" "${RES:-900}" "${FAST:-true}" | put gfx.cfg
+	$A shell run-as $P rm -f files/weather.cfg # every run begins at the same hour of the day
 	$A shell input keyevent KEYCODE_WAKEUP; $A shell monkey -p $P -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
 	for k in 1 2 3 4 5 6 7 8; do pid=$($A shell pidof $P | tr -d '\r'); [ -n "$pid" ] && break; sleep 0.5; done
 	$A logcat -v time --pid="$pid" >> "$log" 2>/dev/null & K=$!
 	# beside it, twice a second: the phone's clock, the graphics chip's speed (kHz), and the KB of graphics memory the app holds (the driver's own with it)
 	$A shell 'while :; do echo "$(date +%T.%N | cut -c1-10) gpu $(cat /sys/devices/platform/28000000.mali/cur_freq) kb $(($(dumpsys gpu --gpumem | grep "Proc '"$pid"' " | grep -oE "[0-9]+$") / 1024))"; sleep 0.45; done' > "${log%.log}.phone" 2>/dev/null & Q=$!
-	end="alive"; t0=$SECONDS
+	end="alive"; t0=$SECONDS; was=; still=0
 	while sleep 2; do
 		t=$(grep -oE 'DRIVE t [0-9]+' "$log" | tail -1 | grep -oE '[0-9]+')
 		grep -q 'DEVICE_LOST\|GPU fault' "$log" && { end="GPU FAULT"; break; }
 		[ "$($A shell pidof $P | tr -d '\r')" = "$pid" ] || { sleep 2; grep -q 'DEVICE_LOST\|GPU fault' "$log" && end="GPU FAULT" || end="ended"; break; }
 		[ "${t:-0}" -ge "$secs" ] && break
+		[ -n "$t" ] && [ "$t" = "$was" ] && still=$((still + 1)) || still=0; was=$t # drive.gd writes every 5 s; OpenGL does not die, its picture stops for good
+		[ "$still" -ge 12 ] && { end="FROZEN"; break; }
 		[ -z "$t" ] && [ $((SECONDS - t0)) -gt ${START:-60} ] && { end="did not drive"; break; }
 	done
 	kill $K $Q; wait $K $Q 2>/dev/null
